@@ -8,6 +8,7 @@ static var _box_cache: Dictionary = {}
 static var _cyl_cache: Dictionary = {}
 static var _sph_cache: Dictionary = {}
 static var _plane_cache: Dictionary = {}
+static var _bevel_cache: Dictionary = {}
 
 
 static func _get_box(size: Vector3) -> BoxMesh:
@@ -18,6 +19,71 @@ static func _get_box(size: Vector3) -> BoxMesh:
 	m.size = size
 	_box_cache[key] = m
 	return m
+
+
+## Kotak bertepi miring (24 titik, setara BoxMesh) agar siku menangkap cahaya,
+## dengan gradasi gelap ke bawah di warna titik.
+static func _get_bevel_box(size: Vector3) -> ArrayMesh:
+	var key := "%.2f|%.2f|%.2f" % [size.x, size.y, size.z]
+	if _bevel_cache.has(key):
+		return _bevel_cache[key]
+	var h := size * 0.5
+	var b := clampf(minf(size.x, minf(size.y, size.z)) * 0.16, 0.03, 0.75)
+	var low := 0.58 if size.y > 2.0 else 0.8
+	var verts := PackedVector3Array(); verts.resize(24)
+	var norms := PackedVector3Array(); norms.resize(24)
+	var cols := PackedColorArray(); cols.resize(24)
+	# indeks titik = sumbu*8 + bit tanda x,y,z
+	for a in 3:
+		for bits in 8:
+			var sg := Vector3(1.0 if bits & 1 else -1.0, 1.0 if bits & 2 else -1.0, 1.0 if bits & 4 else -1.0)
+			var p := Vector3(sg.x * (h.x - b), sg.y * (h.y - b), sg.z * (h.z - b))
+			p[a] = sg[a] * h[a]
+			var n := Vector3.ZERO
+			n[a] = sg[a]
+			var i := a * 8 + bits
+			verts[i] = p
+			norms[i] = n
+			var k := 1.0 if sg.y > 0.0 else low
+			cols[i] = Color(k, k, k, 1.0)
+	var idx := PackedInt32Array()
+	for a in 3:
+		var bu := 1 << ((a + 1) % 3)
+		var bv := 1 << ((a + 2) % 3)
+		for s in [0, 1 << a]:
+			_quad(idx, verts, a * 8 + s, a * 8 + s + bu, a * 8 + s + bu + bv, a * 8 + s + bv)
+		# 4 tepi sejajar sumbu a menghubungkan muka u dan v
+		var u := (a + 1) % 3
+		var v := (a + 2) % 3
+		for su in [0, bu]:
+			for sv in [0, bv]:
+				var e: int = su + sv
+				_quad(idx, verts, u * 8 + e, u * 8 + e + (1 << a), v * 8 + e + (1 << a), v * 8 + e)
+	for bits in 8:
+		_tri(idx, verts, bits, 8 + bits, 16 + bits)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_bevel_cache[key] = m
+	return m
+
+
+static func _quad(idx: PackedInt32Array, verts: PackedVector3Array, a: int, b: int, c: int, d: int) -> void:
+	_tri(idx, verts, a, b, c)
+	_tri(idx, verts, a, c, d)
+
+
+static func _tri(idx: PackedInt32Array, verts: PackedVector3Array, a: int, b: int, c: int) -> void:
+	var out := verts[a] + verts[b] + verts[c]
+	if (verts[b] - verts[a]).cross(verts[c] - verts[a]).dot(out) > 0.0:
+		idx.append_array([a, c, b])
+	else:
+		idx.append_array([a, b, c])
 
 
 static func _get_cyl(r_top: float, r_bot: float, h: float, radial: int = 10) -> CylinderMesh:
@@ -66,7 +132,11 @@ static func add_box(
 	cast_shadow: bool = true
 ) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = _get_box(size)
+	var textured := mat is ShaderMaterial or (mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture != null)
+	if textured or minf(size.x, minf(size.y, size.z)) < 0.35:
+		mi.mesh = _get_box(size)
+	else:
+		mi.mesh = _get_bevel_box(size)
 	mi.material_override = mat
 	mi.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -136,203 +206,128 @@ static func add_plane(
 	return mi
 
 
-static func add_ring(
-	parent: Node3D,
-	r_inner: float,
-	r_outer: float,
-	mat: Material,
-	pos: Vector3 = Vector3.ZERO,
-	segs: int = 28
-) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in segs:
-		var a0 := (float(i) / float(segs)) * TAU
-		var a1 := (float(i + 1) / float(segs)) * TAU
-		var p0 := Vector3(cos(a0) * r_inner, 0.0, sin(a0) * r_inner)
-		var p1 := Vector3(cos(a0) * r_outer, 0.0, sin(a0) * r_outer)
-		var p2 := Vector3(cos(a1) * r_outer, 0.0, sin(a1) * r_outer)
-		var p3 := Vector3(cos(a1) * r_inner, 0.0, sin(a1) * r_inner)
-		st.set_normal(Vector3.UP)
-		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
-		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.position = pos
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	return mi
+## Bayangan kontak lembut (quad murah) supaya prop & karakter menapak di tanah.
+static func add_contact(parent: Node3D, sx: float, sz: float, strength: float = 0.62, softness: float = 0.55, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	return add_plane(parent, Vector2(sx, sz), Pal.contact_mat(strength, softness), pos + Vector3(0, 0.1, 0))
 
 
-static func setup_lighting(parent: Node3D, preset: String = "outdoor") -> Dictionary:
-	for ch_name in ["WorldEnv", "SunLight", "RimLight"]:
+static func setup_lighting(parent: Node3D, preset: String = "outdoor", weather: Array = ["motes"]) -> Dictionary:
+	for ch_name in ["WorldEnv", "SunLight", "RimLight", "MistLayer", "Weather_rain", "Weather_embers", "Weather_ash", "Weather_motes"]:
 		var old := parent.get_node_or_null(ch_name)
 		if old:
 			parent.remove_child(old)
 			old.queue_free()
 	var rig := create_lighting_rig(parent)
 	apply_light_preset(rig, preset)
+	Atmosphere.add_weather(parent, weather)
 	return rig
 
 
 static func create_lighting_rig(parent: Node3D) -> Dictionary:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#080912")
-	sky_mat.sky_horizon_color = Color("#4a2c1a")
-	sky_mat.ground_horizon_color = Color("#24150d")
-	sky_mat.ground_bottom_color = Color("#0a0a12")
-	sky_mat.sky_curve = 0.12
-
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
-	env.sky = sky
+	env.sky = Atmosphere.make_sky(LIGHT_PRESETS["night"])
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color("#ffd9b3")
-	env.ambient_light_sky_contribution = 0.45
-	env.ambient_light_energy = 0.58
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_sky_contribution = 0.35
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_agx_contrast = 1.35
 	env.glow_enabled = true
-	env.glow_intensity = 0.65
-	env.glow_bloom = 0.28
-	env.glow_hdr_threshold = 0.92
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_intensity = 0.7
+	env.glow_strength = 1.05
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 0.95
+	env.glow_hdr_scale = 2.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color("#1a1410")
-	env.fog_depth_begin = 240.0
-	env.fog_depth_end = 1700.0
+	env.fog_sky_affect = 0.0 # kabut di langit ikut mematikan radiansi pantulan
 
 	var world_env := WorldEnvironment.new()
 	world_env.name = "WorldEnv"
 	world_env.environment = env
 	parent.add_child(world_env)
 
-	# Matahari/bulan apokaliptik (-220, 260, -280) sesuai src/world/lighting.js
+	# cahaya utama dari barat laut (-220, 260, -280)
 	var sun := DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color("#ff7b3a")
-	sun.light_energy = 0.85
-	sun.rotation_degrees = Vector3(-36.2, -141.8, 0.0)
+	sun.rotation_degrees = Vector3(-46.0, -141.8, 0.0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 680.0
+	sun.directional_shadow_max_distance = SHADOW_DISTANCE
+	sun.directional_shadow_fade_start = 0.86
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.4
+	sun.shadow_bias = 0.22
+	sun.shadow_normal_bias = 3.0
+	sun.shadow_blur = 1.4
+	sun.light_volumetric_fog_energy = 0.8
+	sun.light_specular = 0.07
 	parent.add_child(sun)
 
-	# Rim biru dingin (300, 200, 350) pemisah siluet robot dari tanah
+	# rim dingin (300, 200, 350) pemisah siluet robot dari tanah
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
-	rim.light_color = Color("#5a76c8")
-	rim.light_energy = 0.28
 	rim.rotation_degrees = Vector3(-23.4, 38.6, 0.0)
 	rim.shadow_enabled = false
+	rim.light_specular = 0.6
+	rim.light_volumetric_fog_energy = 0.0
 	parent.add_child(rim)
 
-	var rig := {"world_env": world_env, "env": env, "sky_mat": sky_mat, "sun": sun, "rim": rim}
-	apply_quality_to_rig(rig, SceneRouter.quality_tier)
+	var mist := Atmosphere.make_mist()
+	parent.add_child(mist)
+
+	var rig := {"world_env": world_env, "env": env, "sun": sun, "rim": rim, "mist": mist, "preset": "night"}
+	var refresh := func(tier: int) -> void: apply_quality_to_rig(rig, tier)
+	SceneRouter.world_quality_changed.connect(refresh)
+	world_env.tree_exiting.connect(func() -> void:
+		if SceneRouter.world_quality_changed.is_connected(refresh):
+			SceneRouter.world_quality_changed.disconnect(refresh)
+	)
 	return rig
 
 
-static func apply_quality_to_rig(rig: Dictionary, tier: int) -> void:
-	var q: Dictionary = SceneRouter.QUALITY_TIERS[clampi(tier, 0, SceneRouter.QUALITY_TIERS.size() - 1)]
+static func apply_quality_to_rig(rig: Dictionary, _tier: int) -> void:
 	var env: Environment = rig.get("env")
 	var sun: DirectionalLight3D = rig.get("sun")
 	if env:
-		env.glow_enabled = bool(q["bloom"])
-	if sun:
-		sun.shadow_enabled = bool(q["shadows"])
+		Atmosphere.apply_quality(env, rig.get("mist"), str(rig.get("preset", "night")))
+	if sun and is_instance_valid(sun):
+		sun.shadow_enabled = bool(SceneRouter.quality("shadows"))
+
+
+## Kamera default berjarak ~153 dari fokus; tepi atas layar ~290.
+const SHADOW_DISTANCE := 330.0
+
+
+# sky_top, sky_horizon, ground, ambient, amb_energy, fog, fog_begin, fog_end, sun, sun_energy, rim, rim_energy, exposure
+const LIGHT_PRESETS := {
+	"indoor": [Color("#141a26"), Color("#48505c"), Color("#0a0d12"), Color("#aeb8c8"), 0.4, Color("#0d1119"), 190.0, 620.0, Color("#c4d0ea"), 0.55, Color("#e0a47c"), 0.3, 1.15],
+	"night": [Color("#0c1322"), Color("#7a4c34"), Color("#0a0c12"), Color("#a3b0cc"), 0.5, Color("#161821"), 200.0, 700.0, Color("#bccbf0"), 1.05, Color("#e8a878"), 0.42, 1.15],
+	"flight": [Color("#14202f"), Color("#4a3a34"), Color("#0c1119"), Color("#b7c6e0"), 0.62, Color("#1b2633"), 330.0, 1500.0, Color("#ffd0a0"), 1.3, Color("#7f93c4"), 0.4, 1.1],
+	"midnight": [Color("#070b14"), Color("#263044"), Color("#06080c"), Color("#a9b4cc"), 0.34, Color("#0b0f17"), 180.0, 640.0, Color("#a9bae0"), 0.7, Color("#5f709c"), 0.3, 1.12],
+	"sunrise": [Color("#2a3552"), Color("#e08a50"), Color("#3a2a24"), Color("#ffdcc0"), 0.7, Color("#7c5743"), 220.0, 1300.0, Color("#ffbe80"), 1.7, Color("#88a8d8"), 0.45, 1.1],
+	"outdoor": [Color("#0c1322"), Color("#7e4e36"), Color("#0a0c12"), Color("#a6b2cc"), 0.52, Color("#191a22"), 210.0, 760.0, Color("#bccbf0"), 1.1, Color("#e8a878"), 0.42, 1.15],
+}
 
 
 static func apply_light_preset(rig: Dictionary, preset: String) -> void:
 	var env: Environment = rig.get("env")
-	var sky_mat: ProceduralSkyMaterial = rig.get("sky_mat")
 	var sun: DirectionalLight3D = rig.get("sun")
 	var rim: DirectionalLight3D = rig.get("rim")
 	if not env or not sun or not rim:
 		return
-	match preset:
-		"indoor":
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#0c1018")
-				sky_mat.sky_horizon_color = Color("#1e2634")
-				sky_mat.ground_bottom_color = Color("#0a0d12")
-			env.ambient_light_color = Color("#ffd9b3")
-			env.ambient_light_energy = 0.72
-			env.fog_light_color = Color("#141922")
-			env.fog_depth_begin = 280.0
-			env.fog_depth_end = 1450.0
-			sun.light_color = Color("#ffaa70")
-			sun.light_energy = 0.78
-			rim.light_color = Color("#5a76c8")
-			rim.light_energy = 0.34
-		"night":
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#05060f")
-				sky_mat.sky_horizon_color = Color("#5a2a16")
-				sky_mat.ground_bottom_color = Color("#0a0a12")
-			env.ambient_light_color = Color("#ffd9b3")
-			env.ambient_light_energy = 0.52
-			env.fog_light_color = Color("#1a120d")
-			env.fog_depth_begin = 220.0
-			env.fog_depth_end = 1450.0
-			sun.light_color = Color("#ff8242")
-			sun.light_energy = 0.75
-			rim.light_color = Color("#5a76c8")
-			rim.light_energy = 0.26
-		"flight":
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#0d1522")
-				sky_mat.sky_horizon_color = Color("#3d2920")
-			env.ambient_light_color = Color("#ffd9b3")
-			env.ambient_light_energy = 0.50
-			env.fog_light_color = Color("#1c2430")
-			env.fog_depth_begin = 260.0
-			env.fog_depth_end = 1750.0
-			sun.light_color = Color("#ff8e4d")
-			sun.light_energy = 0.68
-			rim.light_color = Color("#5a76c8")
-			rim.light_energy = 0.22
-		"midnight":
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#05070b")
-				sky_mat.sky_horizon_color = Color("#1a2230")
-			env.ambient_light_color = Color("#b9c4d6")
-			env.ambient_light_energy = 0.28
-			env.fog_light_color = Color("#0b0f17")
-			env.fog_depth_begin = 190.0
-			env.fog_depth_end = 1150.0
-			sun.light_color = Color("#8fa0c8")
-			sun.light_energy = 0.42
-			rim.light_color = Color("#3c4c78")
-			rim.light_energy = 0.18
-		"sunrise":
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#1e2438")
-				sky_mat.sky_horizon_color = Color("#d87842")
-				sky_mat.ground_horizon_color = Color("#6a3d28")
-			env.ambient_light_color = Color("#ffd7b0")
-			env.ambient_light_energy = 0.76
-			env.fog_light_color = Color("#7c5743")
-			env.fog_depth_begin = 240.0
-			env.fog_depth_end = 1600.0
-			sun.light_color = Color("#ffae66")
-			sun.light_energy = 1.1
-			rim.light_color = Color("#88a8d8")
-			rim.light_energy = 0.34
-		_: # outdoor
-			if sky_mat:
-				sky_mat.sky_top_color = Color("#05060f")
-				sky_mat.sky_horizon_color = Color("#6e3018")
-			env.ambient_light_color = Color("#ffd9b3")
-			env.ambient_light_energy = 0.56
-			env.fog_light_color = Color("#1e140e")
-			env.fog_depth_begin = 220.0
-			env.fog_depth_end = 1700.0
-			sun.light_color = Color("#ff7b3a")
-			sun.light_energy = 0.85
-			rim.light_color = Color("#5a76c8")
-			rim.light_energy = 0.26
+	var p: Array = LIGHT_PRESETS.get(preset, LIGHT_PRESETS["outdoor"])
+	rig["preset"] = preset
+	if env.sky:
+		Atmosphere.tint_sky(env.sky.sky_material, p)
+	env.ambient_light_color = p[3]
+	env.ambient_light_energy = p[4]
+	env.fog_light_color = p[5]
+	env.fog_depth_begin = p[6]
+	env.fog_depth_end = p[7]
+	sun.light_color = p[8]
+	sun.light_energy = p[9]
+	rim.light_color = p[10]
+	rim.light_energy = p[11]
+	env.tonemap_exposure = p[12]
+	Atmosphere.apply_grade(env, preset)
+	apply_quality_to_rig(rig, SceneRouter.quality_tier)

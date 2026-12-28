@@ -2,37 +2,66 @@ extends Node
 
 ## Router scene & kontrol kualitas grafis lintas desktop/mobile.
 
-signal stage_jump_requested(stage_no: int, chapter_no: int)
-signal survival_wave_skip_requested(wave_no: int)
 signal world_quality_changed(tier: int)
 
 const MAIN_MENU_SCENE := "res://src/scenes/menu/main_menu.tscn"
 const PROLOGUE_SCENE := "res://src/scenes/cutscenes/prologue.tscn"
-const INTRO_SCENE := "res://src/scenes/cutscenes/intro_cutscene.tscn"
-const SURVIVAL_SCENE := "res://src/scenes/survival/survival_mode.tscn"
-const CAMPAIGN_HOST_SCENE := "res://src/scenes/campaign/campaign_host.tscn"
+const GAME_SCENE := "res://src/game/game_root.tscn"
 
 # 0 Ultra, 1 High, 2 Medium, 3 Low, 4 Very Low
+# fx: kepadatan partikel, fx_lights: lampu kilat moncong/ledakan, detail: dekor tambahan
+# ssr = langkah pantulan layar, vol = resolusi kabut volumetrik, lamps = lampu jalan nyata
 const QUALITY_TIERS := [
-	{"name": "Ultra", "scale": 1.0, "msaa": Viewport.MSAA_4X, "shadow_size": 2048, "shadows": true, "bloom": true},
-	{"name": "High", "scale": 1.0, "msaa": Viewport.MSAA_2X, "shadow_size": 1024, "shadows": true, "bloom": true},
-	{"name": "Medium", "scale": 0.9, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 1024, "shadows": true, "bloom": false},
-	{"name": "Low", "scale": 0.75, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 512, "shadows": true, "bloom": false},
-	{"name": "Very Low", "scale": 0.65, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 0, "shadows": false, "bloom": false},
+	{"name": "Ultra", "scale": 1.0, "msaa": Viewport.MSAA_4X, "ssaa": Viewport.SCREEN_SPACE_AA_DISABLED, "shadow_size": 4096, "shadows": true, "bloom": true, "fx": 1.0, "fx_lights": true, "detail": 1.0, "low_spec": false, "ssao": true, "ssil": true, "ssr": 48, "vol": 96, "lamps": true},
+	{"name": "High", "scale": 1.0, "msaa": Viewport.MSAA_2X, "ssaa": Viewport.SCREEN_SPACE_AA_DISABLED, "shadow_size": 2048, "shadows": true, "bloom": true, "fx": 1.0, "fx_lights": true, "detail": 1.0, "low_spec": false, "ssao": true, "ssil": false, "ssr": 32, "vol": 64, "lamps": true},
+	{"name": "Medium", "scale": 0.85, "msaa": Viewport.MSAA_DISABLED, "ssaa": Viewport.SCREEN_SPACE_AA_SMAA, "shadow_size": 2048, "shadows": true, "bloom": true, "fx": 0.8, "fx_lights": true, "detail": 0.85, "low_spec": false, "ssao": true, "ssil": false, "ssr": 20, "vol": 48, "lamps": true},
+	{"name": "Low", "scale": 0.75, "msaa": Viewport.MSAA_DISABLED, "ssaa": Viewport.SCREEN_SPACE_AA_FXAA, "shadow_size": 1024, "shadows": true, "bloom": true, "fx": 0.55, "fx_lights": false, "detail": 0.55, "low_spec": true, "ssao": false, "ssil": false, "ssr": 0, "vol": 0, "lamps": false},
+	{"name": "Very Low", "scale": 0.65, "msaa": Viewport.MSAA_DISABLED, "ssaa": Viewport.SCREEN_SPACE_AA_DISABLED, "shadow_size": 0, "shadows": false, "bloom": false, "fx": 0.4, "fx_lights": false, "detail": 0.35, "low_spec": true, "ssao": false, "ssil": false, "ssr": 0, "vol": 0, "lamps": false},
 ]
+
+# Pengatur FPS: di bawah 34 FPS resolusi 3D diturunkan bertahap, lalu efek berat dimatikan.
+# Hanya visual dan tidak disimpan, jadi pilihan pemain tetap utuh.
+const GOV_SLOW_MS := 29.5
+const GOV_FAST_MS := 18.5
+const GOV_STEPS: Array[Dictionary] = [
+	{"scale": 1.0, "off": []},
+	{"scale": 0.86, "off": ["ssil"]},
+	{"scale": 0.78, "off": ["ssil", "ssr"]},
+	{"scale": 0.7, "off": ["ssil", "ssr", "vol"]},
+	{"scale": 0.62, "off": ["ssil", "ssr", "vol", "ssao"]},
+	{"scale": 0.54, "off": ["ssil", "ssr", "vol", "ssao", "bloom"]},
+]
+
+var _gov_step := 0
+var _gov_acc := 0.0
+var _gov_n := 0
+var _gov_fast_sec := 0.0
+var _gov_skip := 2.0
+var _gov_raises := 0
 
 var quality_tier := 0
 var input_mode := "auto" # "auto" | "desktop" | "touch"
-var pending_campaign_stage := 1
-var pending_campaign_chapter := 1
-var pending_survival_intro := true
+## Permintaan mulai yang dibaca GameRoot.
+var game_start := {mode = "campaign", stage = 1, intro = true}
 
 
 func _ready() -> void:
 	_ensure_input_map()
-	quality_tier = SaveSystem.get_quality()
+	quality_tier = SaveSystem.get_quality() if SaveSystem.has_quality() else _detect_tier()
 	input_mode = SaveSystem.get_input_mode()
 	apply_quality_tier(quality_tier)
+
+
+## Peluncuran pertama: pilih tier dari jenis GPU. Pilihan pemain selalu menang.
+func _detect_tier() -> int:
+	if OS.get_name() in ["Android", "iOS"]:
+		return 2
+	match RenderingServer.get_video_adapter_type():
+		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+			return 0
+		RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+			return 2
+	return 3
 
 
 func _ensure_input_map() -> void:
@@ -90,13 +119,71 @@ func apply_quality_tier(tier: int) -> void:
 	quality_tier = clampi(tier, 0, QUALITY_TIERS.size() - 1)
 	SaveSystem.set_quality(quality_tier)
 	var q: Dictionary = QUALITY_TIERS[quality_tier]
-	var vp := get_viewport()
-	if vp:
-		vp.msaa_3d = int(q["msaa"])
-		vp.scaling_3d_scale = float(q["scale"])
+	_gov_step = 0
+	_gov_raises = 0
+	_gov_skip = 2.0
+	_apply_viewport()
+	Pal.set_low_spec(bool(q["low_spec"]))
 	var shadow_sz := int(q["shadow_size"])
 	if shadow_sz > 0:
 		RenderingServer.directional_shadow_atlas_set_size(shadow_sz, true)
+	world_quality_changed.emit(quality_tier)
+
+
+func quality(key: String) -> Variant:
+	if key in GOV_STEPS[_gov_step]["off"]:
+		return 0 if key in ["ssr", "vol"] else false
+	return QUALITY_TIERS[quality_tier][key]
+
+
+func _apply_viewport() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var q: Dictionary = QUALITY_TIERS[quality_tier]
+	var sc := float(q["scale"]) * float(GOV_STEPS[_gov_step]["scale"])
+	vp.msaa_3d = int(q["msaa"]) if _gov_step < 2 else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = int(q["ssaa"]) if _gov_step < 2 or int(q["ssaa"]) > 0 else Viewport.SCREEN_SPACE_AA_FXAA
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 0.99 and Atmosphere.forward_plus() else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.fsr_sharpness = 0.35
+	vp.scaling_3d_scale = sc
+	Atmosphere.apply_global_quality()
+
+
+func _process(dt: float) -> void:
+	# jeda pemuatan & layar diam bukan ukuran beban render
+	if get_tree().paused or GameState.cinematic_active or dt > 0.25 or not DisplayServer.window_is_focused():
+		_gov_skip = 1.0
+		return
+	if _gov_skip > 0.0:
+		_gov_skip -= dt
+		_gov_acc = 0.0
+		_gov_n = 0
+		return
+	_gov_acc += dt
+	_gov_n += 1
+	if _gov_acc < 1.0:
+		return
+	var ms := _gov_acc / float(_gov_n) * 1000.0
+	_gov_acc = 0.0
+	_gov_n = 0
+	if ms > GOV_SLOW_MS and _gov_step < GOV_STEPS.size() - 1:
+		_gov_fast_sec = 0.0
+		_set_gov_step(_gov_step + 1)
+	elif ms < GOV_FAST_MS and _gov_step > 0 and _gov_raises < 2:
+		_gov_fast_sec += 1.0
+		if _gov_fast_sec >= 12.0:
+			_gov_fast_sec = 0.0
+			_gov_raises += 1
+			_set_gov_step(_gov_step - 1)
+	else:
+		_gov_fast_sec = 0.0
+
+
+func _set_gov_step(k: int) -> void:
+	_gov_step = k
+	_gov_skip = 1.5
+	_apply_viewport()
 	world_quality_changed.emit(quality_tier)
 
 
@@ -113,54 +200,18 @@ func go_to_menu() -> void:
 func start_game(mode_name: String, stage: int = 1) -> void:
 	AudioManager.stop_all_loops()
 	GameState.mode = mode_name
-	GameState.configure_player()
 	GameState.is_paused = false
 	GameState.is_game_over = false
 	GameState.cinematic_active = false
-	pending_campaign_stage = clampi(stage, 1, 12)
-	pending_campaign_chapter = 1
-
-	if mode_name != "campaign" or stage <= 1:
-		AchievementManager.start_session(mode_name, 1)
-		if GameState.god_mode:
-			AchievementManager.invalidate_run()
+	game_start = {mode = mode_name, stage = clampi(stage, 1, 12), intro = true}
+	if mode_name == "campaign" and stage <= 1 and bool(Config.campaign().get("prologue", {}).get("enabled", true)):
+		get_tree().change_scene_to_file(PROLOGUE_SCENE)
 	else:
-		AchievementManager.start_session("campaign", stage)
-		if GameState.god_mode:
-			AchievementManager.invalidate_run()
+		enter_game()
 
-	if mode_name == "survival":
+
+func enter_game() -> void:
+	# musik menu lanjut sampai intro helikopter benar-benar tampil
+	if game_start.mode != "campaign" or int(game_start.stage) > 1:
 		AudioManager.stop_music()
-		pending_survival_intro = true
-		get_tree().change_scene_to_file(SURVIVAL_SCENE)
-	else:
-		var show_prologue := stage == 1 and bool(Config.campaign().get("prologue", {}).get("enabled", true))
-		if show_prologue:
-			get_tree().change_scene_to_file(PROLOGUE_SCENE)
-		elif stage == 1:
-			AudioManager.stop_music()
-			get_tree().change_scene_to_file(INTRO_SCENE)
-		else:
-			AudioManager.stop_music()
-			get_tree().change_scene_to_file(CAMPAIGN_HOST_SCENE)
-
-
-func enter_intro_from_prologue() -> void:
-	AudioManager.stop_music()
-	get_tree().change_scene_to_file(INTRO_SCENE)
-
-
-func enter_campaign_from_intro() -> void:
-	pending_campaign_stage = 1
-	pending_campaign_chapter = 1
-	get_tree().change_scene_to_file(CAMPAIGN_HOST_SCENE)
-
-
-func jump_to_stage(stage_no: int, chapter_no: int = 1) -> void:
-	pending_campaign_stage = clampi(stage_no, 1, 12)
-	pending_campaign_chapter = maxi(1, chapter_no)
-	stage_jump_requested.emit(pending_campaign_stage, pending_campaign_chapter)
-
-
-func cheat_skip_to_wave(wave_no: int) -> void:
-	survival_wave_skip_requested.emit(wave_no)
+	get_tree().change_scene_to_file(GAME_SCENE)

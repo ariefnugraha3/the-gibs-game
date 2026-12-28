@@ -335,9 +335,27 @@ func _nav_btn(txt: String, font: Font, cb: Callable) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(360, 48)
 	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", Color(0.87, 0.85, 0.8))
+	b.add_theme_color_override("font_hover_color", Color("#ffd28a"))
+	b.add_theme_color_override("font_focus_color", Color("#ffd28a"))
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", _wash(0.0))
+	b.add_theme_stylebox_override("hover", _wash(0.34))
+	b.add_theme_stylebox_override("focus", _wash(0.2))
+	b.add_theme_stylebox_override("pressed", _wash(0.5))
 	b.pressed.connect(cb)
 	return b
+
+
+## Sapuan amber yang memudar ke kanan untuk baris menu.
+func _wash(a: float) -> StyleBoxTexture:
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.66, 0.26, a)); g.set_color(1, Color(1.0, 0.6, 0.2, 0.0))
+	var t := GradientTexture2D.new(); t.gradient = g; t.width = 64; t.height = 4
+	var sb := StyleBoxTexture.new(); sb.texture = t
+	sb.content_margin_left = 14.0; sb.content_margin_right = 14.0
+	return sb
 
 
 func _pad(m: MarginContainer, px: int) -> void:
@@ -352,105 +370,22 @@ func _lbl(txt: String, sz: int, col: Color, font: Font) -> Label:
 	return l
 
 
-class _JakartaSkyline extends Control:
-	const FAR_BLOCKS := [
-		[10, 92, 96, "flat"], [96, 64, 138, "flat"], [150, 120, 78, "step"],
-		[262, 56, 172, "spire"], [310, 104, 110, "flat"], [404, 78, 150, "step"],
-		[470, 132, 92, "flat"], [590, 60, 186, "spire"], [640, 110, 124, "flat"],
-		[742, 96, 84, "flat"], [826, 70, 160, "step"], [888, 128, 104, "flat"],
-		[1006, 58, 178, "spire"], [1056, 116, 90, "flat"], [1164, 84, 142, "step"],
-		[1240, 104, 76, "flat"], [1336, 66, 166, "spire"], [1394, 122, 112, "flat"],
-		[1508, 100, 88, "flat"],
-	]
-	const MID_BLOCKS := [
-		[-20, 128, 156, "step"], [96, 74, 214, "flat"], [162, 100, 128, "flat"],
-		[252, 60, 268, "spire"], [304, 146, 182, "step"], [438, 86, 232, "flat"],
-		[516, 116, 142, "flat"], [624, 92, 196, "step"], [672, 64, 262, "spire"],
-		[772, 134, 150, "flat"], [812, 86, 208, "step"], [968, 122, 128, "flat"],
-		[1082, 64, 206, "flat"], [1216, 96, 176, "step"], [1304, 70, 268, "spire"],
-		[1366, 152, 188, "step"], [1508, 112, 236, "flat"],
-	]
-	const NEAR_BLOCKS := [
-		[-40, 210, 118, "roof"], [150, 168, 86, "roof"], [300, 122, 132, "roof"],
-		[408, 196, 74, "roof"], [590, 150, 104, "roof"], [728, 210, 82, "roof"],
-		[922, 164, 122, "roof"], [1072, 188, 90, "roof"], [1246, 142, 138, "roof"],
-		[1376, 264, 100, "roof"],
-	]
-
+class _JakartaSkyline extends ColorRect:
 	var _px := Vector2.ZERO
 
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := Pal.canvas_mat("menu_sky")
+		m.set_shader_parameter("tex_macro", Pal.macro_tex())
+		material = m
+		resized.connect(_fit)
+		_fit()
+
+	func _fit() -> void:
+		(material as ShaderMaterial).set_shader_parameter("aspect", size.x / maxf(1.0, size.y))
+
 	func set_parallax(norm: Vector2) -> void:
-		_px = norm
-		queue_redraw()
-
-	func _draw_tower(x: float, gy: float, w: float, h: float, kind: String, col: Color, sx: float, sy: float, draw_wins: bool, seed_i: int) -> void:
-		var y := gy - h
-		draw_rect(Rect2(x, y, w, h), col)
-		if kind == "spire":
-			var cx := x + w * 0.5
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(x, y), Vector2(x + w, y),
-				Vector2(cx + w * 0.24, y - 24 * sy), Vector2(cx - w * 0.24, y - 24 * sy)
-			]), col)
-			draw_rect(Rect2(cx - 1.4 * sx, y - 56 * sy, 2.8 * sx, 32 * sy), col)
-			draw_circle(Vector2(cx, y - 59 * sy), 2.8 * sx, Pal.HAZARD)
-		elif kind == "step":
-			draw_rect(Rect2(x + w * 0.14, y - 16 * sy, w * 0.72, 16 * sy), col)
-			draw_rect(Rect2(x + w * 0.30, y - 28 * sy, w * 0.40, 12 * sy), col)
-
-		if draw_wins:
-			var rng := RandomNumberGenerator.new()
-			rng.seed = 2045 + seed_i * 97
-			var wy := y + 12 * sy
-			while wy < gy - 26 * sy:
-				var wx := x + 7 * sx
-				while wx < x + w - 10 * sx:
-					var r := rng.randf()
-					if r < 0.16:
-						var wcol := Pal.AMBER_DIM if r < 0.11 else Pal.TECH_DIM
-						draw_rect(Rect2(wx, wy, 5.5 * sx, 6.5 * sy), wcol)
-					wx += 11.5 * sx
-				wy += 14.5 * sy
-
-	func _draw() -> void:
-		var sx := size.x / 1600.0
-		var sy := size.y / 640.0
-		var gy := size.y
-
-		# Pijar langit horizon apokaliptik
-		draw_rect(Rect2(0, gy - 320 * sy, size.x, 320 * sy), Color(0.18, 0.10, 0.06, 0.26))
-		draw_rect(Rect2(0, gy - 190 * sy, size.x, 190 * sy), Color(0.32, 0.16, 0.07, 0.22))
-
-		var far_col := Color("#2b2d34")
-		var mid_col := Color("#1b1d22")
-		var near_col := Color("#0d0e11")
-
-		for i in FAR_BLOCKS.size():
-			var b: Array = FAR_BLOCKS[i]
-			_draw_tower(float(b[0]) * sx - _px.x * 14.0, gy, float(b[1]) * sx, float(b[2]) * sy, str(b[3]), far_col, sx, sy, false, i)
-
-		# Pita kabut tipis antara far dan mid
-		draw_rect(Rect2(0, gy - 180 * sy, size.x, 85 * sy), Color(0.16, 0.11, 0.08, 0.18))
-
-		for i in MID_BLOCKS.size():
-			var b: Array = MID_BLOCKS[i]
-			_draw_tower(float(b[0]) * sx - _px.x * 28.0, gy, float(b[1]) * sx, float(b[2]) * sy, str(b[3]), mid_col, sx, sy, true, i + 50)
-
-		# Siluet Monas detail (undakan + cawan bawah + tugu meruncing + pelataran puncak + lidah api emas)
-		var mx := 930.0 * sx - _px.x * 28.0
-		draw_rect(Rect2(mx - 48 * sx, gy - 18 * sy, 96 * sx, 18 * sy), mid_col)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(mx - 36 * sx, gy - 18 * sy), Vector2(mx + 36 * sx, gy - 18 * sy),
-			Vector2(mx + 50 * sx, gy - 52 * sy), Vector2(mx - 50 * sx, gy - 52 * sy),
-		]), mid_col)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(mx - 12 * sx, gy - 52 * sy), Vector2(mx + 12 * sx, gy - 52 * sy),
-			Vector2(mx + 7.5 * sx, gy - 278 * sy), Vector2(mx - 7.5 * sx, gy - 278 * sy),
-		]), mid_col)
-		draw_rect(Rect2(mx - 17 * sx, gy - 286 * sy, 34 * sx, 8 * sy), mid_col)
-		draw_circle(Vector2(mx, gy - 300 * sy), 22.0 * sx, Color(1.0, 0.69, 0.23, 0.22))
-		draw_circle(Vector2(mx, gy - 300 * sy), 9.5 * sx, Pal.AMBER)
-
-		for i in NEAR_BLOCKS.size():
-			var b: Array = NEAR_BLOCKS[i]
-			_draw_tower(float(b[0]) * sx - _px.x * 46.0, gy, float(b[1]) * sx, float(b[2]) * sy, str(b[3]), near_col, sx, sy, false, i + 100)
+		var p := _px.lerp(norm, 0.08)
+		if not p.is_equal_approx(_px):
+			_px = p
+			(material as ShaderMaterial).set_shader_parameter("parallax", _px)

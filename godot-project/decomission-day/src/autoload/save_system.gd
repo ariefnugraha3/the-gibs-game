@@ -30,6 +30,10 @@ func flush() -> bool:
 	return err == OK
 
 
+func has_quality() -> bool:
+	return _data.has_section_key("settings", "quality")
+
+
 func get_quality() -> int:
 	return clampi(int(_data.get_value("settings", "quality", 0)), 0, 4)
 

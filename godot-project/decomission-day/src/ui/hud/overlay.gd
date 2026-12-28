@@ -1,0 +1,366 @@
+class_name Overlay
+extends CanvasLayer
+
+## Layar di atas permainan: loading, "Press Any Key", jeda, konsol cheat,
+## Game Over / Stage Complete, dan kartu penutup epilog.
+
+const Cheats = preload("res://src/game/rules/core/cheats.gd")
+const Game = preload("res://src/game/rules/core/game.gd")
+const Inp = preload("res://src/game/engine/inp.gd")
+const Kit = preload("res://src/game/engine/kit.gd")
+const PauseMenu = preload("res://src/game/engine/pause_menu.gd")
+const St = preload("res://src/game/rules/core/st.gd")
+
+var _f_reg: Font
+var _f_blk: Font
+
+var _load: ColorRect
+var _load_bar: ProgressBar
+var _load_lbl: Label
+
+var _prompt: ColorRect
+var _prompt_title: Label
+var _prompt_cta: Label
+var _prompt_grid: GridContainer
+
+var _pause: ColorRect
+var _pause_pages: Dictionary = {}
+var _tut_title: Label
+var _tut_grid: GridContainer
+var _conf_lbl: Label
+var _conf_act: Callable
+
+var _console: PanelContainer
+var _con_in: LineEdit
+var _con_fb: Label
+
+var _over: ColorRect
+var _go: Dictionary = {}
+var _go_exit: Button
+
+var _end_box: VBoxContainer
+var _end: Array[Label] = []
+var _end_obj: Label
+
+
+func _ready() -> void:
+	layer = 20
+	_f_reg = Pal.font_regular()
+	_f_blk = Pal.font_black()
+	_build_ending()
+	_build_over()
+	_build_console()
+	_build_pause()
+	_build_prompt()
+	_build_loading()
+
+
+func _screen(col: Color) -> ColorRect:
+	var r := ColorRect.new()
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.color = col
+	r.visible = false
+	add_child(r)
+	return r
+
+
+func _center(parent: Control, sep := 12) -> VBoxContainer:
+	var c := CenterContainer.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(c)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", sep)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(v)
+	return v
+
+
+func _lbl(txt: String, sz: int, col: Color, black := true) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", _f_blk if black else _f_reg)
+	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	return l
+
+
+func _btn(txt: String, cb: Callable, w := 240.0) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = Vector2(w, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", _f_blk)
+	b.pressed.connect(cb)
+	return b
+
+
+# --- loading ---
+
+func _build_loading() -> void:
+	_load = _screen(Color("#07090c"))
+	var v := _center(_load, 14)
+	_load_bar = ProgressBar.new()
+	_load_bar.show_percentage = false
+	_load_bar.custom_minimum_size = Vector2(340, 5)
+	var bg := StyleBoxFlat.new(); bg.bg_color = Color(1, 1, 1, 0.09)
+	var fg := StyleBoxFlat.new(); fg.bg_color = Pal.AMBER
+	_load_bar.add_theme_stylebox_override("background", bg)
+	_load_bar.add_theme_stylebox_override("fill", fg)
+	v.add_child(_load_bar)
+	_load_lbl = _lbl("Loading", 15, Color(0.72, 0.75, 0.78), false)
+	v.add_child(_load_lbl)
+
+
+func loading(on: bool) -> void:
+	_load.visible = on
+	if on:
+		_load_bar.value = 0.0
+
+
+func loading_to(pct: float, label: String) -> void:
+	_load_bar.value = pct
+	_load_lbl.text = label
+
+
+# --- tekan tombol apa pun ---
+
+func _build_prompt() -> void:
+	_prompt = _screen(Color(0.012, 0.018, 0.026, 0.8))
+	_prompt.gui_input.connect(func(e: InputEvent):
+		if (e is InputEventMouseButton or e is InputEventScreenTouch) and e.pressed:
+			Inp.request_lock()
+	)
+	var v := _center(_prompt, 18)
+	_prompt_title = _lbl("", 34, Pal.AMBER)
+	v.add_child(_prompt_title)
+	_prompt_grid = GridContainer.new()
+	v.add_child(_prompt_grid)
+	_prompt_cta = _lbl("", 16, Pal.WHITE, false)
+	v.add_child(_prompt_cta)
+
+
+func _fill_grid(g: GridContainer, rows: Array) -> void:
+	for c in g.get_children():
+		g.remove_child(c)
+		c.queue_free()
+	g.columns = 4
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 10)
+	for r in rows:
+		var k := _lbl(r[0], 15, Pal.AMBER)
+		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		k.custom_minimum_size = Vector2(76, 0)
+		g.add_child(k)
+		var d := _lbl(r[1], 15, Color(0.86, 0.88, 0.9), false)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		d.custom_minimum_size = Vector2(190, 0)
+		g.add_child(d)
+
+
+func start_prompt(rows: Array) -> void:
+	_pause.visible = false
+	_prompt.visible = true
+	_prompt_grid.visible = rows.size() > 0 and not SceneRouter.is_touch_active()
+	_fill_grid(_prompt_grid, rows)
+	var first := rows.size() > 0
+	_prompt_title.text = "Press Any Key to Start the Action" if first else "Press Any Key to Continue"
+	_prompt_cta.text = "Press any key or click to begin" if first else "Press any key or click to continue"
+	if SceneRouter.is_touch_active():
+		_prompt_title.text = "Tap to Start the Action" if first else "Tap to Continue"
+		_prompt_cta.text = ""
+
+
+func hide_prompt() -> void:
+	_prompt.visible = false
+
+
+# --- jeda ---
+
+func _build_pause() -> void:
+	_pause = _screen(Color(0.012, 0.018, 0.026, 0.82))
+	var main := _center(_pause)
+	main.add_child(_lbl("PAUSED", 34, Pal.AMBER))
+	main.add_child(_btn("Resume", func(): Inp.resume_from_pause()))
+	main.add_child(_btn("Tutorial", func(): _page("tut")))
+	main.add_child(_btn("Restart", func(): _confirm("Restart the game from the beginning?", func():
+		PauseMenu.hide_pause_menu()
+		Game.reset_game())))
+	main.add_child(_btn("Exit", func(): _confirm("Exit to the main menu?", func(): SceneRouter.go_to_menu())))
+	var tut := _center(_pause, 18)
+	_tut_title = _lbl("HOW TO PLAY", 28, Pal.AMBER)
+	tut.add_child(_tut_title)
+	_tut_grid = GridContainer.new()
+	tut.add_child(_tut_grid)
+	var back := _btn("Back", func(): _page("main"))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tut.add_child(back)
+	var conf := _center(_pause, 18)
+	_conf_lbl = _lbl("", 22, Pal.WHITE)
+	conf.add_child(_conf_lbl)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	row.add_child(_btn("Yes", func(): _conf_act.call(), 140.0))
+	row.add_child(_btn("No", func(): _page("main"), 140.0))
+	conf.add_child(row)
+	_pause_pages = {main = main.get_parent(), tut = tut.get_parent(), conf = conf.get_parent()}
+
+
+func _page(k: String) -> void:
+	for p in _pause_pages:
+		_pause_pages[p].visible = p == k
+
+
+func _confirm(text: String, act: Callable) -> void:
+	_conf_lbl.text = text
+	_conf_act = act
+	_page("conf")
+
+
+func pause(on: bool, title: String, rows: Array) -> void:
+	_pause.visible = on
+	if on:
+		_prompt.visible = false
+		_tut_title.text = title
+		_fill_grid(_tut_grid, rows)
+		_page("main")
+
+
+# --- konsol cheat ---
+
+func _build_console() -> void:
+	_console = PanelContainer.new()
+	_console.anchor_left = 0.25; _console.anchor_right = 0.75
+	_console.offset_top = 80
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.04, 0.06, 0.94)
+	sb.border_color = Pal.TECH
+	sb.set_border_width_all(1)
+	sb.set_content_margin_all(12)
+	_console.add_theme_stylebox_override("panel", sb)
+	_console.visible = false
+	add_child(_console)
+	var v := VBoxContainer.new()
+	_console.add_child(v)
+	_con_in = LineEdit.new()
+	_con_in.placeholder_text = "Type a command (e.g. god-mode) then Enter — press ` to close"
+	_con_in.add_theme_font_override("font", _f_reg)
+	_con_in.text_changed.connect(func(t: String):
+		if "`" in t:
+			_con_in.text = t.replace("`", "")
+	)
+	_con_in.text_submitted.connect(func(t: String):
+		_con_in.clear()
+		Cheats.run_command(t.strip_edges())
+		if console_open():
+			_con_in.grab_focus.call_deferred()
+	)
+	v.add_child(_con_in)
+	_con_fb = _lbl("", 13, Pal.TECH, false)
+	_con_fb.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(_con_fb)
+
+
+func console_open() -> bool:
+	return _console.visible
+
+
+func console(on: bool) -> void:
+	if _console.visible == on:
+		return
+	_console.visible = on
+	St.set_paused(on)
+	if on:
+		_con_in.clear()
+		console_note("God mode: ON" if St.god_mode else "", true)
+		_con_in.grab_focus.call_deferred()
+	else:
+		_con_in.release_focus()
+
+
+func console_hide() -> void:
+	_console.visible = false
+	_con_in.release_focus()
+
+
+func console_note(t: String, ok: bool) -> void:
+	_con_fb.text = t
+	_con_fb.modulate = Color("#7fe0a0") if ok else Color("#ff6b6b")
+
+
+# --- game over / stage complete ---
+
+func _build_over() -> void:
+	_over = _screen(Color(0.59, 0.0, 0.0, 0.8))
+	var v := _center(_over)
+	for e in [["title", 46, Pal.WHITE], ["money", 22, Pal.AMBER], ["best", 18, Pal.WHITE], ["stats", 16, Color(0.86, 0.88, 0.9)], ["stage", 17, Pal.WHITE]]:
+		var l := _lbl("", e[1], e[2], e[0] != "stats")
+		v.add_child(l)
+		_go[e[0]] = l
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	_go["primary"] = _btn("RESTART", func(): Game.activate_game_over_primary(), 200.0)
+	_go_exit = _btn("EXIT TO MAIN MENU", func(): SceneRouter.go_to_menu(), 200.0)
+	row.add_child(_go["primary"])
+	row.add_child(_go_exit)
+	v.add_child(row)
+
+
+func show_game_over(o: Dictionary) -> void:
+	_over.color = Color(0.0, 0.35, 0.12, 0.82) if o.won else Color(0.59, 0.0, 0.0, 0.8)
+	_go.title.text = str(o.title)
+	_go.money.text = "Money: %s" % Kit.s(o.score)
+	_go.best.text = "Best: %s" % Kit.s(o.best)
+	_go.stats.text = "Kills %s · Accuracy %s%%" % [Kit.s(o.kills), Kit.s(o.acc)]
+	_go.stage.visible = o.summary
+	_go.stage.text = "TOTAL TIME  %s\nLOOT BOXES DESTROYED  %s" % [o.time, Kit.s(o.loot)]
+	_go.primary.text = str(o.label)
+	_over.visible = true
+
+
+func hide_game_over() -> void:
+	_over.visible = false
+
+
+# --- epilog ---
+
+func _build_ending() -> void:
+	var c := CenterContainer.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(c)
+	_end_box = VBoxContainer.new()
+	_end_box.add_theme_constant_override("separation", 14)
+	_end_box.modulate.a = 0.0
+	_end_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(_end_box)
+	for e in [[15, Pal.AMBER, true], [46, Pal.WHITE, true], [19, Color(0.86, 0.88, 0.9), false]]:
+		var l := _lbl("", e[0], e[1], e[2])
+		_end_box.add_child(l)
+		_end.append(l)
+	_end_obj = _lbl("", 18, Pal.AMBER)
+	_end_obj.anchor_right = 1.0
+	_end_obj.offset_top = 40
+	add_child(_end_obj)
+
+
+func ending_card(kicker: String, title: String, copy: String) -> void:
+	_end[0].text = kicker
+	_end[1].text = title
+	_end[2].text = copy
+	_end_box.modulate.a = 1.0 if title != "" else 0.0
+
+
+func ending_alpha(a: float) -> void:
+	_end_box.modulate.a = clampf(a, 0.0, 1.0)
+
+
+func ending_objective(t: String) -> void:
+	_end_obj.text = t

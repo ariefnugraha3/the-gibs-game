@@ -55,6 +55,9 @@ var _music_streams: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx := 0
 var _loops: Dictionary = {}
+var _loop_streams: Dictionary = {}
+var _own_loops: Array = []
+var _wind: AudioStreamPlayer = null
 
 var _music_player: AudioStreamPlayer = null
 var _current_context := ""
@@ -197,6 +200,64 @@ func start_loop(tag: String, key: String, vol: float = 0.7) -> void:
 		p.play()
 
 
+## Pemutar loop baru milik pemanggil (kereta, helikopter, turret).
+func new_loop(key: String, vol: float = 0.5) -> AudioStreamPlayer:
+	var s: AudioStream = _streams.get(key)
+	if not s:
+		return null
+	if not _loop_streams.has(key):
+		var c := s.duplicate() as AudioStream
+		if c is AudioStreamMP3:
+			c.loop = true
+		_loop_streams[key] = c
+	var p := AudioStreamPlayer.new()
+	p.stream = _loop_streams[key]
+	add_child(p)
+	_own_loops.append(p)
+	var scaled := clampf(vol * (sfx_vol / SFX_BASE), 0.0, 1.5)
+	p.volume_db = -80.0 if scaled <= 0.001 else linear_to_db(scaled)
+	p.play()
+	return p
+
+
+## Angin sunyi epilog: derau berwarna yang diulang.
+func start_wind() -> void:
+	if _wind:
+		return
+	var n := 22050 * 3
+	var d := PackedByteArray()
+	d.resize(n * 2)
+	var lp := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in n:
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.045)
+		var edge := minf(1.0, minf(float(i), float(n - i)) / 2400.0)
+		d.encode_s16(i * 2, int(clampf(lp * 2.2, -1.0, 1.0) * edge * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = 22050
+	w.data = d
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = n
+	_wind = AudioStreamPlayer.new()
+	_wind.stream = w
+	add_child(_wind)
+	set_wind(1.0)
+	_wind.play()
+
+
+func set_wind(k: float) -> void:
+	if _wind:
+		_wind.volume_db = linear_to_db(maxf(0.0001, 0.12 * sfx_vol * clampf(k, 0.0, 1.0)))
+
+
+func stop_wind() -> void:
+	if _wind:
+		_wind.queue_free()
+		_wind = null
+
+
 func set_loop_volume(tag: String, vol: float) -> void:
 	var p: AudioStreamPlayer = _loops.get(tag)
 	if not p:
@@ -214,6 +275,11 @@ func stop_loop(tag: String) -> void:
 func stop_all_loops() -> void:
 	for tag in _loops.keys():
 		stop_loop(tag)
+	for p in _own_loops:
+		if is_instance_valid(p):
+			p.queue_free()
+	_own_loops.clear()
+	stop_wind()
 
 
 func play_carrier_beep() -> void:

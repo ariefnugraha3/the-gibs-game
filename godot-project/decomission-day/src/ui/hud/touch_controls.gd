@@ -35,37 +35,6 @@ var _btn_skip: Button
 
 var _aircraft_mode := false
 var _cutscene_mode := false
-var _bound_player: PlayerController = null
-
-
-func bind_player(p: PlayerController) -> void:
-	_bound_player = p
-	if not p:
-		return
-	if not dodge_pressed.is_connected(p.try_dodge):
-		dodge_pressed.connect(p.try_dodge)
-	if not melee_pressed.is_connected(p.try_melee):
-		melee_pressed.connect(p.try_melee)
-	if not medkit_pressed.is_connected(p.toggle_medkit):
-		medkit_pressed.connect(p.toggle_medkit)
-	if not cycle_weapon_pressed.is_connected(_on_cycle_weapon):
-		cycle_weapon_pressed.connect(_on_cycle_weapon)
-
-
-func _on_cycle_weapon() -> void:
-	if not _bound_player:
-		return
-	var weapons: Array = GameState.player.get("weapons", ["pistol"])
-	if weapons.size() > 1:
-		var cur := weapons.find(str(GameState.player.get("current_weapon", "pistol")))
-		_bound_player.switch_slot((cur + 1) % weapons.size())
-
-
-func _process(_dt: float) -> void:
-	if _bound_player and is_instance_valid(_bound_player):
-		_bound_player.touch_move_vec = move_vec
-		_bound_player.touch_aim_vec = aim_vec
-		_bound_player.touch_shooting = is_shooting
 
 
 func _ready() -> void:

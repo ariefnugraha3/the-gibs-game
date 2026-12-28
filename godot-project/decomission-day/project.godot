@@ -43,6 +43,9 @@ pointing/emulate_touch_from_mouse=false
 
 [rendering]
 
-rendering_device/driver.windows="d3d12"
-renderer/rendering_method="mobile"
+rendering_device/driver.windows="vulkan"
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
+limits/global_shader_variables/buffer_size=524288
+limits/global_shader_variables/buffer_size.mobile=524288
