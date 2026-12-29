@@ -23,15 +23,15 @@ const QUALITY_TIERS := [
 # Pengatur FPS: hanya aktif saat gameplay live (bukan saat loading/menu/transisi).
 # Matikan efek berat dulu sebelum menurunkan resolusi, dan jaga batas ketajaman agar
 # gambar tidak pernah jatuh ke resolusi sangat buram.
-const GOV_SLOW_MS := 34.0
-const GOV_FAST_MS := 20.0
-const GOV_WINDOW_SEC := 1.2
+const GOV_SLOW_MS := 29.0
+const GOV_FAST_MS := 19.0
+const GOV_WINDOW_SEC := 1.0
 const GOV_STEPS: Array[Dictionary] = [
 	{"scale": 1.0, "fx_mul": 1.0, "off": []},
-	{"scale": 1.0, "fx_mul": 0.85, "off": ["ssil", "ssr", "vol", "fx_lights", "bloom"]},
-	{"scale": 0.92, "fx_mul": 0.70, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom"]},
-	{"scale": 0.84, "fx_mul": 0.55, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
-	{"scale": 0.78, "fx_mul": 0.40, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
+	{"scale": 1.0, "fx_mul": 0.80, "off": ["ssil", "ssr", "vol", "fx_lights", "bloom", "shadows"]},
+	{"scale": 0.90, "fx_mul": 0.65, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
+	{"scale": 0.82, "fx_mul": 0.45, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
+	{"scale": 0.76, "fx_mul": 0.35, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
 ]
 
 var _gov_step := 0
@@ -221,7 +221,7 @@ func apply_quality_tier(tier: int, persist: bool = true) -> void:
 	var shadow_sz := int(q["shadow_size"])
 	if shadow_sz > 0:
 		if is_compat:
-			shadow_sz = mini(shadow_sz, 1024)
+			shadow_sz = 1024 if quality_tier <= 1 else 512
 		RenderingServer.directional_shadow_atlas_set_size(shadow_sz, true)
 	world_quality_changed.emit(quality_tier)
 
@@ -235,14 +235,15 @@ func quality(key: String) -> Variant:
 	if key == "fx":
 		var base_fx := float(val) * float(step["fx_mul"])
 		if is_compat:
-			base_fx *= 0.45 if _web_mobile else 0.65
+			base_fx *= 0.40 if _web_mobile else 0.55
 		return base_fx
 	if is_compat:
 		# Bloom multi-pass & lampu dinamis sangat berat di WebGL 2 (gl_compatibility);
-		# mematikannya menjaga FPS tinggi sehingga resolusi 3D tetap tajam!
+		# bayangan dinamis juga menggandakan draw call 2x di iGPU/Medium (shadow kontak tetap aktif),
+		# sehingga mematikan shadow di Medium/Low/Mobile menjaga 60 FPS & resolusi 3D tetap 100% tajam!
 		if key in ["fx_lights", "bloom", "lamps"]:
 			return false
-		if key == "shadows" and _web_mobile:
+		if key == "shadows" and (_web_mobile or quality_tier >= 2):
 			return false
 	return val
 
@@ -255,19 +256,20 @@ func _apply_viewport() -> void:
 	var is_compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var sc := float(q["scale"]) * float(GOV_STEPS[_gov_step]["scale"])
 	if OS.get_name() == "Web":
-		# Cegah over-rendering HiDPI (2x-3x di HP / Retina) tapi jaga agar resolusi
-		# tetap tajam relatif terhadap piksel CSS (tidak pernah turun ke ~39% buram).
-		var target_dpr := 1.15 if _web_mobile else 1.25
+		# Cegah over-rendering HiDPI (1.25x-3x) yang membuang fillrate WebGL 2,
+		# tetap jaga rasio piksel 1:1 tajam relatif terhadap piksel CSS.
+		var target_dpr := 1.25 if (quality_tier == 0 and not _web_mobile) else 1.0
 		if _web_dpr > target_dpr:
 			sc = minf(sc, target_dpr / _web_dpr)
-		var min_sc := (0.72 if _web_mobile else 0.80) / _web_dpr
+		var min_sc := (0.72 if _web_mobile else 0.78) / _web_dpr
 		sc = maxf(sc, minf(min_sc, 1.0))
 	else:
 		sc = maxf(sc, 0.72)
 	if sc >= 0.985:
 		sc = 1.0
 	if is_compat:
-		var want_msaa := int(q["msaa"]) != Viewport.MSAA_DISABLED and _gov_step < 2 and not _web_mobile
+		# MSAA 2X hanya aktif di GPU diskrit (High/Ultra) dan mati di iGPU/Mobile Web agar 60 FPS ringan.
+		var want_msaa := quality_tier <= 1 and int(q["msaa"]) != Viewport.MSAA_DISABLED and _gov_step == 0 and not _web_mobile
 		vp.msaa_3d = Viewport.MSAA_2X if want_msaa else Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	else:

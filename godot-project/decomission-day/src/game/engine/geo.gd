@@ -228,18 +228,47 @@ func arrays(tex: bool) -> Array:
 	return a
 
 
+static var _compat_checked := false
+static var _is_compat := false
+
+
+static func _gl_compat() -> bool:
+	if not _compat_checked:
+		_compat_checked = true
+		_is_compat = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	return _is_compat
+
+
 func _raw(tex: bool) -> Array:
+	var compat := _gl_compat()
 	match type:
 		"box":
 			var sz := Vector3(maxf(absf(p[0]), 0.001), maxf(absf(p[1]), 0.001), maxf(absf(p[2]), 0.001))
-			if not tex and minf(sz.x, minf(sz.y, sz.z)) >= 0.35:
+			# Di WebGL 2 (gl_compatibility), kotak 12-segitiga menghemat ~3.7x segitiga dibanding bevel-box 44-segitiga.
+			if not compat and not tex and minf(sz.x, minf(sz.y, sz.z)) >= 0.35:
 				return ProceduralBuilder._get_bevel_box(sz).surface_get_arrays(0)
 			return _box_arrays(sz)
-		"cylinder", "cone": return _cyl(p[0], p[1], p[2], maxi(3, int(p[3])), true if p[4] else false, p[5], p[6])
-		"sphere": return _sph(p[0], maxi(3, int(p[1])), maxi(2, int(p[2])), p[3], p[4], p[5], p[6])
+		"cylinder", "cone":
+			var cseg := maxi(3, int(p[3]))
+			if compat and cseg > 8:
+				cseg = 8
+			return _cyl(p[0], p[1], p[2], cseg, true if p[4] else false, p[5], p[6])
+		"sphere":
+			var ws := maxi(3, int(p[1]))
+			var hs := maxi(2, int(p[2]))
+			if compat:
+				ws = mini(ws, 8)
+				hs = mini(hs, 5)
+			return _sph(p[0], ws, hs, p[3], p[4], p[5], p[6])
 		"plane": return _plane(p[0], p[1], maxi(1, int(p[2])), maxi(1, int(p[3])))
-		"ring": return _ring(p[0], p[1], maxi(3, int(p[2])), p[4], p[5])
-		"torus": return _torus(p[0], p[1], maxi(3, int(p[2])), maxi(3, int(p[3])), p[4])
+		"ring": return _ring(p[0], p[1], mini(maxi(3, int(p[2])), 16) if compat else maxi(3, int(p[2])), p[4], p[5])
+		"torus":
+			var rs := maxi(3, int(p[2]))
+			var ts := maxi(3, int(p[3]))
+			if compat:
+				rs = mini(rs, 8)
+				ts = mini(ts, 6)
+			return _torus(p[0], p[1], rs, ts, p[4])
 		"icosahedron", "dodecahedron", "octahedron": return _poly(type, p[0], int(p[1]))
 		"buffer": return _buffer_arrays()
 	return _own

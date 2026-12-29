@@ -133,7 +133,7 @@ static func add_box(
 ) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var textured := mat is ShaderMaterial or (mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture != null)
-	if textured or minf(size.x, minf(size.y, size.z)) < 0.35:
+	if Atmosphere.gl_compat() or textured or minf(size.x, minf(size.y, size.z)) < 0.35:
 		mi.mesh = _get_box(size)
 	else:
 		mi.mesh = _get_bevel_box(size)
@@ -254,7 +254,7 @@ static func create_lighting_rig(parent: Node3D) -> Dictionary:
 	sun.name = "SunLight"
 	sun.rotation_degrees = Vector3(-46.0, -141.8, 0.0)
 	sun.shadow_enabled = bool(SceneRouter.quality("shadows"))
-	sun.directional_shadow_max_distance = 250.0 if is_compat else SHADOW_DISTANCE
+	sun.directional_shadow_max_distance = 175.0 if is_compat else SHADOW_DISTANCE
 	sun.directional_shadow_fade_start = 0.86
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_bias = 0.22
@@ -290,10 +290,12 @@ static func create_lighting_rig(parent: Node3D) -> Dictionary:
 static func apply_quality_to_rig(rig: Dictionary, _tier: int) -> void:
 	var env: Environment = rig.get("env")
 	var sun: DirectionalLight3D = rig.get("sun")
+	var preset := str(rig.get("preset", "night"))
 	if env:
-		Atmosphere.apply_quality(env, rig.get("mist"), str(rig.get("preset", "night")))
+		Atmosphere.apply_quality(env, rig.get("mist"), preset)
 	if sun and is_instance_valid(sun):
-		sun.shadow_enabled = bool(SceneRouter.quality("shadows"))
+		# Stage 10 (flight) kameranya setinggi 900 unit (di luar jangkauan bayangan), jadi lewati shadow pass.
+		sun.shadow_enabled = bool(SceneRouter.quality("shadows")) and preset != "flight"
 
 
 ## Kamera default berjarak ~153 dari fokus; tepi atas layar ~290.

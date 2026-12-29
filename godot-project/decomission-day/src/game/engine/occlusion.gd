@@ -226,7 +226,8 @@ static func update_stage_occluders(key, dt):
 		_index(s)
 	var c := cfg()
 	s.tick += 1
-	if s.tick % SWEEP_EVERY == 1:
+	var every := 5 if OS.get_name() == "Web" else SWEEP_EVERY
+	if s.tick % every == 1:
 		_sweep_all(s, c)
 	if s.active.is_empty():
 		return

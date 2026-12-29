@@ -232,6 +232,8 @@ static func spawn_alarm_horde(stage, o):
 static var _RES_EMPTY := {}
 static var _RES_SKIP := {skip = true}
 static var _RES_BLOCKED := {pathBlocked = true}
+static var _RES_CHASE := {chaseDist = 0.0}
+static var _ai_v3 := V3.new()
 
 
 static func campaign_robot_ai(z, dt, step_, stage):
@@ -308,13 +310,14 @@ static func campaign_robot_ai(z, dt, step_, stage):
 		mesh.look_to(mp.x + ca * 10.0, mp.y, mp.z + sa * 10.0)
 	else:
 		mesh.look_to(cp.x, mp.y, cp.z)
-	var _p1 := V3.of(mesh.position)
-	stage.resolve.call(_p1, 3.5, 0.0)
+	var p_pos := mesh.position
+	_ai_v3.x = p_pos.x; _ai_v3.y = p_pos.y; _ai_v3.z = p_pos.z
+	stage.resolve.call(_ai_v3, 3.5, 0.0)
 	var door_block = stage.get("doorBlock")
 	if door_block:
-		door_block.call(_p1, 3.5)
-	var rx := _p1.x
-	var rz := _p1.z
+		door_block.call(_ai_v3, 3.5)
+	var rx := _ai_v3.x
+	var rz := _ai_v3.z
 	var walk_fn = stage.walkable
 	if not walk_fn.call(rx, rz, 3.0):
 		if walk_fn.call(rx, old_zz, 3.0):
@@ -324,19 +327,21 @@ static func campaign_robot_ai(z, dt, step_, stage):
 		else:
 			rx = old_zx
 			rz = old_zz
-	mesh.position = Vector3(rx, z.get("baseY"), rz)
-	return {chaseDist = dist_to_eye}
+	mesh.position = Vector3(rx, z["baseY"], rz)
+	_RES_CHASE["chaseDist"] = dist_to_eye
+	return _RES_CHASE
 
 
 static func campaign_clamp_robot(z, old_x, old_z, stage):
 	var mesh: Node3D = z.mesh
-	var _p1 := V3.of(mesh.position)
-	stage.resolve.call(_p1, 3.5, 0.0)
+	var p_pos := mesh.position
+	_ai_v3.x = p_pos.x; _ai_v3.y = p_pos.y; _ai_v3.z = p_pos.z
+	stage.resolve.call(_ai_v3, 3.5, 0.0)
 	var door_block = stage.get("doorBlock")
 	if door_block:
-		door_block.call(_p1, 3.5)
-	var rx := _p1.x
-	var rz := _p1.z
+		door_block.call(_ai_v3, 3.5)
+	var rx := _ai_v3.x
+	var rz := _ai_v3.z
 	var walk_fn = stage.walkable
 	if not walk_fn.call(rx, rz, 3.0):
 		if walk_fn.call(rx, old_z, 3.0):
@@ -346,7 +351,7 @@ static func campaign_clamp_robot(z, old_x, old_z, stage):
 		else:
 			rx = old_x
 			rz = old_z
-	mesh.position = Vector3(rx, _p1.y, rz)
+	mesh.position = Vector3(rx, _ai_v3.y, rz)
 
 
 static func count_stage_robots(stage):

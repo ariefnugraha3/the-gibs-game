@@ -67,6 +67,15 @@ static var player_impact = null
 static var counters = null
 static var _v = null
 static var _hit = null
+static var _f_hd := 360.0
+static var _f_hw := 640.0
+static var _f_margin := 80.0
+static var _f_alt := 120.0
+static var _hud_hp := -1.0
+static var _hud_score := -1.0
+static var _hud_bombs := -1.0
+static var _hud_phase := ""
+static var _boss_hud_shown := false
 static var stage10_scene = null
 
 
@@ -168,6 +177,18 @@ static func machine_delay():
 
 static func round_damage():
 	return C().get("machineGunDamage")
+
+
+static func _sync_frame_cache() -> void:
+	var cfg = C()
+	_f_alt = float(cfg.get("altitude"))
+	_f_margin = float(cfg.get("projectileCullMargin"))
+	var half_fov: float = float(Kit.or_(Kit.g(Rig.view_cam, "fov"), 50.0)) * PI / 360.0
+	var eye_to_round: float = maxf(1.0, CAM_OFFSET.y - _f_alt)
+	_f_hd = eye_to_round * tan(half_fov)
+	var b: Dictionary = Stage10FlightWorld.S10_FLIGHT_BOUNDS
+	var asp: float = float(Kit.or_(Kit.g(Rig.view_cam, "aspect"), 1.0))
+	_f_hw = minf((float(b.x1) - float(b.x0)) * 0.5, _f_hd * asp)
 
 
 static func player_screen_half_depth():
@@ -353,6 +374,12 @@ static func clear_pools():
 	w.bombFlash.active = false
 	w.playerImpactFx.group.visible = false
 	w.boss.visible = false
+	if w.has("playerRoundMM"):
+		w["playerRoundMM"].multimesh.visible_instance_count = 0
+	if w.has("enemyRoundCoreMM"):
+		w["enemyRoundCoreMM"].multimesh.visible_instance_count = 0
+	if w.has("enemyRoundHaloMM"):
+		w["enemyRoundHaloMM"].multimesh.visible_instance_count = 0
 
 
 static func reset_counters():
@@ -541,25 +568,34 @@ static func reset_flight():
 
 static func update_terrain(dt):
 	var w = Stage10FlightWorld.stage10_flight_world()
-	var cycle = w.get("terrainTiles").size() * TILE_LENGTH
-	for tile in w.get("terrainTiles"):
-		var moved = false
-		while tile.get("group").position.z > scroll_z + TILE_LENGTH * 2.5:
-			tile.group.position.z -= cycle
+	var tiles: Array = w.get("terrainTiles")
+	var cycle: float = float(tiles.size()) * TILE_LENGTH
+	var vis_lim: float = _f_hd + TILE_LENGTH * 0.72
+	for tile in tiles:
+		var g: Node3D = tile["group"]
+		var moved := false
+		while g.position.z > scroll_z + TILE_LENGTH * 2.5:
+			g.position.z -= cycle
 			moved = true
-		while tile.get("group").position.z < scroll_z - cycle + TILE_LENGTH * 1.5:
-			tile.group.position.z += cycle
+		while g.position.z < scroll_z - cycle + TILE_LENGTH * 1.5:
+			g.position.z += cycle
 			moved = true
 		if moved:
 			dress_terrain_tile(tile)
+		g.visible = absf(g.position.z - scroll_z) <= vis_lim
+	var c_spd: float = float(C()["scrollSpeed"]) * 0.33
+	var c_lim: float = _f_hd + 110.0
 	for cloud in w.get("clouds"):
 		cloud.phase += dt
-		cloud.group.position.x += sin(cloud.get("phase") * 0.35) * dt * cloud.get("drift")
-		cloud.group.position.z += dt * (C().get("scrollSpeed") * 0.33 + cloud.get("drift"))
-		cloud.group.rotation.y += dt * 0.025
-		if cloud.get("group").position.z > scroll_z + 430.0:
-			cloud.group.position.z -= 850.0
-			cloud.group.position.x = Stage10FlightWorld.S10_FLIGHT_X + (rand() - 0.5) * 1180.0
+		var cg: Node3D = cloud["group"]
+		var drift: float = float(cloud["drift"])
+		cg.position.x += sin(float(cloud["phase"]) * 0.35) * dt * drift
+		cg.position.z += dt * (c_spd + drift)
+		cg.rotation.y += dt * 0.025
+		if cg.position.z > scroll_z + 430.0:
+			cg.position.z -= 850.0
+			cg.position.x = Stage10FlightWorld.S10_FLIGHT_X + (rand() - 0.5) * 1180.0
+		cg.visible = absf(cg.position.z - scroll_z) <= c_lim
 
 
 static func enemy_variant(slot, type):
@@ -1404,21 +1440,31 @@ static func update_player_destruction(dt):
 
 
 static func animate_enemy_aircraft(enemy, dt):
-	var rig = enemy.get("variants")[enemy.get("type")].user_data.get("rig")
-	enemy.enginePhase += dt * (18.0 if enemy.get("type") == "airC" else 14.0 if enemy.get("type") == "airB" else 11.0)
-	var pulse = 0.88 + sin(enemy.get("enginePhase") * 2.4) * 0.14
-	for engine in rig.get("engines"):
-		engine.fan.rotation.z += dt * (34.0 if enemy.get("type") == "airC" else 27.0)
-		var boost = 1.0 + Kit.or_(enemy.get("turnIntensity"), 0.0) * 0.82
-		engine.exhaust.scale = Vector3(0.88 + pulse * 0.12, 0.88 + pulse * 0.12, pulse * boost)
-	var deflect = clamp_(enemy.get("group").rotation.z * 0.55, -0.2, 0.2) + sin(enemy.get("t") * 2.1) * 0.035
-	for i in rig.get("controls").size():
-		rig.controls[i].rotation.x = deflect * (-1.0 if fmod(i, 2.0) else 1.0)
-	for vapor in rig.get("turnVapors"):
-		var intensity = Kit.or_(enemy.get("turnIntensity"), 0.0)
-		vapor.visible = intensity > 0.12
-		if vapor.visible:
-			vapor.scale = Vector3(0.7 + intensity * 0.75, 0.7 + intensity * 0.75, 0.45 + intensity * 1.65)
+	var etype: String = enemy["type"]
+	var rig: Dictionary = enemy["variants"][etype].user_data["rig"]
+	var dtf: float = float(dt)
+	var is_c := etype == "airC"
+	var eph: float = float(enemy["enginePhase"]) + dtf * (18.0 if is_c else (14.0 if etype == "airB" else 11.0))
+	enemy["enginePhase"] = eph
+	var pulse := 0.88 + sin(eph * 2.4) * 0.14
+	var turn_i: float = float(enemy.get("turnIntensity", 0.0))
+	var fan_step := dtf * (34.0 if is_c else 27.0)
+	var boost := 1.0 + turn_i * 0.82
+	var ex_xy := 0.88 + pulse * 0.12
+	var ex_sc := Vector3(ex_xy, ex_xy, pulse * boost)
+	for engine in rig["engines"]:
+		engine["fan"].rotation.z += fan_step
+		engine["exhaust"].scale = ex_sc
+	var deflect := clampf(float(enemy["group"].rotation.z) * 0.55, -0.2, 0.2) + sin(float(enemy["t"]) * 2.1) * 0.035
+	var ctrls: Array = rig["controls"]
+	for i in ctrls.size():
+		ctrls[i].rotation.x = -deflect if (i & 1) else deflect
+	var v_on := turn_i > 0.12
+	var v_sc := Vector3(0.7 + turn_i * 0.75, 0.7 + turn_i * 0.75, 0.45 + turn_i * 1.65) if v_on else Vector3.ONE
+	for vapor in rig["turnVapors"]:
+		vapor.visible = v_on
+		if v_on:
+			vapor.scale = v_sc
 
 
 static func lock_ram_aim(enemy, tx, tz):
@@ -1739,84 +1785,119 @@ static func update_aircraft_destruction(enemy, dt):
 
 static func update_enemies(dt):
 	var w = Stage10FlightWorld.stage10_flight_world()
-	var view = aircraft_flight_frame()
-	var bottom = view.get("bottom") + 110.0
-	var px = Rig.camera.position.x
-	var pz = Rig.camera.position.z
-	for enemy in w.get("enemies"):
-		if enemy.get("destroying"):
+	var fcfg: Dictionary = C()
+	var enemies_cfg: Dictionary = fcfg["enemies"]
+	var exit_mul: float = float(fcfg["waves"]["exitSpeedMul"])
+	var plr_rad_hit: float = float(fcfg["playerRadius"]) * 0.6
+	var dtf: float = float(dt)
+	var fx0: float = Stage10FlightWorld.S10_FLIGHT_X
+	var v_left: float = fx0 - _f_hw
+	var v_right: float = fx0 + _f_hw
+	var v_top: float = scroll_z - _f_hd
+	var v_bottom: float = scroll_z + _f_hd
+	var bottom: float = v_bottom + 110.0
+	var top_gone: float = v_top - 460.0
+	var side_gone: float = _f_hw + 300.0
+	var px: float = Rig.camera.position.x
+	var pz: float = Rig.camera.position.z
+	var is_fight: bool = bool(fighting())
+	var settle := 1.0 - exp(-7.5 * dtf)
+	var inv_dt := 1.0 / maxf(dtf, 0.0001)
+	var b_java_ocean: float = Stage10FlightWorld.S10_FLIGHT_START_Z - float(fcfg["biomes"]["javaEndSec"]) * float(fcfg["scrollSpeed"])
+	var b_ocean_kal: float = Stage10FlightWorld.S10_FLIGHT_START_Z - float(fcfg["biomes"]["oceanEndSec"]) * float(fcfg["scrollSpeed"])
+	for enemy in w["enemies"]:
+		if enemy["destroying"]:
 			if is_aircraft(enemy):
 				update_aircraft_destruction(enemy, dt)
 			else:
 				update_surface_destruction(enemy, dt)
 			continue
-		if not enemy.get("active"):
+		if not enemy["active"]:
 			continue
-		var cfg = ec(enemy.get("type"))
-		enemy.t += dt
-		enemy.fireCd -= dt
-		enemy.hitFlash = maxf(0.0, enemy.get("hitFlash") - dt)
-		enemy.group.scale = Vector3.ONE * (1.08 if enemy.get("hitFlash", NAN) > 0.0 else 1.0)
-		var ship = enemy.get("type").begins_with("ship")
-		var old_x = enemy.get("group").position.x
-		var old_z = enemy.get("group").position.z
+		var etype: String = enemy["type"]
+		var cfg: Dictionary = enemies_cfg[etype]
+		var et: float = float(enemy["t"]) + dtf
+		enemy["t"] = et
+		enemy["fireCd"] = float(enemy["fireCd"]) - dtf
+		var hf: float = maxf(0.0, float(enemy["hitFlash"]) - dtf)
+		enemy["hitFlash"] = hf
+		var eg: Node3D = enemy["group"]
+		var want_sc := 1.08 if hf > 0.0 else 1.0
+		if eg.scale.x != want_sc:
+			eg.scale = Vector3.ONE * want_sc
+		var ship := etype.begins_with("ship")
+		var pos := eg.position
+		var old_x := pos.x
+		var old_z := pos.z
+		var erad: float = float(enemy["radius"])
+		var spd: float = float(cfg["speed"])
 		if ship:
-			var sea_edge = biome_boundary_z().get("javaOcean") - enemy.get("radius") * 0.72
-			var next_z = enemy.get("group").position.z + cfg.get("speed") * dt
-			enemy.get("group").position.z = minf(next_z, sea_edge) if biome_at_z(enemy.get("group").position.z) == "ocean" else next_z
-			enemy.get("group").position.x += sin(enemy.get("t") * 0.65) * dt * 3.0
-			enemy.get("group").position.y = 1.2 + sin(enemy.get("t") * 1.8) * 0.35
-			enemy.group.rotation.y = sin(enemy.get("t") * 0.45) * 0.05
-		elif enemy.get("path") == "kamikaze":
-			enemy.get("group").position.x += enemy.get("ramX") * cfg.get("speed") * dt
-			enemy.get("group").position.z += enemy.get("ramZ") * cfg.get("speed") * dt
-		elif enemy.get("path") == "approach":
-			update_aircraft_approach(enemy, dt, cfg)
-		elif enemy.get("path") == "hold":
-			enemy.get("group").position.x = enemy.get("holdX") + sin(enemy.get("t") * enemy.get("weaveRate")) * enemy.get("weaveAmp")
-			enemy.get("group").position.z = scroll_z + enemy.get("holdZOffset") + sin(enemy.get("t") * enemy.get("weaveRate") * 0.63) * enemy.get("weaveAmp") * 0.45
-			enemy.dwellLeft -= dt
-			if enemy.get("dwellLeft", NAN) <= 0.0:
-				begin_aircraft_exit(enemy)
+			var sea_edge := b_java_ocean - erad * 0.72
+			var next_z := old_z + spd * dtf
+			var in_ocean := old_z <= b_java_ocean and old_z > b_ocean_kal
+			pos.z = minf(next_z, sea_edge) if in_ocean else next_z
+			pos.x = old_x + sin(et * 0.65) * dtf * 3.0
+			pos.y = 1.2 + sin(et * 1.8) * 0.35
+			eg.position = pos
+			eg.rotation.y = sin(et * 0.45) * 0.05
 		else:
-			var speed = cfg.get("speed") * C().get("waves").get("exitSpeedMul")
-			enemy.get("group").position.x += sin(enemy.get("heading")) * speed * dt
-			enemy.get("group").position.z += cos(enemy.get("heading")) * speed * dt
-		if not ship:
-			var mx = enemy.get("group").position.x - old_x
-			var mz = enemy.get("group").position.z - old_z
-			if enemy.get("path") != "approach":
-				var vx = mx / maxf(dt, 0.0001)
-				var desired_yaw = enemy.get("group").rotation.y
-				if enemy.get("path") == "hold":
-					desired_yaw = atan2(vx, -cfg.get("speed") * 0.9)
+			var path: String = enemy["path"]
+			if path == "kamikaze":
+				pos.x = old_x + float(enemy["ramX"]) * spd * dtf
+				pos.z = old_z + float(enemy["ramZ"]) * spd * dtf
+				eg.position = pos
+			elif path == "approach":
+				update_aircraft_approach(enemy, dt, cfg)
+				pos = eg.position
+			elif path == "hold":
+				var wr: float = float(enemy["weaveRate"])
+				var wa: float = float(enemy["weaveAmp"])
+				pos.x = float(enemy["holdX"]) + sin(et * wr) * wa
+				pos.z = scroll_z + float(enemy["holdZOffset"]) + sin(et * wr * 0.63) * wa * 0.45
+				eg.position = pos
+				var dl: float = float(enemy["dwellLeft"]) - dtf
+				enemy["dwellLeft"] = dl
+				if dl <= 0.0:
+					begin_aircraft_exit(enemy)
+			else:
+				var espd := spd * exit_mul * dtf
+				var hdg: float = float(enemy["heading"])
+				pos.x = old_x + sin(hdg) * espd
+				pos.z = old_z + cos(hdg) * espd
+				eg.position = pos
+			if path != "approach":
+				var mx := pos.x - old_x
+				var mz := pos.z - old_z
+				var vx := mx * inv_dt
+				var erot := eg.rotation
+				var desired_yaw := erot.y
+				if path == "hold":
+					desired_yaw = atan2(vx, -spd * 0.9)
 				elif mx * mx + mz * mz > 0.000001:
 					desired_yaw = atan2(mx, mz)
-				enemy.group.rotation.y = damp_angle(enemy.get("group").rotation.y, desired_yaw, 6.2, dt)
-				enemy.heading = enemy.get("group").rotation.y
-				var desired_bank = sin(enemy.get("t") * 5.0) * 0.12 if enemy.get("path") == "kamikaze" else clamp_(-vx * 0.0018, -0.4, 0.4)
-				var settle = 1.0 - exp(-7.5 * dt)
-				enemy.group.rotation.z = lerp_(enemy.get("group").rotation.z, desired_bank, settle)
-				enemy.group.rotation.x = lerp_(enemy.get("group").rotation.x, 0.0, settle)
-				enemy.turnIntensity = 0.0
-				enemy.get("group").position.y = C().get("altitude")
-			animate_enemy_aircraft(enemy, dt)
-		else:
-			animate_surface_ship(enemy, dt, px, pz)
-		var visible = enemy.get("group").position.x > view.get("left") - enemy.get("radius") * 2.0 and enemy.get("group").position.x < view.get("right") + enemy.get("radius") * 2.0 and enemy.get("group").position.z > view.get("top") - enemy.get("radius") * 2.0 and enemy.get("group").position.z < view.get("bottom") + enemy.get("radius") * 2.0
+				var nyaw: float = damp_angle(erot.y, desired_yaw, 6.2, dtf)
+				enemy["heading"] = nyaw
+				var desired_bank := sin(et * 5.0) * 0.12 if path == "kamikaze" else clampf(-vx * 0.0018, -0.4, 0.4)
+				eg.rotation = Vector3(erot.x + (0.0 - erot.x) * settle, nyaw, erot.z + (desired_bank - erot.z) * settle)
+				enemy["turnIntensity"] = 0.0
+				pos.y = _f_alt
+				eg.position = pos
+			animate_enemy_aircraft(enemy, dtf)
+		if ship:
+			animate_surface_ship(enemy, dtf, px, pz)
+		var erad2 := erad * 2.0
+		var visible := pos.x > v_left - erad2 and pos.x < v_right + erad2 and pos.z > v_top - erad2 and pos.z < v_bottom + erad2
 		if ship and visible:
-			enemy.surfaceEntered = true
-		if visible and fighting() and enemy.get("path") != "turn" and enemy.get("armed") != false and enemy.get("fireCd", NAN) <= 0.0:
-			if enemy.get("type") == "airB" or enemy.get("type") == "shipB":
-				var shot_x = enemy.get("group").position.x
-				var shot_y = enemy.get("group").position.y + 1.2
-				var shot_z = enemy.get("group").position.z
+			enemy["surfaceEntered"] = true
+		if visible and is_fight and enemy["path"] != "turn" and enemy["armed"] != false and float(enemy["fireCd"]) <= 0.0:
+			if etype == "airB" or etype == "shipB":
+				var shot_x := pos.x
+				var shot_y := pos.y + 1.2
+				var shot_z := pos.z
 				if ship and Kit.len_of(Kit.g(enemy.get("shipRig"), "gunMuzzles")):
 					enemy.shipMuzzleIndex = fmod(enemy.get("shipMuzzleIndex") + 1.0, enemy.get("shipRig").get("gunMuzzles").size())
 					_v = enemy.get("shipRig").get("gunMuzzles")[enemy.get("shipMuzzleIndex")].world_pos()
-					shot_x = _v.x
-					shot_y = _v.y
-					shot_z = _v.z
+					shot_x = _v.x; shot_y = _v.y; shot_z = _v.z
 				if spawn_enemy_round(shot_x, shot_z, shot_y, cfg.get("damage"), null, null, null, false, Sfx.sfx_bomber_cannon if ship else Sfx.sfx_fighter_shot, 0.46 if ship else 0.38):
 					if ship:
 						enemy.shipMuzzleT = 0.16
@@ -1830,16 +1911,14 @@ static func update_enemies(dt):
 					else:
 						enemy.burstLeft = Kit.or_(cfg.get("burstShots"), 1.0)
 						enemy.fireCd = cfg.get("fireDelaySec")
-			elif enemy.get("type") == "airA" or enemy.get("type") == "shipA":
-				var launch_x = enemy.get("group").position.x
-				var launch_y = enemy.get("group").position.y + (6.0 if ship else 0.0)
-				var launch_z = enemy.get("group").position.z
+			elif etype == "airA" or etype == "shipA":
+				var launch_x := pos.x
+				var launch_y := pos.y + (6.0 if ship else 0.0)
+				var launch_z := pos.z
 				if ship and Kit.len_of(Kit.g(enemy.get("shipRig"), "missileMuzzles")):
 					enemy.shipMissileIndex = fmod(enemy.get("shipMissileIndex") + 1.0, enemy.get("shipRig").get("missileMuzzles").size())
 					_v = enemy.get("shipRig").get("missileMuzzles")[enemy.get("shipMissileIndex")].world_pos()
-					launch_x = _v.x
-					launch_y = _v.y
-					launch_z = _v.z
+					launch_x = _v.x; launch_y = _v.y; launch_z = _v.z
 				if spawn_missile(launch_x, launch_z, launch_y, cfg, cfg.get("damage")):
 					enemy.burstLeft -= 1.0
 					if enemy.get("burstLeft", NAN) > 0.0:
@@ -1847,15 +1926,18 @@ static func update_enemies(dt):
 					else:
 						enemy.burstLeft = cfg.get("burstShots")
 						enemy.fireCd = cfg.get("burstRestSec")
-		if not ship and Kit.hypot(enemy.get("group").position.x - px, enemy.get("group").position.z - pz) < enemy.get("radius") + C().get("playerRadius") * 0.6:
-			damage_player(cfg.get("damage"), "collision", enemy.get("group").position.x, enemy.get("group").position.z)
-			counters.rams += 1.0
-			kill_enemy(enemy, enemy.get("type") != "airC")
-			continue
-		var gone = enemy.get("group").position.z > bottom or absf(enemy.get("group").position.x - Stage10FlightWorld.S10_FLIGHT_X) > view.get("halfWidth") + 300.0 or enemy.get("group").position.z < view.get("top") - 460.0
-		if gone:
+		if not ship:
+			var rdx := pos.x - px
+			var rdz := pos.z - pz
+			var hit_lim := erad + plr_rad_hit
+			if rdx * rdx + rdz * rdz < hit_lim * hit_lim:
+				damage_player(cfg.get("damage"), "collision", pos.x, pos.z)
+				counters.rams += 1.0
+				kill_enemy(enemy, etype != "airC")
+				continue
+		if pos.z > bottom or absf(pos.x - fx0) > side_gone or pos.z < top_gone:
 			reset_pool_item(enemy)
-			for v in enemy.get("variants").values():
+			for v in enemy["variants"].values():
 				v.visible = false
 
 
@@ -1942,8 +2024,11 @@ static func boss_position():
 
 static func sync_bomber_boss_hud():
 	if not (phase == "bossIntro" or phase == "boss") or not boss.get("active") or boss.get("dying"):
-		Dom.hide_boss_hud()
+		if _boss_hud_shown:
+			_boss_hud_shown = false
+			Dom.hide_boss_hud()
 		return
+	_boss_hud_shown = true
 	Dom.set_boss_hud({
 		name = "HEAVY SIEGE BOMBER", hp = boss.get("hp"), maxHp = boss.get("maxHp"),
 		state = "ENRAGED" if boss.get("enraged") else "INBOUND" if phase == "bossIntro" else "ENGAGED",
@@ -2167,75 +2252,211 @@ static func area_damage(x, z, radius, damage, counter_key):
 
 static func update_player_rounds(dt):
 	var w = Stage10FlightWorld.stage10_flight_world()
-	for b in w.get("playerRounds"):
-		if not b.get("active"):
+	# Kumpulkan target aktif SEKALI per frame (bukan scan 110 slot pool untuk setiap peluru!).
+	var t_x := PackedFloat32Array()
+	var t_z := PackedFloat32Array()
+	var t_r := PackedFloat32Array()
+	var t_kind: Array[String] = []
+	var t_ref: Array = []
+	for e in w["enemies"]:
+		if e["active"]:
+			var ep: Vector3 = e["group"].position
+			t_x.append(ep.x); t_z.append(ep.z); t_r.append(float(e["radius"]) + 2.0)
+			t_kind.append("enemy"); t_ref.append(e)
+	for g in w["groundTargets"]:
+		if g["active"]:
+			var gp: Vector3 = g["group"].position
+			t_x.append(gp.x); t_z.append(gp.z); t_r.append(float(g["radius"]) + 2.0)
+			t_kind.append("ground"); t_ref.append(g)
+	for m in w["missiles"]:
+		if m["active"]:
+			var mp: Vector3 = m["mesh"].position
+			t_x.append(mp.x); t_z.append(mp.z); t_r.append(float(m["radius"]) + 2.0)
+			t_kind.append("missile"); t_ref.append(m)
+	var boss_on: bool = bool(boss["active"]) and not bool(boss["dying"])
+	var bx := 0.0; var bz := 0.0; var br := 0.0
+	if boss_on:
+		bx = float(boss["x"])
+		bz = scroll_z + float(boss["zOffset"])
+		br = float(C()["boss"]["radius"]) + 2.0
+	var tn := t_x.size()
+	var hw_m: float = _f_hw + _f_margin
+	var hd_m: float = _f_hd + _f_margin
+	var fx0: float = Stage10FlightWorld.S10_FLIGHT_X
+	var dtf: float = float(dt)
+	var p_mm: MultiMesh = w["playerRoundMM"].multimesh
+	var p_vis := 0
+	for b in w["playerRounds"]:
+		if not b["active"]:
 			continue
-		var x0 = b.get("mesh").position.x
-		var z0 = b.get("mesh").position.z
-		b.life -= dt
-		b.mesh.position.x += b.get("vx") * dt
-		b.mesh.position.z += b.get("vz") * dt
-		var hit = sweep_targets(x0, z0, b.get("mesh").position.x, b.get("mesh").position.z, 2.0)
-		if hit != null:
-			b.mesh.position.x = lerp_(x0, b.get("mesh").position.x, hit.get("t"))
-			b.mesh.position.z = lerp_(z0, b.get("mesh").position.z, hit.get("t"))
-			apply_damage(hit, b.get("damage"))
+		var bm = b["mesh"]
+		var pos: Vector3 = bm.position
+		var x0 := pos.x
+		var z0 := pos.z
+		var x1: float = x0 + float(b["vx"]) * dtf
+		var z1: float = z0 + float(b["vz"]) * dtf
+		b["life"] = float(b["life"]) - dtf
+		var min_x := minf(x0, x1); var max_x := maxf(x0, x1)
+		var min_z := minf(z0, z1); var max_z := maxf(z0, z1)
+		var best_t := INF
+		var best_i := -2 # -2 = miss, -1 = boss, >=0 = target idx
+		for i in tn:
+			var r := t_r[i]
+			var cx := t_x[i]
+			if cx < min_x - r or cx > max_x + r:
+				continue
+			var cz := t_z[i]
+			if cz < min_z - r or cz > max_z + r:
+				continue
+			if not t_ref[i]["active"]:
+				continue
+			var tt = segment_circle_hit_t(x0, z0, x1, z1, cx, cz, r)
+			if tt != null and float(tt) < best_t:
+				best_t = float(tt)
+				best_i = i
+		if boss_on and bx >= min_x - br and bx <= max_x + br and bz >= min_z - br and bz <= max_z + br:
+			if boss["active"] and not boss["dying"]:
+				var bt = segment_circle_hit_t(x0, z0, x1, z1, bx, bz, br)
+				if bt != null and float(bt) < best_t:
+					best_t = float(bt)
+					best_i = -1
+		if best_i >= -1:
+			bm.position = Vector3(x0 + (x1 - x0) * best_t, pos.y, z0 + (z1 - z0) * best_t)
+			var dmg = b["damage"]
+			if best_i == -1:
+				damage_boss(dmg)
+			elif t_kind[best_i] == "enemy":
+				damage_enemy(t_ref[best_i], dmg)
+			elif t_kind[best_i] == "ground":
+				damage_ground_target(t_ref[best_i], dmg)
+			else:
+				damage_missile(t_ref[best_i], dmg)
 			counters.machineGunHits += 1.0
-		if hit != null or b.get("life", NAN) <= 0.0:
 			reset_pool_item(b)
 			continue
-		cull_off_screen(b)
+		var new_pos := Vector3(x1, pos.y, z1)
+		bm.position = new_pos
+		if float(b["life"]) <= 0.0:
+			reset_pool_item(b)
+			continue
+		if absf(x1 - fx0) <= hw_m and absf(z1 - scroll_z) <= hd_m:
+			b["entered"] = true
+		elif b["entered"]:
+			reset_pool_item(b)
+			counters.projectilesCulled += 1.0
+			continue
+		p_mm.set_instance_transform(p_vis, Transform3D(Basis(Vector3.UP, bm.rotation.y), new_pos))
+		p_vis += 1
+	p_mm.visible_instance_count = p_vis
+
+
+static func sync_player_rounds_mm(w) -> void:
+	var p_mm: MultiMesh = w["playerRoundMM"].multimesh
+	var p_vis := 0
+	for b in w["playerRounds"]:
+		if not b["active"]:
+			continue
+		var bm = b["mesh"]
+		p_mm.set_instance_transform(p_vis, Transform3D(Basis(Vector3.UP, bm.rotation.y), bm.position))
+		p_vis += 1
+	p_mm.visible_instance_count = p_vis
 
 
 static func update_enemy_projectiles(dt):
 	var w = Stage10FlightWorld.stage10_flight_world()
-	var px = Rig.camera.position.x
-	var pz = Rig.camera.position.z
-	for b in w.get("enemyRounds"):
-		if not b.get("active"):
+	var px: float = Rig.camera.position.x
+	var pz: float = Rig.camera.position.z
+	var ph: Dictionary = w["playerHit"]
+	var hs2: float = float(ph["halfSpan"]) + 2.0
+	var hl2: float = float(ph["halfLength"]) + 2.0
+	var inv_hs2 := 1.0 / hs2
+	var inv_hl2 := 1.0 / hl2
+	var hw_m: float = _f_hw + _f_margin
+	var hd_m: float = _f_hd + _f_margin
+	var fx0: float = Stage10FlightWorld.S10_FLIGHT_X
+	var dtf: float = float(dt)
+	var ec_mm: MultiMesh = w["enemyRoundCoreMM"].multimesh
+	var eh_mm: MultiMesh = w["enemyRoundHaloMM"].multimesh
+	var e_vis := 0
+	for b in w["enemyRounds"]:
+		if not b["active"]:
 			continue
-		var step_x = b.get("vx") * dt
-		var step_z = b.get("vz") * dt
-		b.life -= dt
-		b.rangeLeft -= Kit.hypot(step_x, step_z)
-		b.mesh.position.x += step_x
-		b.mesh.position.z += step_z
-		b.halo.rotation.z += dt * 4.0
-		if hits_player(b.get("mesh").position.x, b.get("mesh").position.z, px, pz, 2.0):
-			damage_player(b.get("damage"), "bullet", b.get("mesh").position.x - b.get("vx") * 0.08, b.get("mesh").position.z - b.get("vz") * 0.08)
+		var vx: float = float(b["vx"])
+		var vz: float = float(b["vz"])
+		var step_x := vx * dtf
+		var step_z := vz * dtf
+		var life: float = float(b["life"]) - dtf
+		var rem: float = float(b["rangeLeft"]) - sqrt(step_x * step_x + step_z * step_z)
+		b["life"] = life
+		b["rangeLeft"] = rem
+		var bm = b["mesh"]
+		var pos: Vector3 = bm.position
+		var nx := pos.x + step_x
+		var nz := pos.z + step_z
+		var new_pos := Vector3(nx, pos.y, nz)
+		bm.position = new_pos
+		var hrz: float = b["halo"].rotation.z + dtf * 4.0
+		b["halo"].rotation.z = hrz
+		var hdx := (nx - px) * inv_hs2
+		var hdz := (nz - pz) * inv_hl2
+		if hdx * hdx + hdz * hdz <= 1.0:
+			damage_player(b["damage"], "bullet", nx - vx * 0.08, nz - vz * 0.08)
 			reset_pool_item(b)
 			continue
-		if b.get("rangeLeft", NAN) <= 0.0 or b.get("life", NAN) <= 0.0:
+		if rem <= 0.0 or life <= 0.0:
 			reset_pool_item(b)
 			continue
-		cull_off_screen(b)
-	for m in w.get("missiles"):
-		if not m.get("active"):
+		if absf(nx - fx0) <= hw_m and absf(nz - scroll_z) <= hd_m:
+			b["entered"] = true
+		elif b["entered"]:
+			reset_pool_item(b)
+			counters.projectilesCulled += 1.0
 			continue
-		m.life -= dt
-		m.homeLeft -= dt
-		if m.get("homeLeft", NAN) > 0.0:
-			var desired = atan2(px - m.get("mesh").position.x, pz - m.get("mesh").position.z)
-			var delta = desired - m.get("angle")
-			while delta > PI:
-				delta -= PI * 2.0
-			while delta < -PI:
-				delta += PI * 2.0
-			m.angle += clamp_(delta, -m.get("turn") * dt, m.get("turn") * dt)
-		m.mesh.position.x += sin(m.get("angle")) * m.get("speed") * dt
-		m.mesh.position.z += cos(m.get("angle")) * m.get("speed") * dt
-		m.mesh.rotation.y = m.get("angle")
-		if hits_player(m.get("mesh").position.x, m.get("mesh").position.z, px, pz, 3.0):
-			var x = m.get("mesh").position.x
-			var z = m.get("mesh").position.z
-			damage_player(m.get("damage"), "missile", x - sin(m.get("angle")) * 18.0, z - cos(m.get("angle")) * 18.0)
-			spawn_explosion(x, C().get("altitude"), z, 0.8, "blast")
+		ec_mm.set_instance_transform(e_vis, Transform3D(Basis.IDENTITY, new_pos))
+		eh_mm.set_instance_transform(e_vis, Transform3D(Basis(Vector3.UP, -hrz), Vector3(nx, pos.y - 0.6, nz)))
+		e_vis += 1
+	ec_mm.visible_instance_count = e_vis
+	eh_mm.visible_instance_count = e_vis
+	var inv_hs3 := 1.0 / (float(ph["halfSpan"]) + 3.0)
+	var inv_hl3 := 1.0 / (float(ph["halfLength"]) + 3.0)
+	for m in w["missiles"]:
+		if not m["active"]:
+			continue
+		var life: float = float(m["life"]) - dtf
+		var hl: float = float(m["homeLeft"]) - dtf
+		m["life"] = life
+		m["homeLeft"] = hl
+		var mm: Node3D = m["mesh"]
+		var pos := mm.position
+		var ang: float = float(m["angle"])
+		if hl > 0.0:
+			var desired := atan2(px - pos.x, pz - pos.z)
+			var delta := wrapf(desired - ang, -PI, PI)
+			var turn: float = float(m["turn"]) * dtf
+			ang += clampf(delta, -turn, turn)
+			m["angle"] = ang
+		var spd: float = float(m["speed"]) * dtf
+		var sx := sin(ang)
+		var cz := cos(ang)
+		var nx := pos.x + sx * spd
+		var nz := pos.z + cz * spd
+		mm.position = Vector3(nx, pos.y, nz)
+		mm.rotation.y = ang
+		var mdx := (nx - px) * inv_hs3
+		var mdz := (nz - pz) * inv_hl3
+		if mdx * mdx + mdz * mdz <= 1.0:
+			damage_player(m["damage"], "missile", nx - sx * 18.0, nz - cz * 18.0)
+			spawn_explosion(nx, _f_alt, nz, 0.8, "blast")
 			reset_pool_item(m)
 			continue
-		if m.get("life", NAN) <= 0.0:
+		if life <= 0.0:
 			reset_pool_item(m)
 			continue
-		cull_off_screen(m)
+		if absf(nx - fx0) <= hw_m and absf(nz - scroll_z) <= hd_m:
+			m["entered"] = true
+		elif m["entered"]:
+			reset_pool_item(m)
+			counters.projectilesCulled += 1.0
 
 
 static func grant_bomb():
@@ -2323,6 +2544,7 @@ static func fire_volley():
 			launch_round(slot, _v.x, _v.z, side * spread * a, C().get("machineGunSpeed"), C().get("machineGunLifeSec"), each)
 			fired += 1.0
 	if fired:
+		sync_player_rounds_mm(w)
 		mg_cooldown = machine_delay()
 		counters.playerVolleys += 1.0
 		St.stats.shots += 1.0
@@ -2349,6 +2571,8 @@ static func use_bomb():
 		for b in w.get("enemyRounds"):
 			if b.get("active"):
 				reset_pool_item(b)
+		w["enemyRoundCoreMM"].multimesh.visible_instance_count = 0
+		w["enemyRoundHaloMM"].multimesh.visible_instance_count = 0
 		for m in w.get("missiles"):
 			if m.get("active"):
 				reset_pool_item(m)
@@ -2441,6 +2665,7 @@ static func update_aircraft_animation(dt):
 
 
 static func update_flight(dt):
+	_sync_frame_cache()
 	scroll_z -= C().get("scrollSpeed") * dt
 	enemy_fire_gap = maxf(0.0, enemy_fire_gap - dt)
 	if phase == "combat":
@@ -2510,6 +2735,12 @@ func enter(_a0 = null):
 	Avatar.avatar_group.visible = false
 	Inp.set_aim_cursor_override(false)
 	St.set_cinematic_active(false)
+	_boss_hud_shown = false
+	_hud_hp = -1.0
+	_hud_score = -1.0
+	_hud_bombs = -1.0
+	_hud_phase = ""
+	_sync_frame_cache()
 	reset_flight()
 	var s10_hint := "STAGE 10 — AIR STRIKE | DRAG LEFT TO FLY | GUNS AUTO-FIRE | TAP BOMB" if SceneRouter.is_touch_active() else "STAGE 10 — AIR STRIKE | WASD FLY | GUNS FIRE AUTOMATICALLY | SPACE/RMB DROP BOMB"
 	Dom.show_stage_msg(s10_hint, 6500.0)
@@ -2546,7 +2777,12 @@ func award_kill(_a0 = null):
 
 func update_mode(dt = null, _a1 = null):
 	update_flight(dt)
-	Hud.update_ui()
+	if _hud_hp != flight_hp or _hud_score != St.score or _hud_bombs != bombs or _hud_phase != phase:
+		_hud_hp = flight_hp
+		_hud_score = St.score
+		_hud_bombs = bombs
+		_hud_phase = phase
+		Hud.update_ui()
 
 
 func update_player_control(dt = null, _a1 = null):

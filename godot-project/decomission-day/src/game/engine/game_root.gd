@@ -201,7 +201,9 @@ func frame(dt_real: float) -> void:
 	Weapons.update_weapon_visuals(dt)
 	if not St.is_paused and not St.is_game_over:
 		_radar += 1
-		if (_radar & 3) == 0:
+		var r_step := 6 if OS.get_name() == "Web" else 4
+		if _radar >= r_step:
+			_radar = 0
 			Hud.draw_radar()
 
 

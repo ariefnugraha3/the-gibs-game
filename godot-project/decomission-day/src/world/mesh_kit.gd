@@ -7,6 +7,17 @@ extends RefCounted
 
 
 
+static var _compat_checked := false
+static var _is_compat := false
+
+
+static func _gl_compat() -> bool:
+	if not _compat_checked:
+		_compat_checked = true
+		_is_compat = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	return _is_compat
+
+
 static func _tri(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, hint: Vector3) -> void:
 	var n := (a - c).cross(a - b)
 	if n.length_squared() < 1e-10:
@@ -117,23 +128,33 @@ static func prism(g: Node3D, mat: Material, pts: Array, depth: float, pos: Vecto
 	if Geometry2D.is_polygon_clockwise(poly):
 		poly.reverse()
 	var n := poly.size()
-	var inner := PackedVector2Array()
 	var en: Array[Vector2] = []
 	for i in n:
 		var e := (poly[(i + 1) % n] - poly[i]).normalized()
 		en.append(Vector2(e.y, -e.x))
-	for i in n:
-		var m := (en[i] + en[(i + n - 1) % n]).normalized()
-		inner.append(poly[i] - m * bevel / maxf(0.35, m.dot(en[i])))
 	var at := func(p: Vector2, w: float) -> Vector3:
 		match axis:
 			"x": return Vector3(w, p.y, p.x)
 			"y": return Vector3(p.x, w, p.y)
 		return Vector3(p.x, p.y, w)
 	var h := depth * 0.5
-	var hb := maxf(0.0, h - bevel)
 	var t := PackedVector3Array()
 	var up: Vector3 = at.call(Vector2.ZERO, 1.0)
+	if _gl_compat() and bevel <= 0.25:
+		for i in n:
+			var j := (i + 1) % n
+			var o: Vector3 = at.call(en[i], 0.0)
+			_quad(t, at.call(poly[i], -h), at.call(poly[j], -h), at.call(poly[j], h), at.call(poly[i], h), o)
+		var ti := Geometry2D.triangulate_polygon(poly)
+		for i in range(0, ti.size(), 3):
+			for s: float in [1.0, -1.0]:
+				_tri(t, at.call(poly[ti[i]], h * s), at.call(poly[ti[i + 1]], h * s), at.call(poly[ti[i + 2]], h * s), up * s)
+		return place(g, _finish(t, 20.0), mat, pos, rot)
+	var inner := PackedVector2Array()
+	for i in n:
+		var m := (en[i] + en[(i + n - 1) % n]).normalized()
+		inner.append(poly[i] - m * bevel / maxf(0.35, m.dot(en[i])))
+	var hb := maxf(0.0, h - bevel)
 	for i in n:
 		var j := (i + 1) % n
 		var o: Vector3 = at.call(en[i], 0.0)
@@ -149,6 +170,8 @@ static func prism(g: Node3D, mat: Material, pts: Array, depth: float, pos: Vecto
 
 ## prof: [r, y] dari bawah ke atas menyusuri kulit luar; r=0 menutup ujung
 static func lathe(g: Node3D, mat: Material, prof: Array, seg: int = 12, pos: Vector3 = Vector3.ZERO, rot: Vector3 = Vector3.ZERO, crease: float = 50.0) -> MeshInstance3D:
+	if _gl_compat() and seg > 7:
+		seg = 7
 	var t := PackedVector3Array()
 	for i in prof.size() - 1:
 		var r0: float = prof[i][0]; var y0: float = prof[i][1]; var r1: float = prof[i + 1][0]; var y1: float = prof[i + 1][1]
@@ -201,6 +224,8 @@ static func mir(pts: Array, s: float) -> Array:
 
 ## Tajuk dari kartu daun: normal bundar dari pusat, warna gelap di bawah/dalam.
 static func foliage(g: Node3D, blobs: Array, cards: int, size: float, seed_val: int, tones: Array) -> MeshInstance3D:
+	if _gl_compat() and cards > 8:
+		cards = maxi(8, int(round(float(cards) * 0.55)))
 	var rng := RandomNumberGenerator.new(); rng.seed = seed_val
 	var mid := Vector3.ZERO; var lo := INF; var hi := -INF; var tot := 0.0
 	for b in blobs:

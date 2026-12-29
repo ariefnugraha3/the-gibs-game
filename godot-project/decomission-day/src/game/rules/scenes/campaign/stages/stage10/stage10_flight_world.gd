@@ -42,13 +42,140 @@ static var built = null
 static var root = null
 static var world = null
 static var GROUND_BUILDERS = null
+static var _vcol_lambert = null
+static var _vcol_metal = null
+static var _merged_cache := {}
+
+
+class RoundProxy:
+	extends RefCounted
+	var position := Vector3.ZERO
+	var rotation := Vector3.ZERO
+	var scale := Vector3.ONE
+	var visible := false
 
 
 static func _boot():
 	built = false
 	root = null
 	world = null
+	_vcol_lambert = null
+	_vcol_metal = null
+	_merged_cache = {}
 	GROUND_BUILDERS = {turret = build_turret_model, tank = build_tank_model, bunker = build_bunker_model, depot = build_depot_model}
+
+
+static func _s10_vcol_lambert_mtl():
+	if _vcol_lambert == null:
+		_vcol_lambert = Mtl.lambert({color = 0xffffff})
+	return _vcol_lambert
+
+
+static func _s10_vcol_metal_mtl():
+	if _vcol_metal == null:
+		_vcol_metal = Mtl.standard({color = 0xffffff, roughness = 0.48, metalness = 0.45})
+	return _vcol_metal
+
+
+static func _make_colored_inst(geometry, material, count: int) -> Inst:
+	var inst := Inst.new(geometry, material, 0)
+	inst.multimesh.use_colors = true
+	inst.multimesh.instance_count = count
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.receive_shadow = false
+	return inst
+
+
+static func _collect_mergeable_meshes(node: Node3D, xf: Transform3D, skip: Dictionary, out: Array, recursive: bool) -> void:
+	for c in node.get_children():
+		if not (c is Node3D) or not c.visible or skip.has(c):
+			continue
+		if c is Msh:
+			var m = c.material
+			if c.geometry != null and m != null and not m.textured and not m.is_clear() and m.kind != "basic" and m.glow_energy() < 0.3 and c.get_child_count() == 0:
+				out.append([c, xf * c.transform])
+		elif recursive:
+			_collect_mergeable_meshes(c, xf * c.transform, skip, out, true)
+
+
+static func _merge_static_meshes(parent: Node3D, skip_list: Array = [], recursive: bool = false, cache_key: String = "") -> void:
+	var skip := {}
+	for s in skip_list:
+		if s != null:
+			skip[s] = true
+	var items: Array = []
+	_collect_mergeable_meshes(parent, Transform3D.IDENTITY, skip, items, recursive)
+	if items.size() < 2:
+		return
+	var cached = _merged_cache.get(cache_key) if cache_key != "" else null
+	var am: ArrayMesh
+	var max_y := -INF
+	if cached != null:
+		am = cached[0]
+		max_y = cached[1]
+	else:
+		var pv := PackedVector3Array()
+		var pn := PackedVector3Array()
+		var pc := PackedColorArray()
+		var pi := PackedInt32Array()
+		for entry in items:
+			var o: Msh = entry[0]
+			var xf: Transform3D = entry[1]
+			var a: Array = o.geometry.arrays(false)
+			if a.is_empty():
+				continue
+			var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var base := pv.size()
+			var tv: PackedVector3Array = xf * sv
+			for pt in tv:
+				if pt.y > max_y:
+					max_y = pt.y
+			pv.append_array(tv)
+			var nb := xf.basis.inverse().transposed()
+			var ns: PackedVector3Array = Transform3D(nb, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+			if absf(nb.determinant() - 1.0) > 0.001:
+				for k in ns.size():
+					ns[k] = ns[k].normalized()
+			pn.append_array(ns)
+			var sc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+			var al: Color = o.material.color
+			var col := PackedColorArray()
+			col.resize(sv.size())
+			for k in sv.size():
+				var q := sc[k].r
+				col[k] = Color(al.r * q, al.g * q, al.b * q, 1.0)
+			pc.append_array(col)
+			var si: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			var st := pi.size()
+			pi.resize(st + si.size())
+			if xf.basis.determinant() < 0.0:
+				for k in si.size():
+					pi[st + k] = si[si.size() - 1 - k] + base
+			else:
+				for k in si.size():
+					pi[st + k] = si[k] + base
+		if pv.is_empty():
+			return
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = pv
+		arr[Mesh.ARRAY_NORMAL] = pn
+		arr[Mesh.ARRAY_COLOR] = pc
+		arr[Mesh.ARRAY_INDEX] = pi
+		am = ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		if cache_key != "":
+			_merged_cache[cache_key] = [am, max_y]
+	for entry in items:
+		var o: Node = entry[0]
+		if o.get_parent():
+			o.get_parent().remove_child(o)
+		o.queue_free()
+	var merged := Msh.new(Geo.ready(am), _s10_vcol_metal_mtl())
+	merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	merged.receive_shadow = false
+	merged.user_data.localTop = max_y
+	parent.add(merged)
 
 
 static func air_pool_size(f):
@@ -68,8 +195,8 @@ static func mesh(parent, geometry, material, x = 0.0, y = 0.0, z = 0.0):
 		z = 0.0
 	var m = Msh.new(geometry, material)
 	m.position = Vector3(x, y, z)
-	m.cast_shadow = true
-	m.receive_shadow = true
+	m.cast_shadow = false
+	m.receive_shadow = false
 	parent.add(m)
 	return m
 
@@ -103,37 +230,40 @@ static func destruction_pose(part = null):
 
 
 static func instance_batch(parent, geometry, material, transforms):
-	if not Kit.len_of(transforms):
+	var count: int = int(Kit.len_of(transforms))
+	if count <= 0:
 		return null
-	var batch = Inst.new(geometry, material, Kit.len_of(transforms))
-	var matrix = Transform3D()
-	var q = Quaternion()
-	var pos = Vector3()
-	var scale_ = Vector3()
-	var euler = Vector3()
-	for i in Kit.len_of(transforms):
-		var t = transforms[i]
-		euler = Vector3(Kit.or_(t.get("rx"), 0.0), Kit.or_(t.get("ry"), 0.0), Kit.or_(t.get("rz"), 0.0))
-		q = Kit.euler_quat(euler)
-		pos = Vector3(t.x, t.y, t.z)
-		scale_ = Vector3(t.get("sx"), t.get("sy"), t.get("sz"))
-		matrix = Kit.compose(pos, q, scale_)
-		batch.set_matrix_at(i, matrix)
+	var batch = Inst.new(geometry, material, count)
+	var top := -INF
+	var half_x := 0.0
+	var yaws := {}
+	var xs := {}
+	for i in count:
+		var t: Dictionary = transforms[i]
+		var rx: float = float(t.get("rx", 0.0))
+		var ry: float = float(t.get("ry", 0.0))
+		var rz: float = float(t.get("rz", 0.0))
+		var tx: float = float(t["x"])
+		var ty: float = float(t["y"])
+		var tz: float = float(t["z"])
+		var sx: float = float(t["sx"])
+		var sy: float = float(t["sy"])
+		var sz: float = float(t["sz"])
+		var b := Basis.from_euler(Vector3(rx, ry, rz), EULER_ORDER_XYZ).scaled_local(Vector3(sx, sy, sz))
+		batch.set_matrix_at(i, Transform3D(b, Vector3(tx, ty, tz)))
+		var hh: float = absf(b.x.y) * 0.5 + absf(b.y.y) * 0.5 + absf(b.z.y) * 0.5
+		if ty + hh > top:
+			top = ty + hh
+		var hx: float = absf(tx) + maxf(absf(sx), absf(sz)) * 0.5
+		if hx > half_x:
+			half_x = hx
+		yaws[floori(ry * 20.0 + 0.5)] = true
+		xs[floori(tx / 8.0 + 0.5)] = true
 	batch.instance_matrix.needsUpdate = true
-	batch.cast_shadow = true
-	batch.receive_shadow = true
-	var top = -INF
-	var half_x = 0.0
-	for t in transforms:
-		top = maxf(top, t.y + instance_half_height(t))
-		half_x = maxf(half_x, absf(t.x) + maxf(absf(t.get("sx")), absf(t.get("sz"))) * 0.5)
+	batch.cast_shadow = false
+	batch.receive_shadow = false
 	batch.user_data.localTop = top
 	batch.user_data.localHalfX = half_x
-	var yaws = {}
-	var xs = {}
-	for t in transforms:
-		yaws[floorf(Kit.or_(t.get("ry"), 0.0) * 20.0 + 0.5)] = true
-		xs[floorf(t.x / 8.0 + 0.5)] = true
 	batch.user_data.distinctYaw = yaws.size()
 	batch.user_data.distinctX = xs.size()
 	parent.add(batch)
@@ -208,29 +338,35 @@ static func fit_surface_prop(model, visual_scale, ceiling):
 	return raw * y_scale
 
 
+static func _land(col, rows, flood):
+	if OS.get_name() == "Web" or RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return Mtl.lambert({color = col})
+	return Tex.land_mat(col, rows, flood)
+
+
 static func mats():
 	return {
-		java = Mtl.lambert({color = 0x546b36}), javaDark = Tex.land_mat(0x344c2b, 0.5, 0.0),
-		javaDry = Tex.land_mat(0x8a7650, 0.8, 0.0), cityAsphalt = Mtl.lambert({color = 0x30373d}),
+		java = Mtl.lambert({color = 0x546b36}), javaDark = _land(0x344c2b, 0.5, 0.0),
+		javaDry = _land(0x8a7650, 0.8, 0.0), cityAsphalt = Mtl.lambert({color = 0x30373d}),
 		cityAsphaltDark = Mtl.lambert({color = 0x20272b}), cityRoadMark = Mtl.basic({color = 0xd8c46f}),
-		cityConcrete = Tex.land_mat(0x737d82, 0.0, 0.0), cityTower = Tex.land_mat(0x89969b, 0.0, 0.0),
+		cityConcrete = _land(0x737d82, 0.0, 0.0), cityTower = _land(0x89969b, 0.0, 0.0),
 		cityGlass = Mtl.basic({color = 0x5c9fb2, transparent = true, opacity = 0.72}),
 		cityGlassDark = Mtl.basic({color = 0x285568, transparent = true, opacity = 0.82}),
-		cityRoof = Tex.land_mat(0x4b555a, 0.35, 0.0), cityAccent = Tex.land_mat(0xb46a43, 0.0, 0.0),
-		houseWall = Tex.land_mat(0xc6ae82, 0.0, 0.0), houseWallLight = Tex.land_mat(0xe1d4b8, 0.0, 0.0),
-		houseRoofA = Tex.land_mat(0xa94b34, 0.7, 0.0), houseRoofB = Tex.land_mat(0x486c75, 0.7, 0.0),
-		houseRoofDark = Tex.land_mat(0x593d35, 0.7, 0.0), garden = Tex.land_mat(0x486f36, 0.4, 0.0),
+		cityRoof = _land(0x4b555a, 0.35, 0.0), cityAccent = _land(0xb46a43, 0.0, 0.0),
+		houseWall = _land(0xc6ae82, 0.0, 0.0), houseWallLight = _land(0xe1d4b8, 0.0, 0.0),
+		houseRoofA = _land(0xa94b34, 0.7, 0.0), houseRoofB = _land(0x486c75, 0.7, 0.0),
+		houseRoofDark = _land(0x593d35, 0.7, 0.0), garden = _land(0x486f36, 0.4, 0.0),
 		riceWater = Tex.land_mat(0x4f8f83, 0.35, 1.0),
 		riceWaterGlint = Mtl.basic({color = 0xa8d2c3, transparent = true, opacity = 0.52}),
 		riceYoung = Tex.land_mat(0x78a64a, 1.0, 0.6), riceMature = Tex.land_mat(0xa6a94d, 1.0, 0.15),
-		riceDark = Tex.land_mat(0x4e7c38, 1.0, 0.4), riceBund = Tex.land_mat(0x77613b, 0.0, 0.0),
-		plantationSoil = Mtl.lambert({color = 0x624b31}), plantationLeaf = Tex.land_mat(0x42672d, 0.6, 0.0),
-		plantationLeafLight = Tex.land_mat(0x698744, 0.6, 0.0),
-		tropicalCanopy = Tex.land_mat(0x1f5935, 0.7, 0.0),
-		tropicalCanopyLight = Tex.land_mat(0x34744a, 0.7, 0.0),
-		tropicalCanopyDark = Tex.land_mat(0x123d2b, 0.7, 0.0),
-		tropicalUnderstory = Tex.land_mat(0x2b6139, 0.6, 0.0), treeTrunk = Mtl.lambert({color = 0x5b4029}),
-		palmLeaf = Tex.land_mat(0x3f7b3b, 0.5, 0.0), palmLeafLight = Tex.land_mat(0x6f984b, 0.5, 0.0),
+		riceDark = Tex.land_mat(0x4e7c38, 1.0, 0.4), riceBund = _land(0x77613b, 0.0, 0.0),
+		plantationSoil = Mtl.lambert({color = 0x624b31}), plantationLeaf = _land(0x42672d, 0.6, 0.0),
+		plantationLeafLight = _land(0x698744, 0.6, 0.0),
+		tropicalCanopy = _land(0x1f5935, 0.7, 0.0),
+		tropicalCanopyLight = _land(0x34744a, 0.7, 0.0),
+		tropicalCanopyDark = _land(0x123d2b, 0.7, 0.0),
+		tropicalUnderstory = _land(0x2b6139, 0.6, 0.0), treeTrunk = Mtl.lambert({color = 0x5b4029}),
+		palmLeaf = _land(0x3f7b3b, 0.5, 0.0), palmLeafLight = _land(0x6f984b, 0.5, 0.0),
 		boardwalk = Mtl.lambert({color = 0x8a6540}), riverBank = Mtl.lambert({color = 0x806a43}),
 		riverShallow = Mtl.lambert({color = 0x3c7980}), ocean = Mtl.lambert({color = 0x19566c}),
 		oceanDeep = Mtl.lambert({color = 0x113e55}),
@@ -238,7 +374,7 @@ static func mats():
 		oceanIslandDry = Mtl.lambert({color = 0x8a7650}), oceanIslandGreen = Mtl.lambert({color = 0x344c2b}),
 		kalimantan = Mtl.lambert({color = 0x315b32}), forest = Mtl.lambert({color = Palette.PAL.leaf}),
 		javaRiver = Mtl.lambert({color = 0x285f6b}), kalimantanRiver = Mtl.lambert({color = 0x285f6b}),
-		roof = Tex.land_mat(Palette.PAL.hazard, 0.7, 0.0), wall = Tex.land_mat(Palette.PAL.panel, 0.0, 0.0),
+		roof = _land(Palette.PAL.hazard, 0.7, 0.0), wall = _land(Palette.PAL.panel, 0.0, 0.0),
 		slab = Mtl.lambert({color = Palette.PAL.concrete}),
 		slabLine = Mtl.basic({color = Palette.PAL.white, transparent = true, opacity = 0.5}),
 		pier = Mtl.lambert({color = Palette.PAL.wood}), sand = Mtl.lambert({color = 0xc9b183}),
@@ -494,7 +630,8 @@ static func flush_surface(parent, m, batch, role = null):
 			geometry.set_index(indices)
 			geometry.compute_vertex_normals()
 			var b = Msh.new(geometry, m[key])
-			b.receive_shadow = true
+			b.cast_shadow = false
+			b.receive_shadow = false
 			b.user_data.role = role
 			b.user_data.pathRanges = ranges
 			b.user_data.localTop = Kit.max_of(ribbons.map(func(r): return r.y))
@@ -589,66 +726,137 @@ static func queue_path(batch, pts, width, opts = {}):
 
 
 static func seg_distance(px, pz, ax, az, bx, bz):
-	var dx = bx - ax
-	var dz = bz - az
-	var len2 = dx * dx + dz * dz
-	var t = float((px - ax) * dx + (pz - az) * dz) / len2 if len2 > 1.0e-9 else 0.0
-	t = 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
-	return Kit.hypot(px - (ax + dx * t), pz - (az + dz * t))
+	return sqrt(_seg_dist_sq(float(px), float(pz), float(ax), float(az), float(bx), float(bz)))
+
+
+static func _seg_dist_sq(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:
+	var dx := bx - ax
+	var dz := bz - az
+	var len2 := dx * dx + dz * dz
+	var t := ((px - ax) * dx + (pz - az) * dz) / len2 if len2 > 1.0e-9 else 0.0
+	if t < 0.0:
+		t = 0.0
+	elif t > 1.0:
+		t = 1.0
+	var ex := px - (ax + dx * t)
+	var ez := pz - (az + dz * t)
+	return ex * ex + ez * ez
 
 
 static func add_road_corridor(list, pts, half):
-	list.append({pts = pts, half = maxf(half, 15.0) if pts[0].get("trunk") else half})
+	var n: int = pts.size()
+	var xs := PackedFloat32Array()
+	var zs := PackedFloat32Array()
+	xs.resize(n)
+	zs.resize(n)
+	var min_x := INF; var max_x := -INF
+	var min_z := INF; var max_z := -INF
+	for i in n:
+		var pt: Dictionary = pts[i]
+		var x: float = float(pt["x"])
+		var z: float = float(pt["z"])
+		xs[i] = x
+		zs[i] = z
+		if x < min_x: min_x = x
+		if x > max_x: max_x = x
+		if z < min_z: min_z = z
+		if z > max_z: max_z = z
+	list.append({
+		pts = pts, xs = xs, zs = zs, n = n,
+		minX = min_x, maxX = max_x, minZ = min_z, maxZ = max_z,
+		half = maxf(float(half), 15.0) if pts[0].get("trunk") else float(half),
+	})
 
 
 static func distance_to_roads(list, x, z):
-	var best = INF
+	var fx: float = float(x)
+	var fz: float = float(z)
+	var best2 := INF
 	for c in list:
-		for i in range(1, c.get("pts").size()):
-			var a = c.get("pts")[i - 1]
-			var b = c.get("pts")[i]
-			var d = seg_distance(x, z, a.x, a.z, b.x, b.z)
-			if d < best:
-				best = d
-	return best
+		var xs: PackedFloat32Array = c["xs"]
+		var zs: PackedFloat32Array = c["zs"]
+		var n: int = c["n"]
+		for i in range(1, n):
+			var d2 := _seg_dist_sq(fx, fz, xs[i - 1], zs[i - 1], xs[i], zs[i])
+			if d2 < best2:
+				best2 = d2
+	return sqrt(best2)
 
 
 static func clear_of_roads_box(list, cx, cz, w, d, yaw):
-	var hx = w * 0.5
-	var hz = d * 0.5
-	var co = cos(-yaw)
-	var si = sin(-yaw)
-	var to_local = func(px, pz):
-		var dx = px - cx
-		var dz = pz - cz
-		return [dx * co + dz * si, -dx * si + dz * co]
-	var pt_box = func(px, pz): return Kit.hypot(maxf(0.0, absf(px) - hx), maxf(0.0, absf(pz) - hz))
-	var corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]
+	var fcx: float = float(cx)
+	var fcz: float = float(cz)
+	var hx: float = float(w) * 0.5
+	var hz: float = float(d) * 0.5
+	var box_r := sqrt(hx * hx + hz * hz)
+	var fyaw: float = float(yaw)
+	var co := cos(-fyaw)
+	var si := sin(-fyaw)
 	for c in list:
-		for i in range(1, c.get("pts").size()):
-			var _d1 = to_local.call(c.get("pts")[i - 1].x, c.get("pts")[i - 1].z)
-			var lax = _d1[0]
-			var laz = _d1[1]
-			var _d2 = to_local.call(c.get("pts")[i].x, c.get("pts")[i].z)
-			var lbx = _d2[0]
-			var lbz = _d2[1]
-			var best = minf(pt_box.call(lax, laz), pt_box.call(lbx, lbz))
-			for _e1 in corners:
-				var vx = _e1[0]
-				var vz = _e1[1]
-				best = minf(best, seg_distance(vx, vz, lax, laz, lbx, lbz))
-			if best < c.get("half", NAN):
+		var half: float = c["half"]
+		var m := half + box_r
+		if fcx < float(c["minX"]) - m or fcx > float(c["maxX"]) + m or fcz < float(c["minZ"]) - m or fcz > float(c["maxZ"]) + m:
+			continue
+		var half2 := half * half
+		var xs: PackedFloat32Array = c["xs"]
+		var zs: PackedFloat32Array = c["zs"]
+		var n: int = c["n"]
+		for i in range(1, n):
+			var ax := xs[i - 1]
+			var bx := xs[i]
+			if fcx < minf(ax, bx) - m or fcx > maxf(ax, bx) + m:
+				continue
+			var az := zs[i - 1]
+			var bz := zs[i]
+			if fcz < minf(az, bz) - m or fcz > maxf(az, bz) + m:
+				continue
+			var dax := ax - fcx
+			var daz := az - fcz
+			var lax := dax * co + daz * si
+			var laz := -dax * si + daz * co
+			var dbx := bx - fcx
+			var dbz := bz - fcz
+			var lbx := dbx * co + dbz * si
+			var lbz := -dbx * si + dbz * co
+			var pax := maxf(0.0, absf(lax) - hx)
+			var paz := maxf(0.0, absf(laz) - hz)
+			var best2 := pax * pax + paz * paz
+			if best2 < half2:
 				return false
+			var pbx := maxf(0.0, absf(lbx) - hx)
+			var pbz := maxf(0.0, absf(lbz) - hz)
+			var b2 := pbx * pbx + pbz * pbz
+			if b2 < half2:
+				return false
+			if _seg_dist_sq(-hx, -hz, lax, laz, lbx, lbz) < half2: return false
+			if _seg_dist_sq(hx, -hz, lax, laz, lbx, lbz) < half2: return false
+			if _seg_dist_sq(hx, hz, lax, laz, lbx, lbz) < half2: return false
+			if _seg_dist_sq(-hx, hz, lax, laz, lbx, lbz) < half2: return false
 	return true
 
 
 static func clear_of_roads(list, x, z, radius):
+	var fx: float = float(x)
+	var fz: float = float(z)
+	var fr: float = float(radius)
 	for c in list:
-		var lim = c.get("half") + radius
-		for i in range(1, c.get("pts").size()):
-			var a = c.get("pts")[i - 1]
-			var b = c.get("pts")[i]
-			if seg_distance(x, z, a.x, a.z, b.x, b.z) < lim:
+		var lim: float = float(c["half"]) + fr
+		if fx < float(c["minX"]) - lim or fx > float(c["maxX"]) + lim or fz < float(c["minZ"]) - lim or fz > float(c["maxZ"]) + lim:
+			continue
+		var lim2 := lim * lim
+		var xs: PackedFloat32Array = c["xs"]
+		var zs: PackedFloat32Array = c["zs"]
+		var n: int = c["n"]
+		for i in range(1, n):
+			var ax := xs[i - 1]
+			var bx := xs[i]
+			if fx < minf(ax, bx) - lim or fx > maxf(ax, bx) + lim:
+				continue
+			var az := zs[i - 1]
+			var bz := zs[i]
+			if fz < minf(az, bz) - lim or fz > maxf(az, bz) + lim:
+				continue
+			if _seg_dist_sq(fx, fz, ax, az, bx, bz) < lim2:
 				return false
 	return true
 
@@ -734,10 +942,66 @@ static func queue_boat(batch, x, z, yaw, scale_):
 	queue_surface(batch, "boardwalk", {x = cab.x, y = 2.3, z = cab.z, sx = 2.2 * scale_, sy = 0.35, sz = 6.0 * scale_, ry = yaw})
 
 
+static func _merge_layer_insts(layer: Node3D) -> void:
+	var box_list: Array = []
+	var cyl_list: Array = []
+	var box_n := 0
+	var cyl_n := 0
+	for c in layer.get_children():
+		if not (c is Inst):
+			continue
+		var g = c.geometry
+		var m = c.material
+		if g == null or m == null or m.textured or m.is_clear() or m.kind != "lambert":
+			continue
+		var n: int = c.multimesh.instance_count
+		if n <= 0:
+			continue
+		if g.type == "box" and g.p.size() >= 3 and absf(float(g.p[0]) - 1.0) < 0.001 and absf(float(g.p[1]) - 1.0) < 0.001 and absf(float(g.p[2]) - 1.0) < 0.001:
+			box_list.append(c)
+			box_n += n
+		elif g.type == "cylinder" and g.p.size() >= 3 and absf(float(g.p[0]) - 1.0) < 0.001 and absf(float(g.p[1]) - 1.0) < 0.001 and absf(float(g.p[2]) - 1.0) < 0.001:
+			cyl_list.append(c)
+			cyl_n += n
+	for pair in [[box_list, box_n, Geo.box(1.0, 1.0, 1.0)], [cyl_list, cyl_n, Geo.cylinder(1.0, 1.0, 1.0, 6.0)]]:
+		var list: Array = pair[0]
+		var total: int = pair[1]
+		if list.size() < 2 or total <= 0:
+			continue
+		var merged := _make_colored_inst(pair[2], _s10_vcol_lambert_mtl(), total)
+		var out_i := 0
+		var top := -INF
+		var half_x := 0.0
+		for c in list:
+			var mm: MultiMesh = c.multimesh
+			var cnt := mm.instance_count
+			var col: Color = c.material.color
+			var cxf: Transform3D = c.transform
+			var has_xf := cxf != Transform3D.IDENTITY
+			for i in cnt:
+				var xf := cxf * mm.get_instance_transform(i) if has_xf else mm.get_instance_transform(i)
+				merged.multimesh.set_instance_transform(out_i, xf)
+				merged.multimesh.set_instance_color(out_i, col)
+				out_i += 1
+			if c.user_data.has("localTop"):
+				top = maxf(top, float(c.user_data["localTop"]))
+			if c.user_data.has("localHalfX"):
+				half_x = maxf(half_x, float(c.user_data["localHalfX"]))
+			layer.remove_child(c)
+			c.queue_free()
+		merged.user_data.localTop = top
+		merged.user_data.localHalfX = half_x
+		layer.add(merged)
+
+
 static func optimize_static_scenery(group):
+	for layer in group.get_children():
+		if layer is Node3D:
+			_merge_layer_insts(layer)
 	var _fn1 = func(o):
 		if o.get("isMesh") or o.get("isInstancedMesh"):
 			o.cast_shadow = false
+			o.receive_shadow = false
 	group.traverse(_fn1)
 
 
@@ -1635,6 +1899,7 @@ static func build_aircraft_variant(parent, m, type):
 		vapor.cast_shadow = false
 		vapor.receive_shadow = false
 		turn_vapors.append(vapor)
+		_merge_static_meshes(wing, [elevon, vapor], false, "s10_air_%s_wing_%d" % [type, int(side)])
 		breakaways.append(wing)
 	for side in [-1.0, 1.0]:
 		var tail = Grp.new()
@@ -1644,6 +1909,7 @@ static func build_aircraft_variant(parent, m, type):
 		fin.rotation.z = -side * (0.2 if type == "airA" else 0.12)
 		var stab = box(tail, m.get("airArmor"), profile.get("span") * 0.19, 0.42, 3.1, side * profile.get("span") * 0.095, 0.0, -0.5)
 		stab.rotation.y = side * 0.2
+		_merge_static_meshes(tail, [], false, "s10_air_%s_tail_%d" % [type, int(side)])
 		breakaways.append(tail)
 	for x in profile.get("engines"):
 		var pod = Grp.new()
@@ -1684,6 +1950,7 @@ static func build_aircraft_variant(parent, m, type):
 		if o.get("isMesh"):
 			g.user_data.rig.meshCount += 1.0
 	g.traverse(_fn1)
+	_merge_static_meshes(core, [], false, "s10_air_%s_core" % type)
 	Tex.ground_on()
 	return g
 
@@ -1824,6 +2091,10 @@ static func build_ship_variant(parent, m, type):
 		if o.get("isMesh"):
 			rig.meshCount += 1.0
 	g.traverse(_fn1)
+	_merge_static_meshes(g, wakes, false, "s10_ship_%s_hull" % type)
+	_merge_static_meshes(main_turret, [], false, "s10_ship_%s_tur" % type)
+	_merge_static_meshes(mast, [], false, "s10_ship_%s_mast" % type)
+	_merge_static_meshes(ciws, [], false, "s10_ship_%s_ciws" % type)
 	g.user_data.shipRig = rig
 	Tex.ground_on()
 	return g
@@ -1923,6 +2194,8 @@ static func build_turret_model(parent = null, m = null):
 		if o.get("isMesh"):
 			rig.meshCount += 1.0
 	g.traverse(_fn1)
+	_merge_static_meshes(g, [stabilizers[0].get("arm"), stabilizers[2].get("arm")], false, "s10_turret_base")
+	_merge_static_meshes(traverse, [], false, "s10_turret_trav")
 	g.user_data.turret = traverse
 	g.user_data.groundRig = rig
 	g.user_data.destructionRig = {
@@ -1995,6 +2268,9 @@ static func build_tank_model(parent = null, m = null):
 		if o.get("isMesh"):
 			rig.meshCount += 1.0
 	g.traverse(_fn1)
+	_merge_static_meshes(g, wheels, false, "s10_tank_hull")
+	_merge_static_meshes(traverse, [], false, "s10_tank_trav")
+	_merge_static_meshes(elevation, [muzzle_flash], false, "s10_tank_elev")
 	g.user_data.turret = traverse
 	g.user_data.groundRig = rig
 	g.user_data.destructionRig = {kind = "tank", breakaways = [traverse, wheels[0], wheels[4], wheels[5], wheels[9]].map(destruction_pose)}
@@ -2194,10 +2470,10 @@ static func build_orb_slot(parent, m):
 	var group = Grp.new()
 	parent.add(group)
 	group.visible = false
-	var core = mesh(group, Geo.sphere(2.6, 10.0, 8.0), m.get("enemyRound"))
+	var core = mesh(group, Geo.sphere(2.6, 6.0, 4.0), m.get("enemyRound"))
 	core.cast_shadow = false
 	core.receive_shadow = false
-	var halo = flat(group, m.get("enemyHalo"), 5.2, 0.0, -0.6, 0.0, 14.0)
+	var halo = flat(group, m.get("enemyHalo"), 5.2, 0.0, -0.6, 0.0, 8.0)
 	return {mesh = group, core = core, halo = halo, active = false}
 
 
@@ -2258,16 +2534,16 @@ static func build_explosion_slot(parent, m, index):
 	var group = Grp.new()
 	parent.add(group)
 	group.visible = false
-	var core = mesh(group, Geo.sphere(1.0, 10.0, 8.0), m.get("flash"))
-	var fire = mesh(group, Geo.sphere(1.0, 10.0, 8.0), m.get("fire"))
-	var ring = mesh(group, Geo.ring(0.55, 1.0, 24.0), m.get("flash"))
+	var core = mesh(group, Geo.sphere(1.0, 6.0, 4.0), m.get("flash"))
+	var fire = mesh(group, Geo.sphere(1.0, 6.0, 4.0), m.get("fire"))
+	var ring = mesh(group, Geo.ring(0.55, 1.0, 14.0), m.get("flash"))
 	ring.rotation.x = -PI * 0.5
 	var debris = []
 	for i in 8:
 		debris.append(box(group, m.get("debris"), 1.2 + fmod(i, 3.0), 0.7 + fmod(i, 2.0), 2.0 + fmod(i + 1.0, 3.0), 0.0, 0.0, 0.0))
 	var smoke = []
 	for i in 4:
-		smoke.append(mesh(group, Geo.sphere(1.0, 8.0, 6.0), m.get("smoke")))
+		smoke.append(mesh(group, Geo.sphere(1.0, 6.0, 4.0), m.get("smoke")))
 	return {
 		group = group, core = core, fire = fire, ring = ring, debris = debris, smoke = smoke, index = index,
 		active = false,
@@ -2365,6 +2641,17 @@ static func ensure_stage10_flight_world(parent = Rig.scene):
 	for cannon in pdata.get("weapons").get("noseCannons"):
 		cannon.group.visible = false
 	pdata.flightRig = player_aircraft.get_children()[0]
+	var pa_skip: Array = []
+	for eng in pdata.get("engines"):
+		pa_skip.append(eng.get("fan"))
+		pa_skip.append(eng.get("exhaust"))
+		_merge_static_meshes(eng.get("fan"), [], true, "s10_player_fan")
+	_merge_static_meshes(pdata.flightRig, pa_skip, true, "s10_player_aircraft_hull")
+	var _pa_noshadow = func(o):
+		if o.get("isMesh") or o.get("isInstancedMesh"):
+			o.cast_shadow = false
+			o.receive_shadow = false
+	player_aircraft.traverse(_pa_noshadow)
 	var surface_ceiling = flight_surface_ceiling()
 	var air_pool = air_pool_size(f)
 	var ship_pool = ship_pool_size(f)
@@ -2375,14 +2662,27 @@ static func ensure_stage10_flight_world(parent = Rig.scene):
 	for i in Kit.count(GROUND_POOL):
 		ground_targets.append(build_ground_slot(root, m, i, f.get("ground").get("visualScale"), surface_ceiling, GROUND_KINDS[fmod(i, GROUND_KINDS.size())]))
 	var boss = build_boss(root, m)
+	var player_round_mm := Inst.new(Geo.box(1.1, 1.1, 6.5), m.get("playerRound"), PLAYER_ROUND_POOL)
+	player_round_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	player_round_mm.receive_shadow = false
+	player_round_mm.multimesh.visible_instance_count = 0
+	root.add(player_round_mm)
 	var player_rounds = []
 	for i in Kit.count(PLAYER_ROUND_POOL):
-		var p = pooled_mesh(root, Geo.sphere(0.7, 6.0, 5.0), m.get("playerRound"))
-		p.mesh.scale = Vector3(1.0, 1.0, 6.5)
-		player_rounds.append(p)
+		player_rounds.append({mesh = RoundProxy.new(), active = false})
+	var enemy_round_core_mm := Inst.new(Geo.sphere(2.6, 6.0, 4.0), m.get("enemyRound"), ENEMY_ROUND_POOL)
+	enemy_round_core_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	enemy_round_core_mm.receive_shadow = false
+	enemy_round_core_mm.multimesh.visible_instance_count = 0
+	root.add(enemy_round_core_mm)
+	var enemy_round_halo_mm := Inst.new(Geo.circle(5.2, 8.0).rotate_x(-PI * 0.5), m.get("enemyHalo"), ENEMY_ROUND_POOL)
+	enemy_round_halo_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	enemy_round_halo_mm.receive_shadow = false
+	enemy_round_halo_mm.multimesh.visible_instance_count = 0
+	root.add(enemy_round_halo_mm)
 	var enemy_rounds = []
 	for i in Kit.count(ENEMY_ROUND_POOL):
-		enemy_rounds.append(build_orb_slot(root, m))
+		enemy_rounds.append({mesh = RoundProxy.new(), core = RoundProxy.new(), halo = RoundProxy.new(), active = false})
 	var missiles = []
 	for i in Kit.count(MISSILE_POOL):
 		missiles.append(build_missile_slot(root, m))
@@ -2410,6 +2710,7 @@ static func ensure_stage10_flight_world(parent = Rig.scene):
 		dropVisual = {scale = f.get("dropVisualScale")}, root = root, M = m, terrainTiles = terrain_tiles,
 		coastRigs = coast_rigs, clouds = clouds, playerAircraft = player_aircraft, enemies = enemies,
 		groundTargets = ground_targets, boss = boss, playerRounds = player_rounds,
+		playerRoundMM = player_round_mm, enemyRoundCoreMM = enemy_round_core_mm, enemyRoundHaloMM = enemy_round_halo_mm,
 		enemyRounds = enemy_rounds, missiles = missiles, drops = drop_slots, explosions = explosions,
 		bombFlash = bomb_flash, playerImpactFx = player_impact_fx,
 	}
