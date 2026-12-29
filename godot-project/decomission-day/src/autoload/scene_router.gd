@@ -52,14 +52,19 @@ func _ready() -> void:
 	apply_quality_tier(quality_tier)
 
 
+## Nilai RenderingDevice.DeviceType; kelas itu tidak ada di engine web 4.8.
+const GPU_INTEGRATED := 1
+const GPU_DISCRETE := 2
+
+
 ## Peluncuran pertama: pilih tier dari jenis GPU. Pilihan pemain selalu menang.
 func _detect_tier() -> int:
 	if OS.get_name() in ["Android", "iOS", "Web"]:
 		return 2
 	match RenderingServer.get_video_adapter_type():
-		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+		GPU_DISCRETE:
 			return 0
-		RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		GPU_INTEGRATED:
 			return 2
 	return 3
 
