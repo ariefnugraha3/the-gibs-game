@@ -376,6 +376,8 @@ class _JakartaSkyline extends ColorRect:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var m := Pal.canvas_mat("menu_sky")
+		m.set_shader_parameter("tex_photo", load("res://assets/images/menu-jakarta-2045.webp"))
+		m.set_shader_parameter("tex_mask", load("res://assets/images/menu-jakarta-2045-mask.png"))
 		m.set_shader_parameter("tex_macro", Pal.macro_tex())
 		material = m
 		resized.connect(_fit)
