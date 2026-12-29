@@ -270,10 +270,25 @@ func _speckle_img(img: Image, rng: RandomNumberGenerator, colors: Array, count: 
 				img.set_pixel(xx, yy, Color(d.lerp(c, a), d.a))
 
 
+func _is_web() -> bool:
+	return OS.get_name() == "Web"
+
+
+func _flat_normal() -> ImageTexture:
+	if not _tex_cache.has("_flat_nrm"):
+		var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.5, 0.5, 1.0, 1.0))
+		_tex_cache["_flat_nrm"] = ImageTexture.create_from_image(img)
+	return _tex_cache["_flat_nrm"]
+
+
 func _normal_tex(key: String, p_seed: int, freq: float, octaves: int, strength: float, sz: int = 128) -> ImageTexture:
+	if _low_spec and _is_web():
+		return _flat_normal()
 	if _tex_cache.has(key):
 		return _tex_cache[key]
-	var img := _noise_img(p_seed, freq, octaves, sz)
+	var actual_sz := mini(sz, 64) if _is_web() else sz
+	var img := _noise_img(p_seed, freq, octaves, actual_sz)
 	img.convert(Image.FORMAT_RGBA8)
 	img.bump_map_to_normal_map(strength)
 	var t := _tex(img, true)
@@ -285,10 +300,11 @@ func _normal_tex(key: String, p_seed: int, freq: float, octaves: int, strength: 
 func macro_tex() -> ImageTexture:
 	if _tex_cache.has("macro"):
 		return _tex_cache["macro"]
-	var sz := 256
-	var a := _noise_img(11, 0.012, 4, sz).get_data()
-	var b := _noise_img(29, 0.03, 3, sz).get_data()
-	var c := _noise_img(47, 0.018, 4, sz).get_data()
+	var sz := 128 if _is_web() else 256
+	var fmul := 2.0 if _is_web() else 1.0
+	var a := _noise_img(11, 0.012 * fmul, 3 if _is_web() else 4, sz).get_data()
+	var b := _noise_img(29, 0.03 * fmul, 2 if _is_web() else 3, sz).get_data()
+	var c := _noise_img(47, 0.018 * fmul, 3 if _is_web() else 4, sz).get_data()
 	var out := PackedByteArray(); out.resize(sz * sz * 4)
 	for i in sz * sz:
 		var o := i * 4
@@ -330,11 +346,13 @@ func _cell_img(p_seed: int, freq: float, warp: float, sz: int) -> PackedByteArra
 func _asphalt_tex() -> ImageTexture:
 	if _tex_cache.has("asphalt"):
 		return _tex_cache["asphalt"]
-	var sz := 256
-	var g := _noise_img(4045, 0.9, 1, sz).get_data()
-	var s := _noise_img(4046, 0.04, 3, sz).get_data()
-	var cr := _cell_img(4048, 0.024, 13.0, sz)
-	var cr2 := _cell_img(4049, 0.07, 7.0, sz)
+	var web := _is_web()
+	var sz := 128 if web else 256
+	var fmul := 2.0 if web else 1.0
+	var g := _noise_img(4045, 0.9 * fmul, 1, sz).get_data()
+	var s := _noise_img(4046, 0.04 * fmul, 2 if web else 3, sz).get_data()
+	var cr := _cell_img(4048, 0.024 * fmul, 6.5 if web else 13.0, sz)
+	var cr2 := _cell_img(4049, 0.07 * fmul, 3.5 if web else 7.0, sz)
 	var out := PackedByteArray(); out.resize(sz * sz * 4)
 	for i in sz * sz:
 		var v := 74.0 + (g[i] - 128) * 0.15 + (s[i] - 128) * 0.1
@@ -349,9 +367,10 @@ func _asphalt_tex() -> ImageTexture:
 		out[o + 3] = 0
 	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, out)
 	var rng := RandomNumberGenerator.new(); rng.seed = 4045
-	_speckle_img(img, rng, [Color("#6b6c72"), Color("#5f6064"), Color("#26272b")], 700, 1, 1, 0.3, 0.7)
+	_speckle_img(img, rng, [Color("#6b6c72"), Color("#5f6064"), Color("#26272b")], 220 if web else 700, 1, 1, 0.3, 0.7)
+	var sc := 0.5 if web else 1.0
 	for _i in 2:
-		var r := Rect2i(rng.randi_range(10, 165), rng.randi_range(10, 190), rng.randi_range(40, 75), rng.randi_range(23, 45))
+		var r := Rect2i(rng.randi_range(int(10 * sc), int(165 * sc)), rng.randi_range(int(10 * sc), int(190 * sc)), rng.randi_range(int(40 * sc), int(75 * sc)), rng.randi_range(int(23 * sc), int(45 * sc)))
 		_fill_rect_blend(img, r.position.x, r.position.y, r.size.x, r.size.y, Color("#2f3035"), 0.4)
 		for e in [Rect2i(r.position.x, r.position.y, r.size.x, 1), Rect2i(r.position.x, r.end.y - 1, r.size.x, 1), Rect2i(r.position.x, r.position.y, 1, r.size.y), Rect2i(r.end.x - 1, r.position.y, 1, r.size.y)]:
 			_fill_rect_blend(img, e.position.x, e.position.y, e.size.x, e.size.y, Color("#17181b"), 0.7)
@@ -363,8 +382,9 @@ func _asphalt_tex() -> ImageTexture:
 func _grass_tex() -> ImageTexture:
 	if _tex_cache.has("grass"):
 		return _tex_cache["grass"]
-	var sz := 256
-	var n := _noise_img(3045, 0.045, 3, sz).get_data()
+	var web := _is_web()
+	var sz := 128 if web else 256
+	var n := _noise_img(3045, 0.09 if web else 0.045, 2 if web else 3, sz).get_data()
 	var out := PackedByteArray(); out.resize(sz * sz * 4)
 	for i in sz * sz:
 		var k := (n[i] - 128) * 0.2
@@ -376,12 +396,12 @@ func _grass_tex() -> ImageTexture:
 	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, out)
 	var rng := RandomNumberGenerator.new(); rng.seed = 3045
 	var blades := [Color("#2b4a1d"), Color("#587a37"), Color("#34551f"), Color("#6d8a42"), Color("#486b2c"), Color("#7f8f4c")]
-	for _i in 2600:
+	for _i in (650 if web else 2600):
 		var c: Color = blades[rng.randi() % blades.size()]
 		var x := rng.randf_range(0, sz)
 		var y := rng.randf_range(0, sz)
 		var dx := rng.randf_range(-0.55, 0.55)
-		var ln := rng.randi_range(3, 7)
+		var ln := rng.randi_range(2, 4) if web else rng.randi_range(3, 7)
 		for s in ln:
 			var xx := posmod(int(x + dx * s), sz)
 			var yy := posmod(int(y) - s, sz)
@@ -392,9 +412,10 @@ func _grass_tex() -> ImageTexture:
 
 
 func _plain_img(base: Color, contrast: float, p_seed: int, freq: float = 0.12) -> Image:
-	var sz := 128
-	var a := _noise_img(p_seed, freq, 3, sz).get_data()
-	var b := _noise_img(p_seed + 1, 0.4, 1, sz).get_data()
+	var sz := 64 if _is_web() else 128
+	var fmul := 2.0 if _is_web() else 1.0
+	var a := _noise_img(p_seed, freq * fmul, 2 if _is_web() else 3, sz).get_data()
+	var b := _noise_img(p_seed + 1, 0.4 * fmul, 1, sz).get_data()
 	var out := PackedByteArray(); out.resize(sz * sz * 4)
 	for i in sz * sz:
 		var k := 1.0 + ((a[i] - 128) * 0.7 + (b[i] - 128) * 0.3) / 128.0 * contrast
@@ -411,35 +432,40 @@ func _plain_img(base: Color, contrast: float, p_seed: int, freq: float = 0.12) -
 func _floor_tex() -> ImageTexture:
 	if _tex_cache.has("floor"):
 		return _tex_cache["floor"]
-	var sz := 256
+	var web := _is_web()
+	var sz := 128 if web else 256
 	var half := sz / 2
 	var img := _plain_img(Color("#8d877b"), 0.16, 1045)
 	var full := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	for q in [Vector2i(0, 0), Vector2i(half, 0), Vector2i(0, half), Vector2i(half, half)]:
 		full.blit_rect(img, Rect2i(0, 0, half, half), q)
 	var shades := [0.0, 0.10, 0.06, 0.03]
+	var b1 := 1 if web else 2
 	for i in 4:
 		var ox := (i % 2) * half
 		var oy := (i / 2) * half
 		_fill_rect_blend(full, ox, oy, half, half, Color(0.24, 0.23, 0.22, 0.0), shades[i])
-		_fill_rect_blend(full, ox, oy, half, 2, Color("#3a3833"), 0.9)
-		_fill_rect_blend(full, ox, oy, 2, half, Color("#3a3833"), 0.9)
-		_fill_rect_blend(full, ox + 2, oy + 2, half - 3, 2, Color("#b9b2a3"), 0.4)
-		_fill_rect_blend(full, ox + 2, oy + 2, 2, half - 3, Color("#b9b2a3"), 0.4)
-		_fill_rect_blend(full, ox, oy + half - 2, half, 2, Color("#4d4a43"), 0.5)
-		_fill_rect_blend(full, ox + half - 2, oy, 2, half, Color("#4d4a43"), 0.5)
-		for bp in [Vector2i(9, 9), Vector2i(half - 13, 9), Vector2i(9, half - 13), Vector2i(half - 13, half - 13)]:
-			_fill_rect_blend(full, ox + bp.x, oy + bp.y, 4, 4, Color("#45423b"), 0.7)
-			_fill_rect_blend(full, ox + bp.x, oy + bp.y, 3, 1, Color("#c9c2b3"), 0.5)
+		_fill_rect_blend(full, ox, oy, half, b1, Color("#3a3833"), 0.9)
+		_fill_rect_blend(full, ox, oy, b1, half, Color("#3a3833"), 0.9)
+		_fill_rect_blend(full, ox + b1, oy + b1, half - b1 - 1, b1, Color("#b9b2a3"), 0.4)
+		_fill_rect_blend(full, ox + b1, oy + b1, b1, half - b1 - 1, Color("#b9b2a3"), 0.4)
+		_fill_rect_blend(full, ox, oy + half - b1, half, b1, Color("#4d4a43"), 0.5)
+		_fill_rect_blend(full, ox + half - b1, oy, b1, half, Color("#4d4a43"), 0.5)
+		var inset := 5 if web else 9
+		var far := 7 if web else 13
+		var bs := 2 if web else 4
+		for bp in [Vector2i(inset, inset), Vector2i(half - far, inset), Vector2i(inset, half - far), Vector2i(half - far, half - far)]:
+			_fill_rect_blend(full, ox + bp.x, oy + bp.y, bs, bs, Color("#45423b"), 0.7)
+			_fill_rect_blend(full, ox + bp.x, oy + bp.y, maxi(1, bs - 1), 1, Color("#c9c2b3"), 0.5)
 	var rng := RandomNumberGenerator.new(); rng.seed = 1045
-	for _i in 22:
-		var y := rng.randi_range(4, sz - 5)
-		var x := rng.randi_range(4, sz - 40)
-		_fill_rect_blend(full, x, y, rng.randi_range(8, 34), 1, Color("#5b574e"), 0.5)
+	for _i in (12 if web else 22):
+		var y := rng.randi_range(2, sz - 3)
+		var x := rng.randi_range(2, sz - (20 if web else 40))
+		_fill_rect_blend(full, x, y, rng.randi_range(4, 17) if web else rng.randi_range(8, 34), 1, Color("#5b574e"), 0.5)
 	# garis teal: alpha dipakai shader sebagai topeng emisi
 	var line := Color(TECH.r * 0.55, TECH.g * 0.55, TECH.b * 0.55, 1.0)
-	full.fill_rect(Rect2i(0, 0, sz, 2), line)
-	full.fill_rect(Rect2i(0, 0, 2, sz), line)
+	full.fill_rect(Rect2i(0, 0, sz, b1), line)
+	full.fill_rect(Rect2i(0, 0, b1, sz), line)
 	var t := _tex(full)
 	_tex_cache["floor"] = t
 	return t
@@ -670,14 +696,15 @@ func concrete_fence_mat() -> ShaderMaterial:
 		return _mat_cache["concrete_fence_mat"]
 	if not _tex_cache.has("fence"):
 		var img := _plain_img(Color("#8a867d"), 0.22, 7045)
+		var fsz := img.get_width()
 		var rng := RandomNumberGenerator.new(); rng.seed = 7045
-		for _i in 12:
-			var sx := rng.randi_range(2, 124)
-			var slen := rng.randi_range(20, 70)
+		for _i in (8 if _is_web() else 12):
+			var sx := rng.randi_range(2, fsz - 3)
+			var slen := rng.randi_range(fsz / 6, fsz / 2)
 			for y in slen:
-				img.set_pixel(sx, 127 - y, img.get_pixel(sx, 127 - y).lerp(Color("#2d2a26"), (1.0 - float(y) / float(slen)) * 0.35))
-		for px in [0, 64]:
-			_fill_rect_blend(img, px, 0, 2, 128, Color("#32302c"), 0.6)
+				img.set_pixel(sx, fsz - 1 - y, img.get_pixel(sx, fsz - 1 - y).lerp(Color("#2d2a26"), (1.0 - float(y) / float(slen)) * 0.35))
+		for px in [0, fsz / 2]:
+			_fill_rect_blend(img, px, 0, 2, fsz, Color("#32302c"), 0.6)
 		_tex_cache["fence"] = _tex(img)
 	return _ground_mat("concrete_fence_mat", {
 		"tex_albedo": _tex_cache["fence"],
@@ -717,22 +744,25 @@ func monas_plaza_mat() -> ShaderMaterial:
 func leaf_mat() -> ShaderMaterial:
 	if not _mat_cache.has("leaf"):
 		var rng := RandomNumberGenerator.new(); rng.seed = 6101
-		var h := 96
+		var web := _is_web()
+		var h := 48 if web else 96
+		var sc := 0.5 if web else 1.0
 		var img := Image.create(h * 2, h * 2, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0.62, 0.66, 0.55, 0.0))
+		var box_r := 7 if web else 12
 		for q in 4:
 			var o := Vector2((q % 2) * h, (q / 2) * h) + Vector2(h, h) * 0.5
-			for k in 46:
+			for k in (28 if web else 46):
 				var a := rng.randf() * TAU
-				var d := sqrt(rng.randf()) * 33.0
+				var d := sqrt(rng.randf()) * 33.0 * sc
 				var c := o + Vector2(cos(a), sin(a)) * d
 				var la := a + rng.randf_range(-0.9, 0.9)
 				var ax := Vector2(cos(la), sin(la))
-				var ln := rng.randf_range(7.0, 11.5)
+				var ln := rng.randf_range(7.0, 11.5) * sc
 				var wd := ln * rng.randf_range(0.34, 0.46)
 				var tone := rng.randf_range(0.5, 1.0)
-				for y in range(-12, 13):
-					for x in range(-12, 13):
+				for y in range(-box_r, box_r + 1):
+					for x in range(-box_r, box_r + 1):
 						var p := Vector2(x, y)
 						var u := p.dot(ax) / ln
 						var v := absf(p.dot(ax.orthogonal())) / wd
@@ -748,19 +778,23 @@ func leaf_mat() -> ShaderMaterial:
 func grass_blade_mat() -> ShaderMaterial:
 	if not _mat_cache.has("grass_blade"):
 		var rng := RandomNumberGenerator.new(); rng.seed = 6202
-		var w := 128; var h := 64
+		var web := _is_web()
+		var w := 64 if web else 128
+		var h := 32 if web else 64
+		var sc := 0.5 if web else 1.0
 		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0.7, 0.72, 0.6, 0.0))
-		for k in 40:
-			var x0 := rng.randf_range(16.0, w - 16.0)
-			var bend := rng.randf_range(-20.0, 20.0) + (x0 - w * 0.5) * 0.24
-			var ht := rng.randf_range(26.0, 60.0)
-			var wd := rng.randf_range(1.3, 2.3)
+		var steps := 45 if web else 90
+		for k in (24 if web else 40):
+			var x0 := rng.randf_range(8.0 if web else 16.0, w - (8.0 if web else 16.0))
+			var bend := rng.randf_range(-20.0 * sc, 20.0 * sc) + (x0 - w * 0.5) * 0.24
+			var ht := rng.randf_range(26.0 * sc, 60.0 * sc)
+			var wd := rng.randf_range(1.3, 2.3) * sc
 			var tone := rng.randf_range(0.6, 1.0)
-			for s in 90:
-				var t := float(s) / 89.0
+			for s in steps:
+				var t := float(s) / float(steps - 1)
 				var cx := x0 + bend * t * t
-				var hw := wd * (1.0 - t) + 0.45
+				var hw := wd * (1.0 - t) + 0.45 * sc
 				for x in range(int(cx - hw), int(cx + hw) + 1):
 					if x > 0 and x < w - 1:
 						img.set_pixel(x, h - 1 - int(ht * t), Color(tone, tone, tone * 0.8, 1.0))
@@ -919,12 +953,13 @@ func light_pool_mat() -> StandardMaterial3D:
 ## Awan tipis stage terbang: gumpalan lembut dari atlas efek
 func cloud_mat() -> StandardMaterial3D:
 	if not _mat_cache.has("cloud"):
-		var sz := 128
-		var n := _noise_img(515, 0.025, 4, sz).get_data()
+		var sz := 64 if _is_web() else 128
+		var half := float(sz - 1) * 0.5
+		var n := _noise_img(515, 0.05 if _is_web() else 0.025, 3 if _is_web() else 4, sz).get_data()
 		var out := PackedByteArray(); out.resize(sz * sz * 4)
 		for y in sz:
 			for x in sz:
-				var d := Vector2(x - 63.5, y - 63.5).length() / 63.5
+				var d := Vector2(x - half, y - half).length() / half
 				var a := smoothstep(0.95, 0.1, d + (n[y * sz + x] / 255.0 - 0.5) * 1.1)
 				var o := (y * sz + x) * 4
 				out[o] = 255; out[o + 1] = 255; out[o + 2] = 255
@@ -952,10 +987,12 @@ func contact_mat(strength: float = 0.62, softness: float = 0.55) -> ShaderMateri
 func fx_atlas() -> ImageTexture:
 	if _tex_cache.has("fx_atlas"):
 		return _tex_cache["fx_atlas"]
-	var cell := 64
+	var web := _is_web()
+	var cell := 32 if web else 64
 	var w := cell * 4
-	var n1 := _noise_img(606, 0.039, 4, w).get_data()
-	var n2 := _noise_img(911, 0.0675, 3, w, true).get_data()
+	var fmul := 2.0 if web else 1.0
+	var n1 := _noise_img(606, 0.039 * fmul, 3 if web else 4, w).get_data()
+	var n2 := _noise_img(911, 0.0675 * fmul, 2 if web else 3, w, true).get_data()
 	var out := PackedByteArray(); out.resize(w * cell * 2 * 4)
 	for y in cell * 2:
 		for x in w:

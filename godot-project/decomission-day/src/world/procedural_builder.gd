@@ -224,15 +224,16 @@ static func setup_lighting(parent: Node3D, preset: String = "outdoor", weather: 
 
 
 static func create_lighting_rig(parent: Node3D) -> Dictionary:
+	var is_compat := Atmosphere.gl_compat()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Atmosphere.make_sky(LIGHT_PRESETS["night"])
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.35
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC if is_compat else Environment.TONE_MAPPER_AGX
 	env.tonemap_agx_contrast = 1.35
-	env.glow_enabled = true
+	env.glow_enabled = not is_compat
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.glow_intensity = 0.7
 	env.glow_strength = 1.05
@@ -252,13 +253,13 @@ static func create_lighting_rig(parent: Node3D) -> Dictionary:
 	var sun := DirectionalLight3D.new()
 	sun.name = "SunLight"
 	sun.rotation_degrees = Vector3(-46.0, -141.8, 0.0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = SHADOW_DISTANCE
+	sun.shadow_enabled = bool(SceneRouter.quality("shadows"))
+	sun.directional_shadow_max_distance = 250.0 if is_compat else SHADOW_DISTANCE
 	sun.directional_shadow_fade_start = 0.86
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_bias = 0.22
 	sun.shadow_normal_bias = 3.0
-	sun.shadow_blur = 1.4
+	sun.shadow_blur = 0.6 if is_compat else 1.4
 	sun.light_volumetric_fog_energy = 0.8
 	sun.light_specular = 0.07
 	parent.add_child(sun)

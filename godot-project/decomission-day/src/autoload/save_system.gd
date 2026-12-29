@@ -37,12 +37,18 @@ func has_quality() -> bool:
 	return _data.has_section_key("settings", "quality")
 
 
+func has_manual_quality() -> bool:
+	return bool(_data.get_value("settings", "quality_manual", false))
+
+
 func get_quality() -> int:
 	return clampi(int(_data.get_value("settings", "quality", 0)), 0, 4)
 
 
-func set_quality(q: int) -> void:
+func set_quality(q: int, manual: bool = true) -> void:
 	_data.set_value("settings", "quality", clampi(q, 0, 4))
+	if manual:
+		_data.set_value("settings", "quality_manual", true)
 	flush()
 
 

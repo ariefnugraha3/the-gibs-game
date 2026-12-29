@@ -114,8 +114,8 @@ func _build_ui() -> void:
 	var f_reg := Pal.font_regular()
 	var f_blk := Pal.font_black()
 
-	# Vignette halus (dilewati di tier rendah)
-	if not bool(SceneRouter.quality("low_spec")):
+	# Vignette halus (dilewati di tier rendah & WebGL untuk hemat fillrate)
+	if not bool(SceneRouter.quality("low_spec")) and OS.get_name() != "Web":
 		var vig := ColorRect.new()
 		vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		vig.mouse_filter = Control.MOUSE_FILTER_IGNORE

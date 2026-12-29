@@ -38,6 +38,7 @@ static func world_key_for(id, n):
 
 
 static func set_scene(next_scene, opts = {}):
+	SceneRouter.pause_governor(3.0)
 	if active_scene and active_scene.has_hook("exit"):
 		active_scene.exit()
 	AsciiCine.drop()
@@ -66,6 +67,7 @@ static func set_scene(next_scene, opts = {}):
 static func resume_scene(next_scene):
 	if not next_scene:
 		return
+	SceneRouter.pause_governor(2.5)
 	if active_scene and active_scene.has_hook("exit"):
 		active_scene.exit()
 	active_scene = next_scene

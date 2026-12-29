@@ -31,12 +31,16 @@ static func forward_plus() -> bool:
 	return RenderingServer.get_current_rendering_method() == "forward_plus"
 
 
+static func gl_compat() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
 static func make_sky(p: Array) -> Sky:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://src/world/shaders/night_sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = m
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.radiance_size = Sky.RADIANCE_SIZE_64 if gl_compat() else Sky.RADIANCE_SIZE_256
 	tint_sky(m, p)
 	return sky
 
@@ -50,6 +54,11 @@ static func tint_sky(m: ShaderMaterial, p: Array) -> void:
 
 
 static func apply_grade(env: Environment, preset: String) -> void:
+	if gl_compat():
+		# Lewati pass 3D LUT penuh di WebGL 2 agar tidak memicu FBO HDR + blit tambahan setiap frame.
+		env.adjustment_enabled = false
+		env.adjustment_color_correction = null
+		return
 	env.adjustment_enabled = true
 	env.adjustment_color_correction = _lut(preset if GRADES.has(preset) else "night")
 
@@ -181,6 +190,10 @@ static func add_weather(parent: Node3D, kinds: Array) -> void:
 	for kind: String in kinds:
 		var w: Array = WEATHER[kind]
 		var n := int(float(w[8]) * float(SceneRouter.quality("fx")))
+		if gl_compat():
+			n = mini(n, 320)
+		if n < 8:
+			continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
