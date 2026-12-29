@@ -83,7 +83,10 @@ class Bed:
 		put(kind_, Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(sx, sy, sz)), Vector3(x, y, z)), absi(int(seed_v)))
 
 	func put(kind_: String, xf: Transform3D, s: int) -> void:
-		var k := [kind_, s % (3 if kind_ in ["tree", "far"] else 2), floori(xf.origin.x / CELL), floori(xf.origin.z / CELL)]
+		var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		var cell_sz := CELL * 4.0 if compat else CELL
+		var vars := (1 if kind_ == "far" else 2) if compat else (3 if kind_ in ["tree", "far"] else 2)
+		var k := [kind_, s % vars, floori(xf.origin.x / cell_sz), floori(xf.origin.z / cell_sz)]
 		if not piles.has(k):
 			piles[k] = []
 		piles[k].append(xf)

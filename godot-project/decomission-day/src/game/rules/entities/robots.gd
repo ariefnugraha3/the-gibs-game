@@ -115,6 +115,15 @@ static var _sep_zs := PackedFloat64Array()
 static var _sep_rad := PackedFloat64Array()
 static var _sep_mode := PackedByteArray()
 static var _sep_awake := PackedInt32Array()
+static var _compat_checked := false
+static var _is_compat := false
+
+
+static func _gl_compat() -> bool:
+	if not _compat_checked:
+		_compat_checked = true
+		_is_compat = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	return _is_compat
 
 
 static func _pose_leg(th: float, hip: Node3D, knee: Node3D, ankle: Node3D, sw: float, kn_swing: float, kn_stance: float) -> void:
@@ -362,64 +371,91 @@ static func animate_robot_rig(z, dt):
 ## Di luar layar pose ditunda: peredamannya dikumpulkan di _k8/_k6 lalu ditulis sekaligus
 ## saat robot terlihat atau berhenti diam, jadi hasilnya sama dengan menulis tiap frame.
 static func animate_robot_idle(z, r, dt):
-	var mesh: Node3D = z.mesh
-	if z.get("idleInit") == null:
-		z.idleInit = 1.0
-		z.scanA = 0.0
-		z.scanTarget = (Kit.rnd() * 2.0 - 1.0) * 0.85
-		z.scanHold = 0.5 + Kit.rnd() * 1.2
-		z.idleTempo = 0.85 + Kit.rnd() * 0.4
-		z.gest = 0.0
-		z.gestActive = false
-		z.gestSide = 1.0
-		z.gestT = 1.5 + Kit.rnd() * 3.0
+	var mesh: Node3D = z["mesh"]
 	if not mesh.visible:
 		return
-	z.phase += dt * z.idleTempo
-	z.scanHold -= dt
-	if z.scanHold <= 0.0:
-		z.scanTarget = (Kit.rnd() * 2.0 - 1.0) * 0.85
-		z.scanHold = 0.5 + Kit.rnd() * 1.3
-	z.scanA += (z.scanTarget - z.scanA) * minf(1.0, dt * 3.2)
-	var kind_a: bool = z.kind == "A"
-	if not z.gestActive:
-		z.gestT -= dt
-		if z.gestT <= 0.0:
-			z.gestActive = true
-			z.gest = 0.0
-			z.gestSide = 1.0 if Kit.rnd() < 0.5 else -1.0
+	var mp := mesh.position
+	var cp := Rig.camera.position
+	var dx := mp.x - cp.x
+	var dz := mp.z - cp.z
+	if dx * dx + dz * dz > 52900.0: # 230^2 — jauh di luar layar
+		return
+	if not Rig.on_screen(mp, 16.0):
+		return
+	var dtf: float = float(dt)
+	if _gl_compat():
+		if ((Engine.get_process_frames() + mesh.get_instance_id()) & 1) != 0 and z.has("idleInit"):
+			return
+		dtf *= 2.0
+	if not z.has("idleInit"):
+		z["idleInit"] = 1.0
+		z["scanA"] = 0.0
+		z["scanTarget"] = (Kit.rnd() * 2.0 - 1.0) * 0.85
+		z["scanHold"] = 0.5 + Kit.rnd() * 1.2
+		z["idleTempo"] = 0.85 + Kit.rnd() * 0.4
+		z["gest"] = 0.0
+		z["gestActive"] = false
+		z["gestSide"] = 1.0
+		z["gestT"] = 1.5 + Kit.rnd() * 3.0
+	z["phase"] = float(z["phase"]) + dtf * float(z["idleTempo"])
+	var sh: float = float(z["scanHold"]) - dtf
+	if sh <= 0.0:
+		z["scanTarget"] = (Kit.rnd() * 2.0 - 1.0) * 0.85
+		sh = 0.5 + Kit.rnd() * 1.3
+	z["scanHold"] = sh
+	var sa: float = float(z["scanA"])
+	sa += (float(z["scanTarget"]) - sa) * minf(1.0, dtf * 3.2)
+	z["scanA"] = sa
+	var kind_a: bool = z["kind"] == "A"
+	if not z["gestActive"]:
+		var gt: float = float(z["gestT"]) - dtf
+		if gt <= 0.0:
+			z["gestActive"] = true
+			z["gest"] = 0.0
+			z["gestSide"] = 1.0 if Kit.rnd() < 0.5 else -1.0
+		else:
+			z["gestT"] = gt
 	else:
-		z.gest += dt / (0.95 if kind_a else 1.15)
-		if z.gest >= 1.0:
-			z.gestActive = false
-			z.gest = 0.0
-			z.gestT = 2.0 + Kit.rnd() * 3.5
-	z._k8 = z.get("_k8", 1.0) * (1.0 - minf(1.0, dt * 8.0))
-	z._k6 = z.get("_k6", 1.0) * (1.0 - minf(1.0, dt * 6.0))
-	if Rig.on_screen(mesh.position, 16.0):
-		idle_pose(z, r)
+		var gv: float = float(z["gest"]) + dtf / (0.95 if kind_a else 1.15)
+		if gv >= 1.0:
+			z["gestActive"] = false
+			z["gest"] = 0.0
+			z["gestT"] = 2.0 + Kit.rnd() * 3.5
+		else:
+			z["gest"] = gv
+	z["_k8"] = float(z.get("_k8", 1.0)) * (1.0 - minf(1.0, dtf * 8.0))
+	z["_k6"] = float(z.get("_k6", 1.0)) * (1.0 - minf(1.0, dtf * 6.0))
+	idle_pose(z, r)
 
 
 static func idle_pose(z, r):
-	var k8: float = z._k8
-	var k6: float = z._k6
+	var k8: float = z["_k8"]
+	var k6: float = z["_k6"]
 	z.erase("_k8")
 	z.erase("_k6")
-	var kind_a: bool = z.kind == "A"
-	var inner: Node3D = r.inner
+	var kind_a: bool = z["kind"] == "A"
+	var inner: Node3D = r["inner"]
 	var v := inner.position
 	if v.length_squared() > 1e-8:
 		inner.position = v * k8
 	v = inner.rotation
 	if absf(v.z) > 1e-4:
 		inner.rotation = Vector3(v.x, v.y, v.z * k8)
-	for leg: Node3D in [r.thighL, r.thighR, r.shinL, r.shinR]:
-		v = leg.rotation
-		if absf(v.x) > 1e-4:
-			leg.rotation = Vector3(v.x * k6, v.y, v.z)
-	var head: Node3D = r.head
+	var leg: Node3D = r["thighL"]
+	v = leg.rotation
+	if absf(v.x) > 1e-4: leg.rotation = Vector3(v.x * k6, v.y, v.z)
+	leg = r["thighR"]
+	v = leg.rotation
+	if absf(v.x) > 1e-4: leg.rotation = Vector3(v.x * k6, v.y, v.z)
+	leg = r["shinL"]
+	v = leg.rotation
+	if absf(v.x) > 1e-4: leg.rotation = Vector3(v.x * k6, v.y, v.z)
+	leg = r["shinR"]
+	v = leg.rotation
+	if absf(v.x) > 1e-4: leg.rotation = Vector3(v.x * k6, v.y, v.z)
+	var head: Node3D = r["head"]
 	v = head.rotation
-	head.rotation = Vector3(v.x * k6, z.scanA, v.z * k6)
+	head.rotation = Vector3(v.x * k6, float(z["scanA"]), v.z * k6)
 	var g: float = z.gest if z.gestActive else 0.0
 	var env := sin(g * PI)
 	var arm_l: Node3D = r.armL
@@ -798,58 +834,63 @@ static func update_robots(dt, step_):
 			var res = sc.robot_ai(z, dt, step_)
 			if res is Dictionary and res.get("skip"):
 				continue
-			if res == null:
-				res = {}
-			if z.get("windT", NAN) > 0.0:
-				z.windT -= dt
-				if z.get("windT", NAN) <= 0.0:
-					z.windT = 0.0
-					z.clawT = CLAW_TIME
-					Sfx.play_sfx(Sfx.sfx_robot_bite)
-					if z.get("windTarget") == "monas":
-						if SceneMan.active_scene.has_hook("monas_gnaw_hit"):
-							SceneMan.active_scene.monas_gnaw_hit(z)
-					elif z.get("windTarget") == "structure":
-						if SceneMan.active_scene.has_hook("robot_structure_claw"):
-							SceneMan.active_scene.robot_structure_claw(z)
-					elif not St.dodge_invuln and St.player.get("hp", NAN) > 0.0:
-						var wdx = Rig.camera.position.x - z.get("mesh").position.x
-						var wdz = Rig.camera.position.z - z.get("mesh").position.z
-						var reach = St.player.get("radius") + (Cfg.data.robot.clawRange + Kit.or_(Cfg.data.robot.get("clawStrikeGrace"), 0.0)) * Kit.or_(z.get("reachMul"), 1.0)
-						if Kit.hypot(wdx, wdz) < reach:
-							damage_player_hp(z.get("clawDmg") if z.get("clawDmg") != null else z.get("attack"))
-							Fx.spawn_blood_burst(Rig.camera.position.x, Rig.camera.position.y - 3.0, Rig.camera.position.z, wdx, wdz, 7.0, 0.9, 1.6, PLAYER_BLOOD_HEX)
-							TimeScale.add_hit_stop(0.05, 0.12)
-							Rig.add_cam_shake(2.6)
-							var cx = Rig.camera.position.x - wdx * 0.35
-							var cz = Rig.camera.position.z - wdz * 0.35
-							var cy = Rig.camera.position.y - 3.0
-							Fx.spawn_ground_puff(cx, cz, 0xffc27a, 2.8, cy)
-							Gore.spawn_gibs(cx, cy, cz, 3.0, -wdx, -wdz, 0.7, 0x9aa1a8, cy - 8.0, 0x14171a)
-							Hud.update_ui()
-							Dom.flash_damage()
-							Dom.show_hit_dir(attacker_angle(z.get("mesh").position.x, z.get("mesh").position.z))
-							Sfx.play_sfx(Sfx.sfx_hit)
-							if St.player.get("hp", NAN) <= 0.0:
-								Game.start_player_death(wdx, wdz)
-								return
-			if res.get("chaseDist") != null and res.get("chaseDist") != null:
-				if z.get("ranged"):
-					if z.get("fireCd", NAN) > 0.0:
-						z.fireCd -= dt
-					if z.get("losOK") != false and res.get("chaseDist", NAN) < Kit.or_(z.get("range"), 70.0) and z.get("fireCd", NAN) <= 0.0:
-						z.fireCd = z.get("fireDelaySec")
-						fire_robot_bullet(z)
-				else:
-					if z.get("attackCd", NAN) > 0.0:
-						z.attackCd -= dt
-					if not z.get("windT", NAN) > 0.0 and res.get("chaseDist", NAN) < St.player.get("radius") + Cfg.data.robot.clawRange * Kit.or_(z.get("reachMul"), 1.0) and z.get("attackCd", NAN) <= 0.0:
-						z.attackCd = Cfg.data.robot.clawCooldownSec
-						z.windDur = Kit.or_(Cfg.data.robot.get("clawWindupSec"), 0.5)
-						z.windT = z.get("windDur")
-						z.windTarget = "player"
-						z.clawSide = -z.get("clawSide")
-			animate_robot_rig(z, dt)
+			if z["state"] == "idle" and (res == null or not res.has("chaseDist")):
+				var r_idle = z.get("rig")
+				if r_idle != null:
+					animate_robot_idle(z, r_idle, dt)
+			else:
+				if res == null:
+					res = {}
+				if float(z.get("windT", 0.0)) > 0.0:
+					z.windT -= dt
+					if z.get("windT", NAN) <= 0.0:
+						z.windT = 0.0
+						z.clawT = CLAW_TIME
+						Sfx.play_sfx(Sfx.sfx_robot_bite)
+						if z.get("windTarget") == "monas":
+							if SceneMan.active_scene.has_hook("monas_gnaw_hit"):
+								SceneMan.active_scene.monas_gnaw_hit(z)
+						elif z.get("windTarget") == "structure":
+							if SceneMan.active_scene.has_hook("robot_structure_claw"):
+								SceneMan.active_scene.robot_structure_claw(z)
+						elif not St.dodge_invuln and St.player.get("hp", NAN) > 0.0:
+							var wdx = Rig.camera.position.x - z.get("mesh").position.x
+							var wdz = Rig.camera.position.z - z.get("mesh").position.z
+							var reach = St.player.get("radius") + (Cfg.data.robot.clawRange + Kit.or_(Cfg.data.robot.get("clawStrikeGrace"), 0.0)) * Kit.or_(z.get("reachMul"), 1.0)
+							if Kit.hypot(wdx, wdz) < reach:
+								damage_player_hp(z.get("clawDmg") if z.get("clawDmg") != null else z.get("attack"))
+								Fx.spawn_blood_burst(Rig.camera.position.x, Rig.camera.position.y - 3.0, Rig.camera.position.z, wdx, wdz, 7.0, 0.9, 1.6, PLAYER_BLOOD_HEX)
+								TimeScale.add_hit_stop(0.05, 0.12)
+								Rig.add_cam_shake(2.6)
+								var cx = Rig.camera.position.x - wdx * 0.35
+								var cz = Rig.camera.position.z - wdz * 0.35
+								var cy = Rig.camera.position.y - 3.0
+								Fx.spawn_ground_puff(cx, cz, 0xffc27a, 2.8, cy)
+								Gore.spawn_gibs(cx, cy, cz, 3.0, -wdx, -wdz, 0.7, 0x9aa1a8, cy - 8.0, 0x14171a)
+								Hud.update_ui()
+								Dom.flash_damage()
+								Dom.show_hit_dir(attacker_angle(z.get("mesh").position.x, z.get("mesh").position.z))
+								Sfx.play_sfx(Sfx.sfx_hit)
+								if St.player.get("hp", NAN) <= 0.0:
+									Game.start_player_death(wdx, wdz)
+									return
+				if res.get("chaseDist") != null:
+					if z.get("ranged"):
+						if z.get("fireCd", NAN) > 0.0:
+							z.fireCd -= dt
+						if z.get("losOK") != false and res.get("chaseDist", NAN) < Kit.or_(z.get("range"), 70.0) and z.get("fireCd", NAN) <= 0.0:
+							z.fireCd = z.get("fireDelaySec")
+							fire_robot_bullet(z)
+					else:
+						if z.get("attackCd", NAN) > 0.0:
+							z.attackCd -= dt
+						if not z.get("windT", NAN) > 0.0 and res.get("chaseDist", NAN) < St.player.get("radius") + Cfg.data.robot.clawRange * Kit.or_(z.get("reachMul"), 1.0) and z.get("attackCd", NAN) <= 0.0:
+							z.attackCd = Cfg.data.robot.clawCooldownSec
+							z.windDur = Kit.or_(Cfg.data.robot.get("clawWindupSec"), 0.5)
+							z.windT = z.get("windDur")
+							z.windTarget = "player"
+							z.clawSide = -z.get("clawSide")
+				animate_robot_rig(z, dt)
 		if St.bullets.is_empty():
 			continue
 		var scl = Kit.or_(z.get("scl"), 1.0)
@@ -903,6 +944,14 @@ static func separate_robots():
 	var n := list.size()
 	if n < 2:
 		return
+	_sep_awake.clear()
+	for i in n:
+		var z: Dictionary = list[i]
+		var st: String = z["state"]
+		if st != "idle" and st != "jumping" and not z.get("mounted"):
+			_sep_awake.append(i)
+	if _sep_awake.is_empty():
+		return
 	var base: float = Kit.or_(Cfg.data.robot.get("separationRadius"), 5.5)
 	var relax: float = Kit.nn(Cfg.data.robot.get("separationRelax"), 0.5)
 	if _sep_xs.size() < n:
@@ -910,27 +959,52 @@ static func separate_robots():
 		_sep_zs.resize(n)
 		_sep_rad.resize(n)
 		_sep_mode.resize(n)
-	_sep_awake.clear()
 	var max_rad := base
-	for i in n:
+	var aw_min_x := INF; var aw_max_x := -INF
+	var aw_min_z := INF; var aw_max_z := -INF
+	for i in _sep_awake:
 		var z: Dictionary = list[i]
-		var p: Vector3 = z.mesh.position
-		_sep_xs[i] = p.x
-		_sep_zs[i] = p.z
-		z._sepOX = float(p.x)
-		z._sepOZ = float(p.z)
+		var p: Vector3 = z["mesh"].position
+		var px := p.x; var pz := p.z
+		_sep_xs[i] = px
+		_sep_zs[i] = pz
+		z["_sepOX"] = px
+		z["_sepOZ"] = pz
 		var scl = z.get("scl")
 		var r: float = base * (float(scl) if scl else 1.0)
 		_sep_rad[i] = r
-		if r > max_rad:
-			max_rad = r
-		var st: String = z.state
-		var m := 2 if st == "jumping" or z.get("mounted") else (1 if st == "idle" else 0)
-		_sep_mode[i] = m
-		if m == 0:
-			_sep_awake.append(i)
-	if _sep_awake.is_empty():
-		return
+		_sep_mode[i] = 0
+		if r > max_rad: max_rad = r
+		if px < aw_min_x: aw_min_x = px
+		if px > aw_max_x: aw_max_x = px
+		if pz < aw_min_z: aw_min_z = pz
+		if pz > aw_max_z: aw_max_z = pz
+	var pad := max_rad * 3.0 + 16.0
+	aw_min_x -= pad; aw_max_x += pad
+	aw_min_z -= pad; aw_max_z += pad
+	var active_ids := PackedInt32Array()
+	for i in n:
+		var z: Dictionary = list[i]
+		var st: String = z["state"]
+		if st == "jumping" or z.get("mounted"):
+			_sep_mode[i] = 2
+			continue
+		if st == "idle":
+			var p: Vector3 = z["mesh"].position
+			if n > 24 and (p.x < aw_min_x or p.x > aw_max_x or p.z < aw_min_z or p.z > aw_max_z):
+				_sep_mode[i] = 2
+				continue
+			_sep_xs[i] = p.x
+			_sep_zs[i] = p.z
+			var scl = z.get("scl")
+			var r: float = base * (float(scl) if scl else 1.0)
+			_sep_rad[i] = r
+			if r > max_rad: max_rad = r
+			_sep_mode[i] = 1
+			if n > 24:
+				active_ids.append(i)
+		elif n > 24:
+			active_ids.append(i)
 	var touched := {}
 	if n <= 24:
 		var from := 0
@@ -987,9 +1061,7 @@ static func separate_robots():
 		# Grid hash spasial: menghindari sapuan O(N^2) saat 100-200 robot aktif di Stage 7/9.
 		var inv_cell := 1.0 / maxf(24.0, max_rad * 2.0 + 1.0)
 		var grid := {}
-		for i in n:
-			if _sep_mode[i] == 2:
-				continue
+		for i in active_ids:
 			var cx := floori(_sep_xs[i] * inv_cell)
 			var cz := floori(_sep_zs[i] * inv_cell)
 			var key := (cx + 100000) * 200001 + (cz + 100000)

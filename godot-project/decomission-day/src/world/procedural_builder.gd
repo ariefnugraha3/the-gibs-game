@@ -259,7 +259,7 @@ static func create_lighting_rig(parent: Node3D) -> Dictionary:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_bias = 0.22
 	sun.shadow_normal_bias = 3.0
-	sun.shadow_blur = 0.6 if is_compat else 1.4
+	sun.shadow_blur = 0.0 if is_compat else 1.4
 	sun.light_volumetric_fog_energy = 0.8
 	sun.light_specular = 0.07
 	parent.add_child(sun)

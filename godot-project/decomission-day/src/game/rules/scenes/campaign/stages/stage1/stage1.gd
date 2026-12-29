@@ -354,39 +354,50 @@ static func build_s1_grid():
 
 
 static func s1_wall(c, r):
-	return c < 0.0 or r < 0.0 or c >= S1.get("G", NAN) or r >= S1.get("G", NAN) or s1grid[r][c] == 1.0
+	var g_sz: int = int(S1["G"])
+	var ci: int = int(c)
+	var ri: int = int(r)
+	return ci < 0 or ri < 0 or ci >= g_sz or ri >= g_sz or s1grid[ri][ci] == 1.0
 
 
 static func stage1_walk(x = null, z = null, r = null):
 	if s1grid == null:
 		return false
-	var c0 = floorf(float(x - r - S1.get("x0")) / S1.get("CELL"))
-	var c1 = floorf(float(x + r - S1.get("x0")) / S1.get("CELL"))
-	var r0 = floorf(float(z - r - S1.get("z0")) / S1.get("CELL"))
-	var r1 = floorf(float(z + r - S1.get("z0")) / S1.get("CELL"))
-	var rr = r0
-	while rr <= r1:
-		var cc = c0
-		while cc <= c1:
-			if s1_wall(cc, rr):
+	var fx: float = float(x); var fz: float = float(z); var fr: float = float(r)
+	var x0: float = float(S1["x0"]); var z0: float = float(S1["z0"])
+	var inv_cell: float = 1.0 / float(S1["CELL"])
+	var g_sz: int = int(S1["G"])
+	var c0: int = floori((fx - fr - x0) * inv_cell)
+	var c1: int = floori((fx + fr - x0) * inv_cell)
+	var r0: int = floori((fz - fr - z0) * inv_cell)
+	var r1: int = floori((fz + fr - z0) * inv_cell)
+	if c0 < 0 or r0 < 0 or c1 >= g_sz or r1 >= g_sz:
+		return false
+	for rr in range(r0, r1 + 1):
+		var row: Array = s1grid[rr]
+		for cc in range(c0, c1 + 1):
+			if row[cc] == 1.0:
 				return false
-			cc += 1.0
-		rr += 1.0
 	return true
 
 
 static func s1_los(x1, z1, x2, z2):
 	if s1grid == null:
 		return true
-	var dx = x2 - x1
-	var dz = z2 - z1
-	var dist = Kit.hypot(dx, dz)
-	var steps = maxf(1.0, ceilf(dist / (S1.get("CELL") * 0.5)))
-	for i in range(1, Kit.count(steps)):
-		var t = i / steps
-		var c = floorf((x1 + dx * t - S1.get("x0")) / S1.get("CELL"))
-		var r = floorf((z1 + dz * t - S1.get("z0")) / S1.get("CELL"))
-		if s1_wall(c, r):
+	var fx1: float = float(x1); var fz1: float = float(z1)
+	var dx: float = float(x2) - fx1
+	var dz: float = float(z2) - fz1
+	var cell: float = float(S1["CELL"])
+	var inv_cell: float = 1.0 / cell
+	var x0: float = float(S1["x0"]); var z0: float = float(S1["z0"])
+	var g_sz: int = int(S1["G"])
+	var steps: int = maxi(1, ceili(sqrt(dx * dx + dz * dz) / (cell * 0.5)))
+	var inv_s := 1.0 / float(steps)
+	for i in range(1, steps):
+		var t := float(i) * inv_s
+		var c := floori((fx1 + dx * t - x0) * inv_cell)
+		var r := floori((fz1 + dz * t - z0) * inv_cell)
+		if c < 0 or r < 0 or c >= g_sz or r >= g_sz or s1grid[r][c] == 1.0:
 			return false
 	return true
 

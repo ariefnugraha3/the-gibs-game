@@ -217,11 +217,14 @@ func apply_quality_tier(tier: int, persist: bool = true) -> void:
 	_gov_skip = 3.0
 	_apply_viewport()
 	var is_compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
-	Pal.set_low_spec(bool(q["low_spec"]) or (is_compat and quality_tier >= 2))
+	# Di WebGL 2 (gl_compatibility), shader LOW_SPEC memangkas 6-tap tekstur lantai, raytrace interior
+	# gedung, & Burley/GGX tanpa mengurangi ketajaman resolusi 1:1 maupun siluet game.
+	Pal.set_low_spec(bool(q["low_spec"]) or is_compat)
 	var shadow_sz := int(q["shadow_size"])
 	if shadow_sz > 0:
 		if is_compat:
-			shadow_sz = 1024 if quality_tier <= 1 else 512
+			shadow_sz = 1024 if quality_tier == 0 else 512
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 		RenderingServer.directional_shadow_atlas_set_size(shadow_sz, true)
 	world_quality_changed.emit(quality_tier)
 
@@ -258,7 +261,7 @@ func _apply_viewport() -> void:
 	if OS.get_name() == "Web":
 		# Cegah over-rendering HiDPI (1.25x-3x) yang membuang fillrate WebGL 2,
 		# tetap jaga rasio piksel 1:1 tajam relatif terhadap piksel CSS.
-		var target_dpr := 1.25 if (quality_tier == 0 and not _web_mobile) else 1.0
+		var target_dpr := 1.0
 		if _web_dpr > target_dpr:
 			sc = minf(sc, target_dpr / _web_dpr)
 		var min_sc := (0.72 if _web_mobile else 0.78) / _web_dpr
@@ -268,8 +271,11 @@ func _apply_viewport() -> void:
 	if sc >= 0.985:
 		sc = 1.0
 	if is_compat:
-		# MSAA 2X hanya aktif di GPU diskrit (High/Ultra) dan mati di iGPU/Mobile Web agar 60 FPS ringan.
-		var want_msaa := quality_tier <= 1 and int(q["msaa"]) != Viewport.MSAA_DISABLED and _gov_step == 0 and not _web_mobile
+		# Di WebGL 2, MSAA 2X memakai renderbuffer multisample + resolve yang berat di ANGLE/iGPU;
+		# aktifkan hanya di Ultra pada GPU diskrit agar 60 FPS mudah tercapai tanpa menurunkan ketajaman 1:1.
+		var adapter := RenderingServer.get_video_adapter_name().to_lower()
+		var is_discrete := adapter.contains("nvidia") or adapter.contains("geforce") or adapter.contains("rtx") or adapter.contains("gtx") or adapter.contains("radeon rx")
+		var want_msaa := quality_tier == 0 and is_discrete and int(q["msaa"]) != Viewport.MSAA_DISABLED and _gov_step == 0 and not _web_mobile
 		vp.msaa_3d = Viewport.MSAA_2X if want_msaa else Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	else:

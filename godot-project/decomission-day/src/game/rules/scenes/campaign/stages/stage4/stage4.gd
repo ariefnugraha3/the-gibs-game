@@ -190,11 +190,12 @@ static func ensure_world():
 
 
 static func stage4_walk(x = null, z = null, r = null):
-	if x >= ROAD.get("x0") + r and x <= ROAD.get("x1") - r and absf(z - ROAD.get("cz")) <= ROAD.get("hz") - r:
+	var fx: float = float(x); var fz: float = float(z); var fr: float = float(r)
+	if fx >= float(ROAD["x0"]) + fr and fx <= float(ROAD["x1"]) - fr and absf(fz - float(ROAD["cz"])) <= float(ROAD["hz"]) - fr:
 		return true
-	if x >= PARK.get("x0") + r and x <= PARK.get("x1") - r and z >= PARK.get("z0") + r and z <= PARK.get("z1") - r:
+	if fx >= float(PARK["x0"]) + fr and fx <= float(PARK["x1"]) - fr and fz >= float(PARK["z0"]) + fr and fz <= float(PARK["z1"]) - fr:
 		return true
-	if x >= SQ.get("x0") + r and x <= SQ.get("x1") - r and z >= SQ.get("z0") + r and z <= SQ.get("z1") - r:
+	if fx >= float(SQ["x0"]) + fr and fx <= float(SQ["x1"]) - fr and fz >= float(SQ["z0"]) + fr and fz <= float(SQ["z1"]) - fr:
 		return true
 	return false
 

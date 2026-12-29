@@ -126,22 +126,29 @@ static func in_view(x: float, y: float, z: float, off, edge := 1.0) -> bool:
 
 
 static var _os := [Transform3D(), 0.0, Vector4.ZERO]
+static var _os_frame := -1
+static var _os_x := Transform3D()
+static var _os_t := Vector4.ZERO
 
 
 ## Apakah bola berjari-jari r tertangkap kamera yang sedang dipakai menggambar.
 static func on_screen(p: Vector3, r: float) -> bool:
 	if view_cam == null:
 		return true
-	var x := view_cam.transform
-	var fov := view_cam.fov
-	if x != _os[0] or fov != _os[1]:
-		var ty := tan(deg_to_rad(fov) / 2.0)
-		var tx := ty * view_cam.lens_aspect()
-		_os = [x, fov, Vector4(tx, ty, sqrt(1.0 + tx * tx), sqrt(1.0 + ty * ty))]
-	var t: Vector4 = _os[2]
-	var d := p - x.origin
-	var depth := -d.dot(x.basis.z)
-	return depth > -r and absf(d.dot(x.basis.x)) <= depth * t.x + r * t.z and absf(d.dot(x.basis.y)) <= depth * t.y + r * t.w
+	var pf := Engine.get_process_frames()
+	if pf != _os_frame:
+		_os_frame = pf
+		var x := view_cam.transform
+		var fov := view_cam.fov
+		if x != _os[0] or fov != _os[1]:
+			var ty := tan(deg_to_rad(fov) / 2.0)
+			var tx := ty * view_cam.lens_aspect()
+			_os_t = Vector4(tx, ty, sqrt(1.0 + tx * tx), sqrt(1.0 + ty * ty))
+			_os = [x, fov, _os_t]
+		_os_x = x
+	var d := p - _os_x.origin
+	var depth := -d.dot(_os_x.basis.z)
+	return depth > -r and absf(d.dot(_os_x.basis.x)) <= depth * _os_t.x + r * _os_t.z and absf(d.dot(_os_x.basis.y)) <= depth * _os_t.y + r * _os_t.w
 
 
 static func ball_in_view(p: Vector3, r: float, off) -> bool:

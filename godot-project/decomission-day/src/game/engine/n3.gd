@@ -7,6 +7,8 @@ const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 
 static var _limbo: Array = []
+static var _limbo_head := 0
+static var _sweep_tick := 0
 static var _pinned: Dictionary = {}
 
 
@@ -44,20 +46,34 @@ static func pin(n: Node):
 
 
 static func sweep(force: bool = false):
-	if _limbo.is_empty():
+	var n := _limbo.size()
+	if _limbo_head >= n:
+		if n > 0:
+			_limbo.clear()
+			_limbo_head = 0
 		return
+	if not force:
+		_sweep_tick += 1
+		if (_sweep_tick & 7) != 0:
+			return
 	var t := Time.get_ticks_msec()
-	var keep: Array = []
 	var freed := 0
-	for e in _limbo:
-		if not is_instance_valid(e[1]) or e[1].get_parent() or _pinned.has(e[1].get_instance_id()):
-			continue
-		if force or (t - int(e[0]) > 4000 and freed < 4):
-			e[1].free()
+	var max_free := 1000000 if force else 2
+	while _limbo_head < n and freed < max_free:
+		var e: Array = _limbo[_limbo_head]
+		if not force and t - int(e[0]) <= 4000:
+			break
+		_limbo_head += 1
+		var obj = e[1]
+		if is_instance_valid(obj) and obj.get_parent() == null and not _pinned.has(obj.get_instance_id()):
+			obj.free()
 			freed += 1
-		else:
-			keep.append(e)
-	_limbo = keep
+	if _limbo_head >= n:
+		_limbo.clear()
+		_limbo_head = 0
+	elif _limbo_head >= 128:
+		_limbo = _limbo.slice(_limbo_head)
+		_limbo_head = 0
 
 
 static func face(n: Node3D, at: Vector3, sgn: float):

@@ -76,35 +76,45 @@ static func door_geometry(dr):
 
 
 static func door_near_player(dr, px, pz, cell):
-	var g = door_geometry(dr)
-	var perp = absf(px - g.get("cx")) if g.get("ew") else absf(pz - g.get("cz"))
-	var para = absf(pz - g.get("cz")) if g.get("ew") else absf(px - g.get("cx"))
-	var perp_max = Kit.nn(dr.get("perpMax"), (FRONT_CELLS + 0.5) * cell)
-	var para_max = Kit.nn(dr.get("paraMax"), g.get("span") / 2.0 + cell * 0.4)
+	var g: Dictionary = door_geometry(dr)
+	var ew: bool = bool(g["ew"])
+	var cx: float = float(g["cx"])
+	var cz: float = float(g["cz"])
+	var perp: float = absf(float(px) - cx) if ew else absf(float(pz) - cz)
+	var para: float = absf(float(pz) - cz) if ew else absf(float(px) - cx)
+	var perp_max: float = float(dr["perpMax"]) if dr.has("perpMax") and dr["perpMax"] != null else (FRONT_CELLS + 0.5) * float(cell)
+	var para_max: float = float(dr["paraMax"]) if dr.has("paraMax") and dr["paraMax"] != null else float(g["span"]) * 0.5 + float(cell) * 0.4
 	return perp <= perp_max and para <= para_max
 
 
 static func door_proximity_target(dr, dt, px, pz, cell, can_open = true):
 	if not can_open:
-		dr.linger = 0.0
+		dr["linger"] = 0.0
 		return 0.0
-	var near = door_near_player(dr, px, pz, cell)
-	var close_delay = Cfg.data.campaign.doors.closeDelaySec
+	var near: bool = door_near_player(dr, px, pz, cell)
+	var linger: float = float(dr.get("linger", 0.0))
 	if near:
-		dr.linger = close_delay
-	elif dr.get("linger", NAN) > 0.0:
-		dr.linger = maxf(0.0, dr.get("linger") - dt)
-	return 1.0 if near or dr.get("linger", NAN) > 0.0 else 0.0
+		dr["linger"] = float(Cfg.data.campaign.doors.closeDelaySec)
+		return 1.0
+	if linger > 0.0:
+		linger = maxf(0.0, linger - float(dt))
+		dr["linger"] = linger
+		return 1.0 if linger > 0.0 else 0.0
+	return 0.0
 
 
 static func update_door_motion(dr, dt, target):
-	dr.target = target
-	var prev = dr.get("open")
-	var step_ = dt / OPEN_TIME
-	dr.open = minf(target, dr.get("open") + step_) if dr.get("open", NAN) < target else maxf(target, dr.get("open") - step_)
-	var g = door_geometry(dr)
-	door_motion_sfx(dr, prev, g.get("cx"), g.get("cz"))
-	set_split_door_open(dr.get("rig"), door_eased_open(dr.get("open")))
+	var tf: float = float(target)
+	dr["target"] = tf
+	var prev: float = float(dr.get("open", 0.0))
+	if prev == tf:
+		return
+	var step_: float = float(dt) / OPEN_TIME
+	var nxt: float = minf(tf, prev + step_) if prev < tf else maxf(tf, prev - step_)
+	dr["open"] = nxt
+	var g: Dictionary = door_geometry(dr)
+	door_motion_sfx(dr, prev, g["cx"], g["cz"])
+	set_split_door_open(dr["rig"], door_eased_open(nxt))
 
 
 static func build_split_door(parent, material, x, y, z, sx, sy, sz, opts = {}):
@@ -225,14 +235,18 @@ static func build_stage_doors(door_list, cell_fn, cell, h, parent = null):
 
 
 static func update_stage_doors(doors, dt):
-	if not doors or not Kit.len_of(doors):
+	if doors == null or doors.is_empty():
 		return
-	var px = Rig.camera.position.x
-	var pz = Rig.camera.position.z
+	var px: float = Rig.camera.position.x
+	var pz: float = Rig.camera.position.z
 	for dr in doors:
 		if dr.get("broken"):
 			continue
-		var target = door_proximity_target(dr, dt, px, pz, dr.get("cell"), not dr.get("locked"))
+		var locked: bool = bool(dr.get("locked"))
+		var target: float = 0.0 if locked else door_proximity_target(dr, dt, px, pz, dr["cell"], true)
+		if float(dr.get("open", 0.0)) == target:
+			dr["target"] = target
+			continue
 		update_door_motion(dr, dt, target)
 
 

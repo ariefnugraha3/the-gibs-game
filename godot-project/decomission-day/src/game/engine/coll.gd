@@ -129,13 +129,18 @@ static func _push(p: PackedFloat64Array, b: Dictionary, radius: float, feet: flo
 	return 2 if b.get("standable") else 1
 
 
+static var _p := PackedFloat64Array([0.0, 0.0])
+
+
 static func resolve_blockers(pos, radius_, feet_, blockers_) -> bool:
 	var list: Array = blockers_
 	var radius := float(radius_)
 	var feet := float(feet_)
 	var hit := false
 	var moved := false
-	var p := PackedFloat64Array([pos.x, pos.z])
+	var p := _p
+	p[0] = pos.x
+	p[1] = pos.z
 	var ix = _index_of(list)
 	if ix == null:
 		for b in list:

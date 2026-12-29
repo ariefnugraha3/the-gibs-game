@@ -226,7 +226,7 @@ static func update_stage_occluders(key, dt):
 		_index(s)
 	var c := cfg()
 	s.tick += 1
-	var every := 5 if OS.get_name() == "Web" else SWEEP_EVERY
+	var every := 6 if (OS.get_name() == "Web" or RenderingServer.get_current_rendering_method() == "gl_compatibility") else SWEEP_EVERY
 	if s.tick % every == 1:
 		_sweep_all(s, c)
 	if s.active.is_empty():
@@ -283,14 +283,19 @@ static func _sweep_all(s: Set_, c: Dictionary) -> void:
 	var cam: Vector3 = Rig.camera.position
 	_sweep(s, cam.x, cam.y - eye_h, cam.z, dir.x, dir.y, l, slope, pad, need)
 	for z: Dictionary in St.robots:
-		var m: Node3D = z.get("mesh")
+		var m: Node3D = z["mesh"]
 		if m == null or not m.visible:
 			continue
 		var p: Vector3 = m.position
 		if absf(p.x - cam.x) > range_ or absf(p.z - cam.z) > range_:
 			continue
+		if not Rig.on_screen(p, 16.0):
+			continue
 		var sy: float = m.scale.y
 		_sweep(s, p.x, p.y, p.z, dir.x, dir.y, l, slope, pad, need * (sy if sy else 1.0))
+
+
+static var _seen_cells := {}
 
 
 static func _mark_occ(s: Set_, o: Occ) -> void:
@@ -311,7 +316,8 @@ static func _sweep(s: Set_, ex: float, ey: float, ez: float, ux: float, uz: floa
 	var stamp := s.stamp
 	var cell := s.cell
 	var step := cell * 0.5
-	var seen := {}
+	var seen := _seen_cells
+	seen.clear()
 	var a := 0.0
 	while a <= reach + step:
 		var t := minf(a, reach)

@@ -237,21 +237,20 @@ static var _ai_v3 := V3.new()
 
 
 static func campaign_robot_ai(z, dt, step_, stage):
-	var mesh: Node3D = z.mesh
+	var mesh: Node3D = z["mesh"]
 	var mp := mesh.position
 	var cp := Rig.camera.position
 	var dx := cp.x - mp.x
 	var dz := cp.z - mp.z
 	var d2 := dx * dx + dz * dz
-	var camp = Cfg.data.campaign
-	var cull: float = camp.cullDistance
-	var cull2 := cull * cull
-	var vis := d2 < cull2
+	var camp: Dictionary = Cfg.data.campaign
+	var cull: float = float(camp["cullDistance"])
+	var vis := d2 < cull * cull
 	if mesh.visible != vis:
 		mesh.visible = vis
-	if z.state == "idle":
-		z.moving = false
-		z.navIdle = false
+	if z["state"] == "idle":
+		z["moving"] = false
+		z["navIdle"] = false
 		if not vis:
 			return _RES_SKIP
 		var activate = false
@@ -259,7 +258,7 @@ static func campaign_robot_ai(z, dt, step_, stage):
 		if act_fn:
 			activate = act_fn.call(z, sqrt(d2))
 		else:
-			var act_d: float = camp.activateMeters * Cfg.CAMP_M
+			var act_d: float = float(camp["activateMeters"]) * Cfg.CAMP_M
 			if d2 < act_d * act_d:
 				var los_fn = stage.get("los")
 				if not los_fn:
@@ -267,10 +266,15 @@ static func campaign_robot_ai(z, dt, step_, stage):
 				elif z.get("ranged") and Kit.truthy(stage.get("nav")):
 					activate = true
 				else:
+					var los_cd: float = float(z.get("_losCd", 0.0)) - float(dt)
+					if los_cd > 0.0:
+						z["_losCd"] = los_cd
+						return _RES_EMPTY
+					z["_losCd"] = 0.08
 					activate = los_fn.call(mp.x, mp.z, cp.x, cp.z)
 		if Kit.truthy(activate):
-			z.state = "chasing"
-			z.groundY = 0.0
+			z["state"] = "chasing"
+			z["groundY"] = 0.0
 		else:
 			return _RES_EMPTY
 	if z.state == "idle":

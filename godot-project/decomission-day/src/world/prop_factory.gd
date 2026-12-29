@@ -42,6 +42,7 @@ static func _furniture_parts(root: Node3D, kind: String, sx: float, sy: float, s
 	var m_tech := Pal.mat(Pal.TECH, Pal.TECH, 1.3, 0.35, 0.0, false, 1.0, true)
 	var m_amb := Pal.mat(Pal.AMBER, Pal.AMBER, 1.3, 0.35, 0.0, false, 1.0, true)
 	var rng := RandomNumberGenerator.new(); rng.seed = hash("%s_%.1f_%.1f" % [kind, sx, sz])
+	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var hx := sx * 0.5; var hz := sz * 0.5
 	match kind:
 		"cupboard", "rack":
@@ -55,7 +56,7 @@ static func _furniture_parts(root: Node3D, kind: String, sx: float, sy: float, s
 			ProceduralBuilder.add_box(root, Vector3(sx, 0.8, sz), m_metal, Vector3(0, 0.4, 0))
 			var ln := (sx if long_x else sz) - 2.0
 			var cols := maxi(1, roundi(ln / 9.0))
-			var rows := maxi(3, roundi(sy / 2.4))
+			var rows := maxi(2, roundi(sy / 4.2)) if compat else maxi(3, roundi(sy / 2.4))
 			for f: float in [-1.0, 1.0]:
 				var n := Node3D.new(); n.rotation_degrees = Vector3(0, (0.0 if long_x else 90.0) + (180.0 if f < 0.0 else 0.0), 0); root.add_child(n)
 				var d := (hz if long_x else hx) * 0.97
@@ -66,13 +67,15 @@ static func _furniture_parts(root: Node3D, kind: String, sx: float, sy: float, s
 						var y := 1.4 + (sy - 2.6) * (float(r) + 0.5) / float(rows)
 						var hh := (sy - 2.6) / float(rows)
 						ProceduralBuilder.add_box(n, Vector3(w * 0.9, hh * 0.78, 0.5), m_metal if rng.randf() < 0.7 else m_steel, Vector3(x, y, d))
-						for q in 3:
-							ProceduralBuilder.add_box(n, Vector3(w * 0.42, hh * 0.09, 0.12), m_ink, Vector3(x + w * 0.12, y - hh * 0.2 + hh * 0.2 * float(q), d + 0.26))
+						if not compat:
+							for q in 3:
+								ProceduralBuilder.add_box(n, Vector3(w * 0.42, hh * 0.09, 0.12), m_ink, Vector3(x + w * 0.12, y - hh * 0.2 + hh * 0.2 * float(q), d + 0.26))
 						if rng.randf() < 0.72:
 							ProceduralBuilder.add_box(n, Vector3(0.5, 0.3, 0.12), m_tech if rng.randf() < 0.75 else m_amb, Vector3(x - w * 0.34, y, d + 0.28))
 					ProceduralBuilder.add_box(n, Vector3(0.35, sy - 1.6, 0.8), m_steel, Vector3(x - w * 0.5, sy * 0.5, d))
-			for k in 3:
-				MeshKit.tube(root, m_ink, [Vector3(-hx * 0.5 + sx * 0.25 * k, sy, -hz * 0.3), Vector3(-hx * 0.5 + sx * 0.25 * k, sy + 1.0, 0), Vector3(-hx * 0.4 + sx * 0.25 * k, sy, hz * 0.3)], 0.28, 5)
+			if not compat:
+				for k in 3:
+					MeshKit.tube(root, m_ink, [Vector3(-hx * 0.5 + sx * 0.25 * k, sy, -hz * 0.3), Vector3(-hx * 0.5 + sx * 0.25 * k, sy + 1.0, 0), Vector3(-hx * 0.4 + sx * 0.25 * k, sy, hz * 0.3)], 0.28, 5)
 		"desk", "meeting":
 			var th := maxf(0.7, sy * 0.1)
 			var mt := m_panel if kind == "meeting" else m_wood
@@ -81,19 +84,21 @@ static func _furniture_parts(root: Node3D, kind: String, sx: float, sy: float, s
 				for s: float in [-1.0, 1.0]:
 					var pw := minf(5.0, sx * 0.26)
 					ProceduralBuilder.add_box(root, Vector3(pw, sy - th, sz * 0.82), m_metal, Vector3(s * (hx - pw * 0.5 - 0.5), (sy - th) * 0.5, 0))
-					for k in 3:
-						ProceduralBuilder.add_box(root, Vector3(pw * 0.88, (sy - th) * 0.27, 0.3), m_steel, Vector3(s * (hx - pw * 0.5 - 0.5), (sy - th) * (0.19 + 0.31 * k), hz * 0.83))
-						ProceduralBuilder.add_box(root, Vector3(pw * 0.34, 0.2, 0.3), m_ink, Vector3(s * (hx - pw * 0.5 - 0.5), (sy - th) * (0.23 + 0.31 * k), hz * 0.83 + 0.2))
+					if not compat:
+						for k in 3:
+							ProceduralBuilder.add_box(root, Vector3(pw * 0.88, (sy - th) * 0.27, 0.3), m_steel, Vector3(s * (hx - pw * 0.5 - 0.5), (sy - th) * (0.19 + 0.31 * k), hz * 0.83))
+							ProceduralBuilder.add_box(root, Vector3(pw * 0.34, 0.2, 0.3), m_ink, Vector3(s * (hx - pw * 0.5 - 0.5), (sy - th) * (0.23 + 0.31 * k), hz * 0.83 + 0.2))
 				ProceduralBuilder.add_box(root, Vector3(sx * 0.6, (sy - th) * 0.6, 0.4), m_metal, Vector3(0, (sy - th) * 0.62, -hz * 0.7))
 				var mw := minf(5.4, sx * 0.3)
 				_monitor(root, mw, mw * 0.62, Vector3(-mw * 0.56, sy, -sz * 0.22), 10, rng.randi() % 3)
 				if sx > 13.0:
 					_monitor(root, mw, mw * 0.62, Vector3(mw * 0.56, sy, -sz * 0.22), -10, rng.randi() % 3)
 				ProceduralBuilder.add_box(root, Vector3(minf(4.6, sx * 0.3), 0.3, 1.5), m_ink, Vector3(0, sy + 0.15, sz * 0.14))
-				ProceduralBuilder.add_box(root, Vector3(0.7, 0.3, 1.0), m_ink, Vector3(minf(3.4, sx * 0.22), sy + 0.15, sz * 0.14))
-				for k in 3:
-					ProceduralBuilder.add_box(root, Vector3(1.8, 0.1, 2.4), Pal.mat(Color("#b7b1a0"), Color.BLACK, 0.0, 0.9), Vector3(sx * 0.36, sy + 0.08 + 0.1 * k, sz * 0.06), Vector3(0, 14.0 - 17.0 * k, 0))
-				MeshKit.lathe(root, Pal.mat(Color("#93402f"), Color.BLACK, 0.0, 0.4), [[0.0, 0.0], [0.44, 0.0], [0.5, 1.0], [0.4, 1.0], [0.36, 0.3]], 9, Vector3(-sx * 0.38, sy, sz * 0.14))
+				if not compat:
+					ProceduralBuilder.add_box(root, Vector3(0.7, 0.3, 1.0), m_ink, Vector3(minf(3.4, sx * 0.22), sy + 0.15, sz * 0.14))
+					for k in 3:
+						ProceduralBuilder.add_box(root, Vector3(1.8, 0.1, 2.4), Pal.mat(Color("#b7b1a0"), Color.BLACK, 0.0, 0.9), Vector3(sx * 0.36, sy + 0.08 + 0.1 * k, sz * 0.06), Vector3(0, 14.0 - 17.0 * k, 0))
+					MeshKit.lathe(root, Pal.mat(Color("#93402f"), Color.BLACK, 0.0, 0.4), [[0.0, 0.0], [0.44, 0.0], [0.5, 1.0], [0.4, 1.0], [0.36, 0.3]], 9, Vector3(-sx * 0.38, sy, sz * 0.14))
 			else:
 				for s: float in [-1.0, 1.0]:
 					MeshKit.hull(root, m_metal, [[0.0, sx * 0.13, sz * 0.32, 0.2], [0.6, sx * 0.12, sz * 0.28, 0.2], [1.0, sx * 0.04, sz * 0.12, 0.2], [sy - th, sx * 0.05, sz * 0.16, 0.2]], Vector3(s * sx * 0.27, 0, 0))

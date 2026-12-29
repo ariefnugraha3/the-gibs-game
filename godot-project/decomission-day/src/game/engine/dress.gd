@@ -60,16 +60,17 @@ static func robot(cls: String) -> Dictionary:
 	mat.color = look["armor"]
 	mat.tint = Color.WHITE.lightened(j) if j >= 0.0 else Color.WHITE.darkened(-j * 4.0)
 	mat.base_mat = Pal.baked_char_mat(mat.tint)
+	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var group := Grp.new()
 	var inner := _joint(group, Vector3.ZERO)
 	put(inner, k + "torso", b._part_torso, mat, Vector3(0, 7.9, 0), Vector3(0, -7.9, 0))
-	put(inner, k + "pelvis", b._part_pelvis, mat, Vector3(0, 5.6, 0), Vector3(0, -5.6, 0))
+	put(inner, k + "pelvis", b._part_pelvis, mat, Vector3(0, 5.6, 0), Vector3(0, -5.6, 0), not compat)
 	var head := _joint(inner, Vector3(0, 10.3, 0))
 	put(head, k + "head", b._part_head, mat)
 	var legs: Array = []
 	for sx: float in [-1.0, 1.0]:
 		var hip := _joint(inner, Vector3(sx, 5.7, 0))
-		put(hip, k + "thigh", b._part_thigh, mat, Vector3(sx * 0.05, 0, 0))
+		put(hip, k + "thigh", b._part_thigh, mat, Vector3(sx * 0.05, 0, 0), Vector3.ZERO, not compat)
 		var knee := _joint(hip, Vector3(0, -3.0, 0))
 		put(knee, k + "shin", b._part_shin, mat, Vector3(sx * 0.05, 0, 0), Vector3.ZERO, false)
 		var ankle := _joint(knee, Vector3(0, -2.5, 0))
@@ -79,7 +80,7 @@ static func robot(cls: String) -> Dictionary:
 	for sx: float in [-1.0, 1.0]:
 		var armed := cls == "A" or (cls == "B" and sx > 0.0)
 		var sh := _joint(inner, Vector3(sx * 2.05, 9.6, 0))
-		put(sh, k + "arm_%s_%s" % ["l" if sx < 0.0 else "r", "gun" if armed else "claw"], b._part_arm.bind(sx, armed), mat, Vector3(sx * 0.1, -0.1, 0))
+		put(sh, k + "arm_%s_%s" % ["l" if sx < 0.0 else "r", "gun" if armed else "claw"], b._part_arm.bind(sx, armed), mat, Vector3(sx * 0.1, -0.1, 0), Vector3.ZERO, not compat)
 		var gun: Grp = null
 		var mz: Grp = null
 		if armed:
