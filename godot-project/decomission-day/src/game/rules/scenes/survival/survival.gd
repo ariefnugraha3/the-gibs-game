@@ -3,7 +3,9 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/survival/index.js
 
+const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
+const DeathCine = preload("res://src/game/rules/core/death_cine.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
 const Fx = preload("res://src/game/engine/fx.gd")
 const Game = preload("res://src/game/rules/core/game.gd")
@@ -19,6 +21,7 @@ const Robots = preload("res://src/game/rules/entities/robots.gd")
 const Shop = preload("res://src/game/rules/scenes/survival/shop.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const SurvivalWorld = preload("res://src/game/rules/scenes/survival/survival_world.gd")
+const TimeScale = preload("res://src/game/rules/core/time_scale.gd")
 const V3 = preload("res://src/game/engine/v3.gd")
 const WorldReg = preload("res://src/game/engine/world_reg.gd")
 
@@ -51,7 +54,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, shop_key = true, shop_active = true, robots_celebrate = true, cheat_skip_to_wave = true, update_mode = true, player_collide = true, clamp_robot = true, ground_height = true, bullet_blocked = true, enemy_bullet_hit_monas = true, monas_gnaw_hit = true, grenade_collide = true, robot_ai = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, shop_key = true, shop_active = true, robots_celebrate = true, cheat_skip_to_wave = true, update_mode = true, player_collide = true, clamp_robot = true, ground_height = true, bullet_blocked = true, enemy_bullet_hit_monas = true, monas_gnaw_hit = true, grenade_collide = true, robot_ai = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func open_shop():
@@ -305,6 +308,11 @@ func enter(_a0 = null):
 	start_wave(1.0)
 
 
+func exit():
+	end_event()
+	Shop.close_shop()
+
+
 func shop_key(_a0 = null):
 	return shop_key_(_a0)
 
@@ -323,6 +331,24 @@ func cheat_skip_to_wave(n = null):
 		Robots.dispose_robot(z)
 		Rig.scene.remove(z.get("mesh"))
 	St.robots.clear()
+	Robots.reset_robots_fx()
+	St.clear_array(St.bullets, Rig.scene)
+	St.clear_array(St.enemy_bullets, Rig.scene)
+	St.clear_array(St.grenades, Rig.scene)
+	St.clear_array(St.explosions, Rig.scene)
+	Game.player_death_t = -1.0
+	Game.go_primary_action = null
+	DeathCine.reset_death_cine()
+	TimeScale.reset_time_scale()
+	Avatar.reset_avatar_death()
+	St.set_game_over(false)
+	Dom.hide_game_over()
+	if St.player.get("hp", 0.0) <= 0.0:
+		St.player.hp = St.player.get("maxHp")
+	if monas_falling or monas_hp <= 0.0:
+		monas_falling = false
+		monas_hp = monas_max_hp
+		SurvivalWorld.reset_monas_collapse()
 	end_event()
 	Shop.close_shop()
 	wave.queuedNum = n

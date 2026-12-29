@@ -9,6 +9,7 @@ const Kit = preload("res://src/game/engine/kit.gd")
 const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 const Palette = preload("res://src/game/engine/palette_.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 const Turbofan = preload("res://src/game/rules/scenes/campaign/utility/turbofan.gd")
 
 const ORIGINAL_TRANSPORT_SCALE := 3.4
@@ -137,6 +138,7 @@ static func build_nose_cannon(parent, materials, side):
 
 
 static func build_armed_heavy_aircraft():
+	Tex.ground_off()
 	var materials = {
 		body = Mtl.standard({color = Palette.PAL.concrete, roughness = 0.72, metalness = 0.2}),
 		lower = Mtl.standard({color = Palette.PAL.gunmetal, roughness = 0.78, metalness = 0.25}),
@@ -268,6 +270,7 @@ static func build_armed_heavy_aircraft():
 		climbRun = TAKEOFF_RUN * 0.6, climbHeight = TAKEOFF_CLIMB, wheelSpin = 0.0, fanAngle = 0.0,
 		fuel = 0.0, takeoff = 0.0,
 	}
+	Tex.ground_on()
 	return group
 
 

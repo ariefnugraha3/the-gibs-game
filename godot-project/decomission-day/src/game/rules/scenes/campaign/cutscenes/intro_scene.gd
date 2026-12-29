@@ -29,6 +29,7 @@ const Sky_ = preload("res://src/game/engine/sky_.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stages = preload("res://src/game/engine/stages.gd")
 const Tex = preload("res://src/game/engine/tex.gd")
+const Transition = preload("res://src/game/rules/scenes/campaign/utility/transition.gd")
 
 const IX := 0.0
 const IZ := 0.0
@@ -137,7 +138,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, cam_offset = true, enter = true, restart_scene = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, cam_offset = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func at(dx, dz):
@@ -1208,8 +1209,34 @@ func enter(opts = {}):
 	Rig.camera.quaternion = Quaternion(0.0, 0.0, 0.0, 1.0)
 
 
+func exit():
+	show_dialogue(false)
+	cine = null
+	Dom.hide_cutscene_skip()
+	Avatar.set_avatar_rappel(false)
+	St.set_cinematic_active(false)
+	Dom.set_cine_bars(false)
+	Dom.set_cine_fade(0.0, 0.0)
+	Rig.set_cine_focus(null)
+	if Decor.sky_dome:
+		Decor.sky_dome.visible = true
+	Sky_.set_embers_visible(true)
+	if saved_fog != null and Rig.scene.get("fog") and Kit.g(Rig.scene.get("fog"), "color") != null:
+		Rig.scene.fog.color = Kit.hex(saved_fog.get("hex"))
+		Rig.scene.fog.near = saved_fog.get("near")
+		Rig.scene.fog.far = saved_fog.get("far")
+	saved_fog = null
+	if Avatar.avatar_group:
+		Avatar.avatar_group.visible = true
+	dispose_intro_world()
+
+
 func restart_scene():
 	return SceneMan.stage_scene_for(1.0)
+
+
+func cheat_skip_to_stage(n = null):
+	return Transition.campaign_jump_to_stage(n)
 
 
 func update_mode(dt = null, _a1 = null):

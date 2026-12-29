@@ -20,6 +20,7 @@ const Rig = preload("res://src/game/engine/rig.gd")
 const Robots = preload("res://src/game/rules/entities/robots.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 const TimeScale = preload("res://src/game/rules/core/time_scale.gd")
 
 const HIT_TINT := 0.1
@@ -139,6 +140,7 @@ static func hide_zap():
 
 
 static func build_tank_mesh():
+	Tex.ground_off()
 	var group = Grp.new()
 	var paint_mats = []
 	var armor = Mtl.lambert({color = 0x474d41})
@@ -278,6 +280,7 @@ static func build_tank_mesh():
 	accent.call(panel_b, 8.0, 4.0, 0.5, 14.0, 15.5, 15.3, group)
 	accent.call(panel_b, 8.0, 4.5, 0.4, 5.0, 5.5, 9.4, turret)
 	group.scale = Vector3.ONE * TANK_SCALE
+	Tex.ground_on()
 	return {
 		group = group, turret = turret, tracks = tracks, wheels = wheels, mgMuzzle = mg_muzzle,
 		cannonMuzzle = cannon_muzzle, mortarMuzzle = mortar_muzzle, cannonFlash = cannon_flash,
@@ -572,7 +575,7 @@ static func charge_move(tank, dt):
 		Gore.spawn_gibs(x, 20.0, z, 10.0, tank.get("chargeDirX"), tank.get("chargeDirZ"), 2.0, 0x8a8378, 0.4, TANK_FLUID)
 		Fx.spawn_ground_puff(x, z, 0xcbbfa6, 10.0, 10.0)
 		Rig.add_cam_shake(5.0)
-		Sfx.play_sfx(Sfx.sfx_explode)
+		Sfx.play_sfx(Sfx.sfx_building_smash)
 
 
 static func begin_charge_back(tank):
@@ -638,7 +641,7 @@ static func update_shock(tank, dt):
 		tank.shockSfxT -= dt
 		if tank.get("shockSfxT", NAN) <= 0.0:
 			tank.shockSfxT = 1.0
-			Sfx.play_sfx(Sfx.sfx_hit)
+			Sfx.play_sfx(Sfx.sfx_hit_electric)
 		tank.idleZapT = 0.6
 		return
 	tank.shockFxT = 0.0
@@ -681,7 +684,7 @@ static func smash_wall(tank):
 	Fx.spawn_ground_puff(wx, wz + 14.0, 0xcbbfa6, 8.0, 8.0)
 	Fx.spawn_ground_puff(wx, wz - 14.0, 0xcbbfa6, 8.0, 8.0)
 	Rig.add_cam_shake(6.0)
-	Sfx.play_sfx(Sfx.sfx_explode)
+	Sfx.play_sfx(Sfx.sfx_building_smash)
 	if tank.get("onWallSmash") is Callable:
 		tank.onWallSmash.call()
 
@@ -730,7 +733,7 @@ static func fire_cannon(tank):
 		travelled = 0.0, dist = dist, life = 220.0, id = tank.get("pendingId"),
 	})
 	p.cannonFlash.material.opacity = 1.0
-	Sfx.play_sfx(Sfx.sfx_explode)
+	Sfx.play_sfx(Sfx.sfx_tank_cannon)
 	Rig.add_cam_shake(2.4)
 
 

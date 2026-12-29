@@ -955,7 +955,7 @@ static func reconcile_pending_surface_targets():
 			counters.surfaceReconciled.cancelled += 1.0
 
 
-static func spawn_enemy_round(x, z, y, damage, target_x = null, target_z = null, spread_rad = null, bypass_gap = false):
+static func spawn_enemy_round(x, z, y, damage, target_x = null, target_z = null, spread_rad = null, bypass_gap = false, sfx_key = null, sfx_vol = 0.38):
 	var w = Stage10FlightWorld.stage10_flight_world()
 	if not bypass_gap and enemy_fire_gap > 0.0:
 		counters.fireBlocked += 1.0
@@ -986,7 +986,9 @@ static func spawn_enemy_round(x, z, y, damage, target_x = null, target_z = null,
 	p.entered = on_flight_screen(x, z)
 	p.mesh.rotation.y = a
 	counters.enemyRounds += 1.0
-	Sfx.play_sfx(Sfx.sfx_robot_shot, 0.3)
+	var chosen_sfx = Sfx.sfx_fighter_shot if sfx_key == null else str(sfx_key)
+	if not chosen_sfx.is_empty():
+		Sfx.play_sfx(chosen_sfx, sfx_vol)
 	return true
 
 
@@ -1013,7 +1015,7 @@ static func spawn_missile(x, z, y, cfg, damage):
 	p.entered = on_flight_screen(x, z)
 	p.mesh.rotation.y = a
 	counters.missiles += 1.0
-	Sfx.play_sfx(Sfx.sfx_rocket_shot, 0.38)
+	Sfx.play_sfx(Sfx.sfx_missile_launch, 0.42)
 	return true
 
 
@@ -1815,7 +1817,7 @@ static func update_enemies(dt):
 					shot_x = _v.x
 					shot_y = _v.y
 					shot_z = _v.z
-				if spawn_enemy_round(shot_x, shot_z, shot_y, cfg.get("damage")):
+				if spawn_enemy_round(shot_x, shot_z, shot_y, cfg.get("damage"), null, null, null, false, Sfx.sfx_bomber_cannon if ship else Sfx.sfx_fighter_shot, 0.46 if ship else 0.38):
 					if ship:
 						enemy.shipMuzzleT = 0.16
 						var flash = enemy.get("shipRig").get("muzzleFlashes")[enemy.get("shipMuzzleIndex")]
@@ -1915,7 +1917,7 @@ static func update_ground_targets(dt):
 				shot_x = _v.x
 				shot_y = _v.y
 				shot_z = _v.z
-			if spawn_enemy_round(shot_x, shot_z, shot_y, cfg.get("damage")):
+			if spawn_enemy_round(shot_x, shot_z, shot_y, cfg.get("damage"), null, null, null, false, Sfx.sfx_bomber_cannon, 0.44):
 				g.muzzleT = 0.16
 				if Kit.truthy(g.get("rig")):
 					var flash = g.get("rig").get("muzzleFlashes")[g.get("muzzleIndex")]
@@ -2062,7 +2064,7 @@ static func update_boss(dt):
 			_v = Vector3(0.0, 0.0, 0.0)
 			_v = t.get("muzzle").world_pos()
 			var tx = Rig.camera.position.x + sin(a) * 240.0
-			spawn_enemy_round(_v.x, _v.z, C().get("altitude") + 6.0, cfg.get("damage"), tx, Rig.camera.position.z, 0.04, true)
+			spawn_enemy_round(_v.x, _v.z, C().get("altitude") + 6.0, cfg.get("damage"), tx, Rig.camera.position.z, 0.04, true, Sfx.sfx_bomber_cannon if i == 0.0 else "", 0.68)
 		boss.gunCd = cfg.get("gunDelaySec") / (1.5 if boss.get("enraged") else 1.0)
 		enemy_fire_gap = maxf(enemy_fire_gap, fire().get("minGapSec"))
 	if boss.get("missileCd", NAN) <= 0.0:
@@ -2325,7 +2327,7 @@ static func fire_volley():
 		counters.playerVolleys += 1.0
 		St.stats.shots += 1.0
 		if mg_sfx_cooldown <= 0.0:
-			Sfx.play_sfx(Sfx.sfx_tank_mg, 0.42)
+			Sfx.play_sfx(Sfx.sfx_aircraft_mg, 0.52)
 			mg_sfx_cooldown = maxf(MG_SFX_MIN_GAP, machine_delay())
 			counters.mgSfx += 1.0
 		return true
@@ -2357,7 +2359,7 @@ static func use_bomb():
 	flash.group.position = Vector3(x, C().get("altitude") + 30.0, z)
 	for i in 4:
 		spawn_explosion(x + rand_range(-180.0, 180.0), C().get("altitude"), z + rand_range(-220.0, 60.0), rand_range(1.4, 2.3), "blast")
-	Sfx.play_sfx(Sfx.sfx_rocket_explode, 0.95)
+	Sfx.play_sfx(Sfx.sfx_air_bomb, 0.95)
 	Hud.update_ui()
 	return true
 
@@ -2460,8 +2462,10 @@ static func update_flight(dt):
 	peak_enemy_rounds = maxf(peak_enemy_rounds, active_count(Stage10FlightWorld.stage10_flight_world().get("enemyRounds")))
 	peak_missiles = maxf(peak_missiles, active_count(Stage10FlightWorld.stage10_flight_world().get("missiles")))
 	if phase == "playerDestroyed":
+		Sfx.stop_ambient_loop("s10_air")
 		update_player_destruction(dt)
 	else:
+		Sfx.set_ambient_loop("s10_air", Sfx.sfx_aircraft_engine, 0.28)
 		update_aircraft_animation(dt)
 	update_mission_phase(dt)
 	sync_bomber_boss_hud()
@@ -2512,6 +2516,7 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s10_air")
 	St.set_cinematic_active(false)
 	Inp.set_aim_cursor_override(null)
 	Avatar.avatar_group.visible = true

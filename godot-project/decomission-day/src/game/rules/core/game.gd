@@ -175,6 +175,7 @@ static func reset_game(at_current_stage = false):
 	go_primary_action = null
 	St.set_score(0.0)
 	Sfx.stop_music()
+	Sfx.stop_all_ambient()
 	St.reset_stats()
 	St.reset_stage_stats()
 	St.configure_player()

@@ -54,6 +54,7 @@ static func build_heli_flame_sprite():
 
 
 static func build_helicopter_mesh():
+	Tex.ground_off()
 	var group = Grp.new()
 	var paint_mats = []
 	var body = Mtl.lambert({color = Palette.PAL.white})
@@ -153,6 +154,7 @@ static func build_helicopter_mesh():
 		mk.call(Geo.box(1.9, 0.3, 30.0), tech, side * 5.6, 0.8, 1.0, group, 0.0, 0.0, 0.0, true)
 		mk.call(Geo.box(0.4, 1.2, 2.0), dark, side * 5.6, 1.3, 10.0, group, 0.0, 0.0, 0.0, true)
 		mk.call(Geo.box(0.4, 1.2, 2.0), dark, side * 5.6, 1.3, -8.0, group, 0.0, 0.0, 0.0, true)
+	Tex.ground_on()
 	return {
 		group = group, rotor = rotor, tailRotor = tail_rotor, rightDoor = right_door, beacon = beacon,
 		beaconM = beacon_m, glassMat = glass, paintMats = paint_mats,

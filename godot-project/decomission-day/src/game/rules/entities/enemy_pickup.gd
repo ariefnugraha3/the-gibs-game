@@ -8,6 +8,7 @@ const Kit = preload("res://src/game/engine/kit.gd")
 const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 const Palette = preload("res://src/game/engine/palette_.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 const VehicleWreck = preload("res://src/game/rules/entities/vehicle_wreck.gd")
 
 const ENEMY_PICKUP_DIMENSIONS := {length = 5.15, width = 2.3, height = 2.25}
@@ -35,6 +36,7 @@ static func mk(parent, geo, mat, x, y, z, rx = 0.0, ry = 0.0, rz = 0.0):
 
 
 static func build_enemy_pickup_mesh(scale_ = 7.0):
+	Tex.ground_off()
 	var group = Grp.new()
 	group.name = "NUSA-Raven-K"
 	var m = {
@@ -93,6 +95,7 @@ static func build_enemy_pickup_mesh(scale_ = 7.0):
 	}
 	group.user_data.enemyPickup = pickup
 	reset_enemy_pickup_visual(pickup)
+	Tex.ground_on()
 	return pickup
 
 

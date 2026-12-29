@@ -16,6 +16,7 @@ const Lighting = preload("res://src/game/engine/lighting.gd")
 const Plr = preload("res://src/game/rules/entities/plr.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
 const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
+const Sfx = preload("res://src/game/engine/sfx.gd")
 const SignalTraceMinigame = preload("res://src/game/rules/scenes/campaign/utility/signal_trace_minigame.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stage6HqWorld = preload("res://src/game/rules/scenes/campaign/stages/stage6/stage6_hq_world.gd")
@@ -426,6 +427,8 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s6_server")
+	Sfx.stop_ambient_loop("s6_fab")
 	Dom.hide_download_bar()
 	Stage6HqWorld.set_upload_marker(false)
 	Stage6HqWorld.set_finish_marker(false)
@@ -439,6 +442,14 @@ func update_mode(dt = null, _a1 = null):
 	Stage6HqWorld.update_hq_doors(dt)
 	Stage6HqWorld.update_hq_fx(dt)
 	Stage6HqWorld.pulse_hq_markers(dt, elapsed)
+	var srv_v := Sfx.proximity_vol(Stage6HqWorld.HQ_UPLOAD.x, Stage6HqWorld.HQ_UPLOAD.z, 260.0, 0.38 if Stage6Runtime.phase == "upload" else 0.26)
+	Sfx.set_ambient_loop("s6_server", Sfx.sfx_server_hum, srv_v)
+	var fab_v := 0.0
+	if Stage6Runtime.phase == "purge":
+		for m in Stage6HqWorld.hq_machines():
+			if m.get("alive") and m.get("active"):
+				fab_v = maxf(fab_v, Sfx.proximity_vol(m.x, m.z, 250.0, 0.38))
+	Sfx.set_ambient_loop("s6_fab", Sfx.sfx_fabricator_hum, fab_v)
 	update_cine(dt)
 	if Stage6Runtime.cine or Stage6Runtime.complete:
 		return

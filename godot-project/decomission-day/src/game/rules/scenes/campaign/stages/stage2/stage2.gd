@@ -48,6 +48,7 @@ const Rig = preload("res://src/game/engine/rig.gd")
 const Robots = preload("res://src/game/rules/entities/robots.gd")
 const SaveGame = preload("res://src/game/engine/save_game.gd")
 const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
+const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stairwell = preload("res://src/game/rules/scenes/campaign/utility/stairwell.gd")
 const Tex = preload("res://src/game/engine/tex.gd")
@@ -936,6 +937,7 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s2_gen")
 	Dom.hide_stage_radio_dialogue()
 
 
@@ -978,6 +980,7 @@ func update_mode(dt = null, _a1 = null):
 				s2_comp_got += 1.0
 				if cmp.get("marker"):
 					cmp.marker.visible = false
+				Sfx.play_sfx(Sfx.sfx_pickup, 0.72)
 				Dom.show_pickup("%s recovered (%s/3)" % [cmp.get("part").get("label"), Kit.s(s2_comp_got)], "#39d0ff")
 		if s2_comp_got >= 3.0:
 			s2_phase = "restore"
@@ -1001,6 +1004,8 @@ func update_mode(dt = null, _a1 = null):
 			var _fn1 = func():
 				s2_phase = "done"
 				s2_installed = RepairMinigame.REPAIR_PARTS.size()
+				Sfx.play_sfx(Sfx.sfx_generator_start, 0.78)
+				Sfx.play_sfx(Sfx.sfx_lift_power, 0.65)
 				spawn_wave2()
 				queue_s2_dialogue("generatorRestored")
 			var _fn2 = func(_a0 = null):
@@ -1012,6 +1017,10 @@ func update_mode(dt = null, _a1 = null):
 				head = "GENERATOR", startIndex = s2_installed, onProgress = func(k = null): s2_installed = k,
 				onSuccess = _fn1, onFail = _fn2,
 			})
+	if s2_phase == "done" and s2_gen_pos != null:
+		Sfx.set_ambient_loop("s2_gen", Sfx.sfx_generator_hum, Sfx.proximity_vol(s2_gen_pos.x, s2_gen_pos.z, 260.0, 0.42))
+	else:
+		Sfx.stop_ambient_loop("s2_gen")
 	if s2_marker_mat and s2_marker and s2_marker.visible:
 		s2_marker_mat.opacity = 0.22 + 0.16 * (0.5 + 0.5 * sin(Kit.now() * 0.004))
 	for cmp in s2_components:

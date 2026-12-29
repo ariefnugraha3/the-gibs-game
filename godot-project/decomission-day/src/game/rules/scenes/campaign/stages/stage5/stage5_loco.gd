@@ -33,6 +33,7 @@ static func loco_blast_radius():
 
 static func reset_loco_boss():
 	boss = null
+	Sfx.stop_ambient_loop("s5_loco")
 	var w = Kit.g(Stage5World.enemy_train, "weapons")
 	if Kit.truthy(w):
 		w.mg.yaw.rotation.y = 0.0
@@ -114,7 +115,7 @@ static func fire_grenade():
 	slot.tz = boss.get("lockZ")
 	slot.mesh.visible = true
 	slot.mesh.position = Vector3(slot.get("x0"), slot.get("y0"), slot.get("z0"))
-	Sfx.play_sfx(Sfx.sfx_tank_explode, 0.22)
+	Sfx.play_sfx(Sfx.sfx_loco_grenade, 0.72)
 
 
 static func update_grenades(dt):
@@ -226,6 +227,7 @@ static func damage_loco(d):
 		return
 	boss.hp = 0.0
 	boss.phase = "dead"
+	Sfx.stop_ambient_loop("s5_loco")
 	Achv.record_boss_achievement("locomotive")
 	for g in Stage5World.enemy_train.get("grenades"):
 		g.live = false
@@ -269,6 +271,7 @@ static func update_loco_boss(dt):
 		boss.hitT = maxf(0.0, boss.get("hitT") - dt * 6.0)
 	update_grenades(dt)
 	if boss.get("phase") == "arm":
+		Sfx.set_ambient_loop("s5_loco", Sfx.sfx_loco_engine, 0.42)
 		aim_turret(w.get("mg"), Rig.camera.position.x, Rig.camera.position.z, dt, 1.8)
 		aim_turret(w.get("gl"), Rig.camera.position.x, Rig.camera.position.z, dt, 1.4)
 		w.warn.visible = fmod(Kit.i32(boss.get("t") * 4.0), 2.0) == 0.0
@@ -279,9 +282,10 @@ static func update_loco_boss(dt):
 			boss.subT = 0.0
 			w.warn.visible = true
 			Rig.add_cam_shake(3.2)
-			Sfx.play_sfx(Sfx.sfx_tank_explode, 0.35)
+			Sfx.play_sfx(Sfx.sfx_boss_charge, 0.65)
 		return
 	if boss.get("phase") == "fight":
+		Sfx.set_ambient_loop("s5_loco", Sfx.sfx_loco_engine, 0.46)
 		update_attack(dt)
 		bullet_hits()
 

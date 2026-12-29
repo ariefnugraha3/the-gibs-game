@@ -126,6 +126,14 @@ static func ground_mode(key, mode):
 	Ground.begin(key, mode)
 
 
+static func ground_off():
+	Ground.push_off()
+
+
+static func ground_on():
+	Ground.pop_off()
+
+
 static func dress_avatar(d):
 	return Dress.avatar(d)
 

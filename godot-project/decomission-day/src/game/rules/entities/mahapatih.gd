@@ -21,6 +21,7 @@ const Robots = preload("res://src/game/rules/entities/robots.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Tank = preload("res://src/game/rules/entities/tank.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 
 const SHELL_OPEN_X := 30.0
 const SHELL_ROLL := 0.66
@@ -153,6 +154,7 @@ static func build_blade(m, side):
 
 
 static func build_mahapatih_mesh(scale_ = 1.0):
+	Tex.ground_off()
 	if scale_ == null:
 		scale_ = 1.0
 	var group = Grp.new()
@@ -349,6 +351,7 @@ static func build_mahapatih_mesh(scale_ = 1.0):
 		},
 		torso = {spanX = 19.0, depthZ = 12.0},
 	}
+	Tex.ground_on()
 	return {
 		group = group, siege = siege, shellL = shell_l, shellR = shell_r, hull = hull, hullL = hull_l,
 		hullR = hull_r, wheels = wheels, turret = turret, turretMuzzle = turret_muzzle,
@@ -1156,6 +1159,7 @@ static func update_charge(b, dt, ctx = {}):
 			d.t = 0.0
 			b.telegraphs.charge.visible = false
 			b.actionKick = 1.0
+			Sfx.play_sfx(Sfx.sfx_boss_charge, 0.8)
 		return
 	var old_x = g.position.x
 	var old_z = g.position.z
@@ -1275,12 +1279,12 @@ static func update_blade(b, dt, ctx):
 		b.attackState = "bladeFirst"
 		b.attackT = b2.get("blade").get("firstSwingSec")
 		b.attackData.hit = false
-		Sfx.play_sfx(Sfx.sfx_melee_swing, 0.8)
+		Sfx.play_sfx(Sfx.sfx_mahapatih_blade, 0.82)
 	elif state == "bladeFirst":
 		b.attackState = "bladeSecond"
 		b.attackT = b2.get("blade").get("secondGapSec")
 		b.attackData.hit = false
-		Sfx.play_sfx(Sfx.sfx_melee_swing, 1.0)
+		Sfx.play_sfx(Sfx.sfx_mahapatih_blade, 0.98, 1.12)
 	elif state == "bladeSecond":
 		b.telegraphs.blade.visible = false
 		b.attackState = "bladeRecover"
@@ -1303,6 +1307,7 @@ static func update_lunge(b, dt, ctx):
 			b.telegraphs.lunge.visible = false
 			d.t = 0.0
 			b.actionKick = 1.0
+			Sfx.play_sfx(Sfx.sfx_boss_charge, 0.82, 1.1)
 		return
 	var old_x = g.position.x
 	var old_z = g.position.z
@@ -1335,6 +1340,7 @@ static func update_personal_attack(b, dt, ctx):
 			spawn_waves(b, Kit.g(b.get("attackData"), "angle"))
 			b.actionKick = 0.7
 			b.telegraphs.charge.visible = false
+			Sfx.play_sfx(Sfx.sfx_mahapatih_wave, 0.82)
 			b.attackState = "waitProjectiles"
 		return
 	if b.get("attackState") == "cannonTelegraph":
@@ -1346,7 +1352,7 @@ static func update_personal_attack(b, dt, ctx):
 			b.actionKick = 1.0
 			spawn_shot(b, "cannon", b2.get("cannon").get("speed"), b2.get("cannon").get("damage"), b2.get("cannon").get("radius"), lane.get("x1") if lane else Rig.camera.position.x, lane.get("z1") if lane else Rig.camera.position.z, b.get("parts").get("cannonMuzzle"))
 			b.telegraphs.lunge.visible = false
-			Sfx.play_sfx(Sfx.sfx_tank_mortar, 0.7)
+			Sfx.play_sfx(Sfx.sfx_mahapatih_cannon, 0.78)
 			b.attackState = "waitProjectiles"
 
 
@@ -1564,6 +1570,7 @@ static func update_hardline_sweep(b, dt):
 		if b.get("sweepT", NAN) <= 0.0:
 			b.sweepState = "active"
 			t.material.opacity = 0.12
+			Sfx.play_sfx(Sfx.sfx_mahapatih_electric, 0.78)
 		return
 	b.sweepAngle += b2.get("hardline").get("sweepRadPerSec") * dt
 	t.rotation.y = -b.get("sweepAngle")
@@ -1589,6 +1596,7 @@ static func update_core_shutters(b, dt):
 	if b.get("shutterT", NAN) <= 0.0:
 		b.shutterOpen = not b.get("shutterOpen")
 		b.shutterT = b2.get("core").get("shutterOpenSec") if b.get("shutterOpen") else b2.get("core").get("shutterClosedSec")
+		Sfx.play_sfx(Sfx.sfx_mahapatih_shutter, 0.68, 1.08 if b.get("shutterOpen") else 0.92)
 	var target = 8.5 if b.get("shutterOpen") else 3.2
 	b.parts.shutterL.position.x += (-target - b.get("parts").get("shutterL").position.x) * minf(1.0, dt * 7.0)
 	b.parts.shutterR.position.x += (target - b.get("parts").get("shutterR").position.x) * minf(1.0, dt * 7.0)

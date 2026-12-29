@@ -180,8 +180,6 @@ static func _emit(piles: Dictionary, parent: Node3D) -> Array:
 				m.baked_in.append([n, pile.parts[m]])
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if e.cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(n)
-		if Ground.moving and e.mat.name.begins_with("tanah-"):
-			Ground.track(n)
 		out.append(n)
 	return out
 

@@ -9,6 +9,7 @@ const Kit = preload("res://src/game/engine/kit.gd")
 const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 const Palette = preload("res://src/game/engine/palette_.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 const Turbofan = preload("res://src/game/rules/scenes/campaign/utility/turbofan.gd")
 
 const S12_TRANSPORT := {
@@ -259,6 +260,7 @@ static func build_lights(rig, m):
 
 
 static func build_stage12_transport_mesh():
+	Tex.ground_off()
 	var m = {
 		body = mat(Palette.PAL.gunmetal), deck = mat(Palette.PAL.steel), trim = mat(Palette.PAL.ink),
 		dark = mat(Palette.PAL.rubber), steel = mat(Palette.PAL.steel), tyre = mat(Palette.PAL.rubber),
@@ -290,6 +292,7 @@ static func build_stage12_transport_mesh():
 	build_lights(rig, m)
 	rig.restY = -rig.get("wheelLow")
 	reset_stage12_transport_rig(rig)
+	Tex.ground_on()
 	return rig
 
 

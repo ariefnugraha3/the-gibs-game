@@ -12,6 +12,7 @@ const SaveGame = preload("res://src/game/engine/save_game.gd")
 const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
+const Transition = preload("res://src/game/rules/scenes/campaign/utility/transition.gd")
 
 const STEP_MS := 700.0
 const FINISH_MS := 850.0
@@ -91,7 +92,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, enter = true, restart_scene = true, shop_active = true, shop_key = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, shop_active = true, shop_key = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func shuffle(a):
@@ -522,12 +523,23 @@ static func clear_banner():
 
 
 static func after_action(ev):
+	var gtype = G.get("type") if G != null else ""
 	if ev == "link":
-		Sfx.play_sfx(Sfx.sfx_pickup, 0.6)
+		if gtype == "valves":
+			Sfx.play_sfx(Sfx.sfx_repair_valve, 0.65)
+		elif gtype == "sync":
+			Sfx.play_sfx(Sfx.sfx_signal_lock, 0.62)
+		elif gtype == "kickstart":
+			Sfx.play_sfx(Sfx.sfx_generator_start, 0.68)
+		else:
+			Sfx.play_sfx(Sfx.sfx_repair_wire, 0.65)
 	elif ev == "unlink" or ev == "select":
-		Sfx.play_sfx(Sfx.sfx_switch, 0.5)
+		if gtype == "valves":
+			Sfx.play_sfx(Sfx.sfx_repair_valve, 0.55)
+		else:
+			Sfx.play_sfx(Sfx.sfx_hack_rotate, 0.55)
 	elif ev == "reject":
-		Sfx.play_sfx(Sfx.sfx_empty, 0.6)
+		Sfx.play_sfx(Sfx.sfx_hack_error, 0.65)
 	render_board()
 	if G != null and Kit.truthy(G.get("bad")):
 		if bad_timer:
@@ -604,7 +616,7 @@ static func repair_sync_set(i = null, value = null):
 	if repair_is_solved(G):
 		after_action(ev)
 	elif ev == "link":
-		Sfx.play_sfx(Sfx.sfx_pickup, 0.45)
+		Sfx.play_sfx(Sfx.sfx_signal_lock, 0.55)
 	return true
 
 
@@ -622,6 +634,7 @@ static func repair_rotor_turn(delta_rad = null):
 	var ev = apply_rotor_turn(G, delta_rad)
 	if ev == "none":
 		return false
+	Sfx.play_sfx(Sfx.sfx_repair_crank, 0.45)
 	paint_rotor()
 	return true
 
@@ -667,8 +680,8 @@ static func step_solved():
 		bad_timer = 0.0
 	done = minf(parts.size(), done + 1.0)
 	Sfx.play_sfx(Sfx.sfx_purchase)
-	if Kit.at(parts, gi) and parts[gi].get("type") == "sync":
-		Sfx.play_sfx(Sfx.sfx_heli, 0.55)
+	if Kit.at(parts, gi) and (parts[gi].get("type") == "sync" or parts[gi].get("type") == "kickstart"):
+		Sfx.play_sfx(Sfx.sfx_generator_start, 0.62)
 	if cb != null and cb.get("onProgress"):
 		cb.onProgress.call(done)
 	var last = gi + 1.0 >= parts.size()
@@ -778,8 +791,29 @@ func enter(_a0 = null):
 	load_game(gi)
 
 
+func exit():
+	open = false
+	phase = "idle"
+	if step_timer:
+		Kit.cancel(step_timer)
+		step_timer = 0.0
+	if bad_timer:
+		Kit.cancel(bad_timer)
+		bad_timer = 0.0
+	stop_rotor_tick()
+	stop_sync_tick()
+	G = null
+	cb = null
+	prev_scene = null
+	Dom.close_modal()
+
+
 func restart_scene():
 	return SceneMan.stage_scene_for(1.0)
+
+
+func cheat_skip_to_stage(n = null):
+	return Transition.campaign_jump_to_stage(n)
 
 
 func shop_active():

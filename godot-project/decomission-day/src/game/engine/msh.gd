@@ -3,6 +3,7 @@ extends MeshInstance3D
 
 ## Mesh dari resep Geo + Mtl.
 
+const Ground = preload("res://src/game/engine/ground.gd")
 const N3 = preload("res://src/game/engine/n3.gd")
 
 var user_data := {}
@@ -92,6 +93,12 @@ var geometry = null:
 		geometry = v
 		_redress()
 var undressed := false
+var _g_has := true
+var _g_world := ""
+var _g_indoor := false
+var _g_moving := false
+var _g_off := false
+var _slide_anchored := false
 
 
 # mesh baru dibuat saat masuk pohon; dekor yang langsung dilebur tidak pernah butuh
@@ -106,11 +113,17 @@ func _enter_tree() -> void:
 	if undressed:
 		undressed = false
 		N3.dress(self)
+	elif not _slide_anchored:
+		Ground.anchor_slide(self)
 
 
 func _init(g = null, m = null) -> void:
 	rotation_order = EULER_ORDER_XYZ
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_g_world = Ground.world
+	_g_indoor = Ground.indoor
+	_g_moving = Ground.moving
+	_g_off = Ground.off()
 	geometry = g
 	material = m
 
@@ -121,4 +134,9 @@ func set_fade(f: float) -> void:
 
 
 func clone_self():
-	return N3.copy_to(self, GameMsh.new(geometry, material))
+	var c := GameMsh.new(geometry, material)
+	c._g_world = _g_world
+	c._g_indoor = _g_indoor
+	c._g_moving = _g_moving
+	c._g_off = _g_off
+	return N3.copy_to(self, c)

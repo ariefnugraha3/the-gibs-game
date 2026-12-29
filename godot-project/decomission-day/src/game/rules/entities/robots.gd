@@ -428,7 +428,7 @@ static func damage_player_hp(raw):
 
 
 static func damage_player_impact(raw, x, z):
-	if St.player.get("hp", NAN) <= 0.0:
+	if St.god_mode or St.player.get("hp", NAN) <= 0.0:
 		return false
 	damage_player_hp(raw)
 	Sfx.play_sfx(Sfx.sfx_hit)
@@ -444,7 +444,7 @@ static func damage_player_electric(raw, x, z):
 	if St.god_mode or St.dodge_invuln or St.player.get("hp", NAN) <= 0.0:
 		return false
 	damage_player_hp(raw)
-	Sfx.play_sfx(Sfx.sfx_hit)
+	Sfx.play_sfx(Sfx.sfx_hit_electric)
 	Hud.update_ui()
 	Dom.show_hit_dir(attacker_angle(x, z))
 	if St.player.get("hp", NAN) <= 0.0:
@@ -460,7 +460,7 @@ static func break_player_armor():
 	Gore.spawn_gibs(Rig.camera.position.x, fy + 8.0, Rig.camera.position.z, 5.0, 1.0, 0.4, 1.3, 0x6a7178, fy + 0.3)
 	Gore.spawn_gibs(Rig.camera.position.x, fy + 7.0, Rig.camera.position.z, 4.0, -0.8, -0.6, 1.2, 0x373d44, fy + 0.3)
 	Fx.spawn_ground_puff(Rig.camera.position.x, Rig.camera.position.z, 0xd8dee6, 6.0, fy + 6.0)
-	Sfx.play_sfx(Sfx.sfx_melee)
+	Sfx.play_sfx(Sfx.sfx_armor_break)
 	Dom.show_pickup("ARMOR DESTROYED!", "#ff6b6b")
 	Hud.update_ui()
 
@@ -683,7 +683,10 @@ static func fire_robot_bullet(z, tx = null, ty = null, tz = null, monas_dmg = 0.
 		St.enemy_bullets.append(b)
 	var pd = Kit.hypot(_eb_pos.x - Rig.camera.position.x, _eb_pos.z - Rig.camera.position.z)
 	if pd < 400.0:
-		Sfx.play_sfx(Sfx.sfx_robot_shot, maxf(0.15, 0.6 * (1.0 - pd / 400.0)))
+		var is_heavy_bot = z.get("kind") == "A"
+		var shot_key = Sfx.sfx_robot_shot_heavy if is_heavy_bot else Sfx.sfx_robot_shot
+		var base_vol = 0.68 if is_heavy_bot else 0.58
+		Sfx.play_sfx(shot_key, maxf(0.16, base_vol * (1.0 - pd / 400.0)))
 	z.recoilT = RECOIL_T
 	z.recoilSide = side
 	Fx.spawn_muzzle_flash(_eb_pos.x, _eb_pos.y, _eb_pos.z, atan2(dx / d, dz / d), (7.6 if z.get("kind") == "A" else 6.0) * Kit.or_(z.get("scl"), 1.0))
@@ -702,7 +705,7 @@ static func spawn_turret_bullet(x, y, z, tx, tz, speed, dmg):
 	})
 	var pd = Kit.hypot(x - Rig.camera.position.x, z - Rig.camera.position.z)
 	if pd < 400.0:
-		Sfx.play_sfx(Sfx.sfx_robot_shot, maxf(0.12, 0.45 * (1.0 - pd / 400.0)))
+		Sfx.play_sfx(Sfx.sfx_turret_shot, maxf(0.12, 0.45 * (1.0 - pd / 400.0)))
 	Fx.spawn_muzzle_flash(x, y, z, atan2(float(dx) / d, float(dz) / d), 6.9)
 	return m
 

@@ -342,7 +342,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, restart_scene = true, cheat_skip_to_stage = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func s1_cell(c = null, r = null):
@@ -958,6 +958,15 @@ func enter(_a0 = null):
 	Rig.camera.position = Vector3(sp.x, Cfg.data.player.eyeHeight, sp.z)
 	Rig.camera.quaternion = Quaternion(0.0, 1.0, 0.0, 0.0)
 	Dom.hide_stage_msg()
+
+
+func exit():
+	s1_radio_index = -1.0
+	s1_radio_t = 0.0
+	s1_radio_chars = 0.0
+	Dom.hide_stage_radio_dialogue()
+	Dom.set_cine_bars(false)
+	St.set_cinematic_active(false)
 
 
 func restart_scene():

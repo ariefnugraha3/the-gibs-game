@@ -101,6 +101,8 @@ static func dress(n: GeometryInstance3D):
 			n.multimesh.mesh = mesh
 		else:
 			n.mesh = mesh
+	if n is Msh and n.is_inside_tree():
+		Ground.anchor_slide(n)
 
 
 static func fade(n: GeometryInstance3D, f: float):

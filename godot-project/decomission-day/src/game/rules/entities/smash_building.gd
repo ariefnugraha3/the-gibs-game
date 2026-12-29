@@ -142,7 +142,7 @@ static func smash_building(b, dir_x, dir_z):
 	for i in 10:
 		Fx.spawn_ground_puff(wx + Mth.rand(-ex, ex), wz + Mth.rand(-ez, ez), 0xa89c88, 7.0 + Kit.rnd() * 6.0, 2.0 + Kit.rnd() * 14.0)
 	Gore.spawn_gibs(wx - dx * ez, 14.0, wz - dz * ez, 14.0, dx, dz, 2.4, RUBBLE, 0.4, RUBBLE)
-	Sfx.play_sfx(Sfx.sfx_explode, 0.75)
+	Sfx.play_sfx(Sfx.sfx_building_smash, 0.75)
 	return true
 
 

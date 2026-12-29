@@ -661,6 +661,8 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s11_fab")
+	Sfx.stop_ambient_loop("s11_server")
 	reset_death_camera()
 	warden_reveal.reset.call()
 	reveal_playing = false
@@ -686,6 +688,14 @@ func update_mode(dt = null, _a1 = null):
 	warden_reveal.update.call(dt)
 	update_death_camera()
 	update_upload(dt)
+	var fab_v := 0.0
+	if encounter_triggered:
+		for m in Stage11RootWorld.stage11_root_machines():
+			if m.get("alive") and m.get("active"):
+				fab_v = maxf(fab_v, Sfx.proximity_vol(m.x, m.z, 260.0, 0.36))
+	Sfx.set_ambient_loop("s11_fab", Sfx.sfx_fabricator_hum, fab_v)
+	var srv_v := Sfx.proximity_vol(Stage11RootWorld.S11_INSERT_STAND.x, Stage11RootWorld.S11_INSERT_STAND.z, 300.0, 0.38 if upload_accepted else 0.24)
+	Sfx.set_ambient_loop("s11_server", Sfx.sfx_server_hum, srv_v)
 	Stage11RootWorld.update_stage11_root_visuals(dt, upload_progress, (NusantaraWarden.nusantara_warden_is_jamming(w) if upload_accepted else false), warden_reveal.isStalled.call())
 	Hud.update_ui()
 

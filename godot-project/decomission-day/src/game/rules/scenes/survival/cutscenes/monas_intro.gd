@@ -90,7 +90,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, cam_offset = true, enter = true, restart_scene = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, cam_offset = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_wave = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func run_at(u):
@@ -360,8 +360,27 @@ func enter(_a0 = null):
 	Rig.camera.quaternion = Quaternion(0.0, 0.0, 0.0, 1.0)
 
 
+func exit():
+	cine = null
+	Dom.hide_cutscene_skip()
+	Dom.hide_cine_caption()
+	St.set_cinematic_active(false)
+	Dom.set_cine_bars(false)
+	Rig.set_cine_focus(null)
+	Sfx.stop_music()
+	dispose_cast()
+	Lighting.apply_light_preset(Rig.scene, "outdoor")
+	if Avatar.avatar_group:
+		Avatar.avatar_group.visible = true
+
+
 func restart_scene():
 	return Survival.survival_scene
+
+
+func cheat_skip_to_wave(n = null):
+	SceneMan.set_scene(Survival.survival_scene, {fresh = true})
+	return Survival.survival_scene.cheat_skip_to_wave(n)
 
 
 func update_mode(dt = null, step_ = null):

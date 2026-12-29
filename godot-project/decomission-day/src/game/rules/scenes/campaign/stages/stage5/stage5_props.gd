@@ -12,6 +12,7 @@ const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 const Palette = preload("res://src/game/engine/palette_.gd")
 const Stage5World = preload("res://src/game/rules/scenes/campaign/stages/stage5/stage5_world.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 
 const FENCE_DZ := 4.0
 const FENCE_PLINTH_H := 3.0
@@ -574,6 +575,7 @@ static func build_enemy_loco(m, car, len_, half):
 
 
 static func build_enemy_train(m, root, cargo_cars, len_, step_, half, x, z):
+	Tex.ground_off()
 	var g = Grp.new()
 	g.position = Vector3(x, 0.0, z)
 	var car_groups = []
@@ -611,6 +613,7 @@ static func build_enemy_train(m, root, cargo_cars, len_, step_, half, x, z):
 		m2.visible = false
 		root.add(m2)
 		grenades.append({mesh = m2, live = false, t = 0.0, dur = 0.0, x0 = 0.0, z0 = 0.0, y0 = 0.0, tx = 0.0, tz = 0.0})
+	Tex.ground_on()
 	return {
 		"group": g, "cars": car_groups, "hulls": hulls, "ramps": ramps, "strobes": strobes, "wheels": wheels,
 		"step": step_, "len": len_, "half": half, "wheelPhase": 0.0, "weapons": loco_weapons,

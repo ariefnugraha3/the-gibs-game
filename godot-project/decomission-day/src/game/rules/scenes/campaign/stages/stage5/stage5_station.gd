@@ -287,6 +287,7 @@ static func start_machine_cycle():
 	machine_batches += 1.0
 	machine_charge_pulse = 0.0
 	machine_next_at += m.get("batchSec")
+	Sfx.play_sfx(Sfx.sfx_fabricator_deploy, 0.42, 1.15)
 	Dom.show_stage_msg("FACTORY CHARGING — %s HOSTILES IN FABRICATION" % [Kit.s(m.get("batchCount"))], 2600.0)
 	Rig.add_cam_shake(1.2)
 
@@ -369,7 +370,7 @@ static func begin_repair():
 		Stage5Runtime.queue_dialogue("powerBack")
 		Stage5Runtime.queue_dialogue("routeReady")
 		Stage5Runtime.queue_dialogue("letsMove")
-		Sfx.play_sfx(Sfx.sfx_purchase, 0.55)
+		Sfx.play_sfx(Sfx.sfx_generator_start, 0.72)
 		Dom.show_stage_msg("AUXILIARY POWER RESTORED — BOARD THE TRAIN", 4500.0)
 	var _fn2 = func(_a0 = null):
 		Stage5Runtime.set_phase("repair")
@@ -439,6 +440,8 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s5_fab")
+	Sfx.stop_ambient_loop("s5_gen")
 	Barrels.reset_barrels()
 
 
@@ -450,6 +453,10 @@ func update_mode(dt = null, _a1 = null):
 	Stage5Runtime.update_enemy_train(dt)
 	Stage5World.pulse_markers()
 	Stage5World.update_landmarks(dt, repair_installed >= RepairMinigame.ADVANCED_REPAIR_PARTS.size(), platform_unlocked)
+	var fab_v := Sfx.proximity_vol(Stage5World.S5_SPAWN_MACHINE.x, Stage5World.S5_SPAWN_MACHINE.z, 260.0, 0.38) if depot_awake and machine_alive else 0.0
+	Sfx.set_ambient_loop("s5_fab", Sfx.sfx_fabricator_hum, fab_v)
+	var gen_v := Sfx.proximity_vol(Stage5World.S5_GENERATOR.x, Stage5World.S5_GENERATOR.z, 240.0, 0.40) if repair_installed >= RepairMinigame.ADVANCED_REPAIR_PARTS.size() else 0.0
+	Sfx.set_ambient_loop("s5_gen", Sfx.sfx_generator_hum, gen_v)
 	if hack_cd > 0.0:
 		hack_cd = maxf(0.0, hack_cd - dt)
 	if Stage5Runtime.phase == "clearDepot":

@@ -418,6 +418,7 @@ static func build_hangar(parent, m):
 
 
 static func build_parked_airliner(parent, m, x, z, variant = 0.0):
+	Tex.ground_off()
 	if variant == null:
 		variant = 0.0
 	var g = Grp.new()
@@ -517,6 +518,7 @@ static func build_parked_airliner(parent, m, x, z, variant = 0.0):
 	add_blocker(x, z, am(5.0), len_ * 0.5, am(4.0), 0.0, "parked-airliner")
 	count("parkedAirliner")
 	runway_layout_records.parkedAircraft += 1.0
+	Tex.ground_on()
 
 
 static func build_jet_bridge(parent, m, stand_x):

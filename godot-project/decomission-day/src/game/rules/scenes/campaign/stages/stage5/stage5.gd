@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage5/index.js
 
+const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
@@ -36,7 +37,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, cheat_skip_to_chapter = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func active_sub():
@@ -89,12 +90,13 @@ func enter(_a0 = null):
 
 
 func exit():
-	Dom.hide_stage_radio_dialogue()
+	Stage5Runtime.reset_dialogue()
 	Dom.hide_boss_hud()
 	if Stage5Runtime.cine:
-		Stage5Runtime.cleanup_cine()
-	if Stage5Runtime.phase in RIDE_PHASES:
-		Stage5Runtime.stop_train_loop()
+		Stage5Runtime.cleanup_cine(0.0)
+	Stage5Runtime.stop_train_loop()
+	Avatar.set_avatar_carried(false)
+	Avatar.set_avatar_radio_pose(false)
 
 
 func restart_scene():
@@ -103,6 +105,32 @@ func restart_scene():
 
 func cheat_skip_to_stage(n = null):
 	return Transition.campaign_jump_to_stage(n)
+
+
+func cheat_skip_to_chapter(n = null):
+	if not Kit.is_integer(n) or n < 1.0 or n > 2.0:
+		return null
+	for i in range(St.robots.size() - 1, -1, -1):
+		Robots.dispose_robot(St.robots[i])
+		Rig.scene.remove(St.robots[i].get("mesh"))
+		St.robots.remove_at(i)
+	Crates.reset_crates()
+	Barrels.reset_barrels()
+	reset_stage()
+	Avatar.set_avatar_carried(false)
+	Avatar.set_avatar_radio_pose(false)
+	if int(n) == 1:
+		Rig.camera.position = Vector3(Stage5World.S5_START.x, Cfg.data.player.eyeHeight, Stage5World.S5_START.z)
+		Rig.camera.quaternion = Quaternion(0.0, -0.7071, 0.0, 0.7071)
+		St.player.vy = 0.0
+		St.player.onGround = true
+		Stage5Runtime.enter_sub(Stage5Station.station_scene, {fade = false})
+	else:
+		Stage5World.reset_board_door()
+		Stage5Runtime.enter_sub(Stage5Journey.journey_scene, {fade = false})
+		Stage5Runtime.start_train_loop()
+	Hud.update_ui()
+	return n
 
 
 func award_kill(_a0 = null):

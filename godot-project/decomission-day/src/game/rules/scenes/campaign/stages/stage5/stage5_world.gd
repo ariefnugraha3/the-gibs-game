@@ -628,6 +628,7 @@ static func build_world():
 	Rig.scene.add(journey.get("group"))
 	highway = Train.build_journey_highway(TRAIN_BASE_X, TRAIN_CENTER_Z)
 	Rig.scene.add(highway.get("group"))
+	Tex.ground_mode("s5c", "")
 	for i in Kit.count(maxf(2.0, Kit.i32(Kit.or_(Cfg.data.campaign.stage5.get("highway"), {}).get("maxActivePickups")) + 1.0)):
 		var p = EnemyPickup.build_enemy_pickup_mesh(Cfg.CAMP_M)
 		Rig.scene.add(p.get("group"))

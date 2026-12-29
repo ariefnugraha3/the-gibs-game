@@ -1583,6 +1583,7 @@ static func build_cloud(parent, m, index):
 
 
 static func build_aircraft_variant(parent, m, type):
+	Tex.ground_off()
 	var g = Grp.new()
 	parent.add(g)
 	var profile = {
@@ -1683,6 +1684,7 @@ static func build_aircraft_variant(parent, m, type):
 		if o.get("isMesh"):
 			g.user_data.rig.meshCount += 1.0
 	g.traverse(_fn1)
+	Tex.ground_on()
 	return g
 
 
@@ -1712,6 +1714,7 @@ static func build_destruction_fx(parent, m):
 
 
 static func build_ship_variant(parent, m, type):
+	Tex.ground_off()
 	var g = Grp.new()
 	parent.add(g)
 	var long = 27.0 if type == "shipA" else 23.0
@@ -1822,6 +1825,7 @@ static func build_ship_variant(parent, m, type):
 			rig.meshCount += 1.0
 	g.traverse(_fn1)
 	g.user_data.shipRig = rig
+	Tex.ground_on()
 	return g
 
 
@@ -2049,6 +2053,7 @@ static func build_ground_slot(parent, m, index, visual_scale, ceiling, kind):
 
 
 static func build_boss(parent, m):
+	Tex.ground_off()
 	var group = Grp.new()
 	parent.add(group)
 	group.visible = false
@@ -2175,6 +2180,7 @@ static func build_boss(parent, m):
 		tailFins = tail_fins, visibleMissiles = visible_missiles, silhouette = "brutal-siege-bomber",
 		meshCount = mesh_count[0], pointLights = point_lights[0], span = 132.0, length = 116.0,
 	}
+	Tex.ground_on()
 	return group
 
 

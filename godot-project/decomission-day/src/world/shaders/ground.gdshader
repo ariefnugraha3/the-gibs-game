@@ -36,15 +36,25 @@ uniform vec4 edge_rect = vec4(0.0, 0.0, 1.0, 1.0);
 #endif
 
 #ifdef SLIDE
-instance uniform float slide = 0.0;
+instance uniform vec2 slide_off = vec2(0.0);
 #endif
 
 varying vec3 wpos;
 varying flat vec3 wn;
+#ifdef SLIDE
+varying flat vec3 ln;
+#endif
 
 void vertex() {
+#ifdef SLIDE
+	vec3 dims = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	wpos = VERTEX * dims;
+	ln = normalize(NORMAL);
+	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+#else
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+#endif
 }
 
 vec2 ripple(vec2 p, float t) {
@@ -61,10 +71,13 @@ vec2 ripple(vec2 p, float t) {
 void fragment() {
 	vec3 an = abs(wn);
 	bool top = an.y > 0.6;
+#ifdef SLIDE
+	vec3 aln = abs(ln);
+	vec2 p = aln.y > 0.6 ? wpos.xz : (aln.x > aln.z ? wpos.zy : wpos.xy);
+	p += scroll + slide_off;
+#else
 	vec2 p = top ? wpos.xz : (an.x > an.z ? wpos.zy : wpos.xy);
 	p += scroll;
-#ifdef SLIDE
-	p.x += slide;
 #endif
 	vec2 uv = p * uv_scale;
 	vec4 det = texture(tex_albedo, uv);
@@ -137,7 +150,15 @@ void fragment() {
 			vec2 rp = ripple(p * 0.21, TIME) + ripple(p * 0.29 + 7.3, TIME * 1.13 + 0.5);
 			n += rp * rain * (0.05 + puddle * 0.22);
 		}
+#ifdef SLIDE
+		vec3 bx = normalize(MODEL_MATRIX[0].xyz);
+		vec3 by = normalize(MODEL_MATRIX[1].xyz);
+		vec3 bz = normalize(MODEL_MATRIX[2].xyz);
+		vec3 wn_pert = aln.y > 0.6 ? (bx * n.x + by + bz * n.y) : (bx * n.x + by * n.y + bz);
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn_pert), 0.0)).xyz);
+#else
 		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(n.x, 1.0, n.y)), 0.0)).xyz);
+#endif
 	}
 #endif
 }

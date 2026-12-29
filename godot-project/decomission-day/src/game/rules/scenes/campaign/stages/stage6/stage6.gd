@@ -32,7 +32,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, cheat_skip_to_chapter = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func ensure_world():
@@ -83,12 +83,13 @@ func enter(_a0 = null):
 
 
 func exit():
-	Dom.hide_stage_radio_dialogue()
+	Stage6Runtime.reset_dialogue()
 	Dom.hide_download_bar()
 	if Stage6Runtime.sub and Stage6Runtime.sub.has_hook("exit"):
 		Stage6Runtime.sub.exit()
+	Stage6Runtime.reset_sub()
 	if Stage6Runtime.cine:
-		Stage6Runtime.cleanup_cine()
+		Stage6Runtime.cleanup_cine(0.0)
 
 
 func restart_scene():
@@ -97,6 +98,26 @@ func restart_scene():
 
 func cheat_skip_to_stage(n = null):
 	return Transition.campaign_jump_to_stage(n)
+
+
+func cheat_skip_to_chapter(n = null):
+	if not Kit.is_integer(n) or n < 1.0 or n > 2.0:
+		return null
+	if Stage6Runtime.sub and Stage6Runtime.sub.has_hook("exit"):
+		Stage6Runtime.sub.exit()
+	Stage6Runtime.clear_stage_robots()
+	Crates.reset_crates()
+	reset_stage()
+	if int(n) == 1:
+		Rig.camera.position = Vector3(Stage6World.S6_START.x, Cfg.data.player.eyeHeight, Stage6World.S6_START.z)
+		Rig.camera.quaternion = Quaternion(0.0, -0.7071, 0.0, 0.7071)
+		St.player.vy = 0.0
+		St.player.onGround = true
+		Stage6Runtime.enter_sub(Stage6Arrival.arrival_scene, {fade = false})
+	else:
+		Stage6Runtime.enter_sub(Stage6Hq.hq_scene, {fade = false})
+	Hud.update_ui()
+	return n
 
 
 func award_kill(_a0 = null):

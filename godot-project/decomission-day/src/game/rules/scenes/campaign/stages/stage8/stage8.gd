@@ -308,12 +308,14 @@ static func build_airport(m):
 			add.call(13.0, 1.0, 3.0, x2, 28.0, z, m.get("amber"))
 			x2 += 82.0
 	static_batch = Batch.add_merged_static(airport_root, props)
+	Tex.ground_off()
 	var plane = Grp.new()
 	plane.position = Vector3(AIRPORT_X + 170.0, 3.0, 85.0)
 	airport_root.add(plane)
 	box(plane, m.get("white"), 54.0, 4.0, 7.0, 0.0, 4.0, 0.0)
 	box(plane, m.get("white"), 13.0, 2.0, 58.0, -4.0, 4.0, 0.0)
 	box(plane, m.get("hazard"), 12.0, 8.0, 2.0, -24.0, 8.0, 0.0)
+	Tex.ground_on()
 	airport_root.visible = false
 
 
@@ -1154,8 +1156,7 @@ static func reset_stage():
 static func start_vehicle_loop():
 	if Kit.truthy(vehicle_loop):
 		return
-	vehicle_loop = Sfx.play_loop_sfx(Sfx.sfx_tank_move, 0.18)
-	vehicle_loop.playbackRate = 1.65
+	vehicle_loop = Sfx.play_loop_sfx(Sfx.sfx_tactical_vehicle, 0.34)
 
 
 static func stop_vehicle_loop():
@@ -1167,8 +1168,7 @@ static func stop_vehicle_loop():
 static func start_rotor_loop():
 	if Kit.truthy(rotor_loop):
 		return
-	rotor_loop = Sfx.play_loop_sfx(Sfx.sfx_heli, 0.42)
-	rotor_loop.playbackRate = 1.18
+	rotor_loop = Sfx.play_loop_sfx(Sfx.sfx_gunship_rotor, 0.48)
 
 
 static func stop_rotor_loop():

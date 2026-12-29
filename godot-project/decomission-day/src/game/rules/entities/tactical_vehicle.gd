@@ -63,6 +63,7 @@ static func mk(parent, geo, mat, x, y, z, rx = 0.0, ry = 0.0, rz = 0.0):
 
 
 static func build_tactical_vehicle_mesh(scale_ = 7.0, body_color = null):
+	Tex.ground_off()
 	var group = Grp.new()
 	group.name = "GrdLTV45"
 	var m = {
@@ -171,6 +172,7 @@ static func build_tactical_vehicle_mesh(scale_ = 7.0, body_color = null):
 	}
 	group.user_data.tacticalVehicle = vehicle
 	reset_tactical_vehicle_visual(vehicle)
+	Tex.ground_on()
 	return vehicle
 
 

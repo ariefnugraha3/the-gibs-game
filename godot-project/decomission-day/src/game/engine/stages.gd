@@ -41,6 +41,7 @@ const GROUPS := {
 		"res://src/game/rules/entities/weapons.gd",
 		"res://src/game/rules/scenes/survival/shop.gd",
 		"res://src/game/rules/scenes/campaign/utility/transition.gd",
+		"res://src/game/rules/core/cheats.gd",
 		"res://src/game/rules/core/game.gd",
 		"res://src/game/rules/world/decor.gd",
 	],

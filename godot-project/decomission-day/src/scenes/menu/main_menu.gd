@@ -344,7 +344,7 @@ func _nav_btn(txt: String, font: Font, cb: Callable) -> Button:
 	b.add_theme_stylebox_override("hover", _wash(0.34))
 	b.add_theme_stylebox_override("focus", _wash(0.2))
 	b.add_theme_stylebox_override("pressed", _wash(0.5))
-	b.pressed.connect(cb)
+	b.pressed.connect(func(): AudioManager.play_sfx("ui_click", 0.45); cb.call())
 	return b
 
 

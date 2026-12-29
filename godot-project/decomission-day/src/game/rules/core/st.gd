@@ -186,7 +186,8 @@ static func unlock_weapon(w):
 
 static func max_ammo_for(w):
 	if Kit.or_(player.get("ammoLvl"), 1.0) >= 2.0:
-		var t = Kit.or_(Cfg.data.weapons.get("ammoUpgrades"), [])[player.get("ammoLvl") - 2]
+		var up = Kit.or_(Cfg.data.weapons.get("ammoUpgrades"), [])
+		var t = Kit.at(up, minf(player.get("ammoLvl") - 2.0, maxf(0.0, up.size() - 1.0)))
 		if t and Kit.at(t, w) != null:
 			return t[w]
 	return Cfg.data.weapons[w].get("maxAmmo")

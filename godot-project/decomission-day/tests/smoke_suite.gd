@@ -67,6 +67,10 @@ func run(t: SceneTree, assert_fn: Callable) -> void:
 			await _play(s)
 	if only.is_empty() or "flow" in only:
 		await _flow()
+	if only.is_empty() or "flow" in only or "cheats" in only:
+		await _cheats()
+	if only.is_empty() or "flow" in only or "surfaces" in only:
+		await _surfaces()
 
 
 func _manual() -> void:
@@ -396,3 +400,234 @@ func _flow() -> void:
 	Game.activate_game_over_primary()
 	check.call(await _until(func(): return not St.is_game_over and St.player.hp > 0.0), "Retry restarts from the checkpoint")
 	check.call(SceneMan.active_scene.id() == "campaign-4", "Retry returns to Stage 4")
+
+
+func _cheats() -> void:
+	Kit.seeded = false
+	Kit.clock_ms = -1.0
+	Kit.clear_timers()
+	_manual()
+	await _until(func(): return not Dom.over.is_loading(), 5.0)
+	PauseMenu.hide_pause_menu()
+	St.set_paused(false)
+	St.set_game_over(false)
+	St.set_god_mode(false)
+	St.set_mode("campaign")
+	St.configure_player()
+	Weapons.reset_weapons()
+	Transition.campaign_jump_to_stage(1.0)
+	check.call(Cheats.GIVE_WEAPON != null and Cheats.GIVE_WEAPON.size() == 5, "Cheats booted via Stages core group")
+
+	# Weapon switch keys with only 1 weapon must not crash
+	Weapons.try_switch_key("2")
+	Weapons.try_switch_key("3")
+	Weapons.try_switch_key("q")
+	check.call(Weapons.current_weapon == "pistol", "Weapon switch keys safe when player only carries Pistol")
+
+	# give-weapon valid & invalid/OOB
+	for bad in ["give-weapon-0", "give-weapon-1", "give-weapon-5", "give-weapon-99", "give-weapon-+2", "give-weapon-1e1", "give-weapon-abc"]:
+		var r: Dictionary = Cheats.run_cheat_command(bad)
+		check.call(not r.ok, "Invalid weapon cheat rejected safely: %s" % bad)
+	for good in ["give-weapon-2", "give-weapon-3", "give-weapon-4", "give-weapon-2"]:
+		var r: Dictionary = Cheats.run_cheat_command(good)
+		check.call(r.ok, "Weapon cheat applied: %s" % good)
+		for _i in 6:
+			gr.frame(1.0 / 60.0)
+	check.call(St.player.weapons == ["shotgun", "rifle", "launcher"], "give-weapon-2/3/4 equips all three and drops Pistol")
+
+	# give-armor valid & invalid/OOB (tier 0 must not wrap to last tier)
+	St.player.armorLvl = 0.0
+	St.player.armor = 0.0
+	St.player.armorMax = 0.0
+	for bad in ["give-armor-0", "give-armor-5", "give-armor-99", "give-armor-abc"]:
+		var r: Dictionary = Cheats.run_cheat_command(bad)
+		check.call(not r.ok and St.player.armorLvl == 0.0, "Invalid armor cheat rejected safely: %s" % bad)
+	for tier in [1, 2, 3, 4]:
+		var r: Dictionary = Cheats.run_cheat_command("give-armor-%d" % tier)
+		check.call(r.ok and int(St.player.armorLvl) == tier and St.player.armor == St.player.armorMax, "give-armor-%d equips full armor" % tier)
+
+	# god-mode & more-money
+	var score0: float = St.score
+	check.call(Cheats.run_cheat_command("more-money").ok and St.score == score0 + 100000.0, "more-money adds 100000 score")
+	check.call(Cheats.run_cheat_command("god-mode").ok and St.god_mode, "god-mode toggles ON")
+	var hp0: float = St.player.hp
+	var arm0: float = St.player.armor
+	Robots.damage_player_impact(999.0, 0.0, 0.0)
+	Robots.damage_player_electric(999.0, 0.0, 0.0)
+	check.call(St.player.hp == hp0 and St.player.armor == arm0, "god-mode blocks impact and electric player damage")
+	check.call(Cheats.run_cheat_command("god-mode").ok and not St.god_mode, "god-mode toggles OFF")
+
+	# Stage & chapter skip cheats (valid + invalid/OOB)
+	for bad in ["skip-to-stage-0", "skip-to-stage-13", "skip-to-stage-abc", "skip-to-wave-5"]:
+		check.call(not Cheats.run_cheat_command(bad).ok, "Invalid campaign skip rejected safely: %s" % bad)
+	for spec in [
+		["skip-to-stage-4", "campaign-4", true],
+		["skip-to-stage-5-ch-2", "campaign-5", true],
+		["skip-to-stage-5-ch-3", "campaign-5", false],
+		["skip-to-stage-6-ch-2", "campaign-6", true],
+		["skip-to-stage-6-ch-0", "campaign-6", false],
+		["skip-to-stage-9-ch-2", "campaign-9", true],
+		["skip-to-stage-9-ch-3", "campaign-9", true],
+		["skip-to-stage-9-ch-4", "campaign-9", false],
+		["skip-to-stage-10", "campaign-10", true],
+		["skip-to-stage-11-ch-2", "campaign-11", true],
+		["skip-to-stage-11-ch-3", "campaign-11", true],
+		["skip-to-stage-11-ch-4", "campaign-11", false],
+		["skip-to-stage-11-ch-0", "campaign-11", false],
+		["skip-to-stage-12", "campaign-12", true],
+		["skip-to-stage-1-ch-2", "campaign-1", false],
+	]:
+		var r: Dictionary = Cheats.run_cheat_command(spec[0])
+		check.call(r.ok == spec[2] and SceneMan.active_scene.id() == spec[1], "Stage/chapter cheat %s behaves cleanly" % spec[0])
+		for _i in 3:
+			gr.frame(1.0 / 60.0)
+			await tree.process_frame
+
+	# Jumping out of Stage 4 tank intro clears cinematic state & camera focus
+	Cheats.run_cheat_command("skip-to-stage-4")
+	gr.frame(1.0 / 60.0)
+	load(STAGES % 4 + "stage4.gd").intro.start.call()
+	gr.frame(1.0 / 60.0)
+	Cheats.run_cheat_command("skip-to-stage-1")
+	gr.frame(1.0 / 60.0)
+	check.call(not St.cinematic_active and not Dom.cine_bars_on() and Rig._cine == null, "Jumping out of Stage 4 intro clears cine focus and bars")
+
+	# Jumping out of Game Over, Campaign Shop, Minigames, and Campaign Intro
+	Game.game_over(false, "GAME OVER")
+	check.call(Cheats.run_cheat_command("skip-to-stage-2").ok and not St.is_game_over and SceneMan.active_scene.id() == "campaign-2", "skip-to-stage recovers from Game Over")
+
+	Shop_.open_shop({mode = "campaign", head = "FIELD SHOP", stage = 3.0, nextLabel = "Next", confirmHead = "Next?", confirmMsg = "Go?", onNext = func(): pass})
+	check.call(Shop_.is_shop_open() and St.is_paused, "Field Shop pauses gameplay on open")
+	check.call(Cheats.run_cheat_command("skip-to-stage-3").ok and not Shop_.is_shop_open() and SceneMan.active_scene.id() == "campaign-3", "skip-to-stage closes open Field Shop")
+
+	St.set_paused(false)
+	Hack.begin_hack_minigame({head = "TEST"})
+	check.call(Cheats.run_cheat_command("skip-to-stage-1").ok and not Hack.open and SceneMan.active_scene.id() == "campaign-1", "skip-to-stage exits Hack minigame cleanly")
+	Rep.begin_repair_minigame({head = "TEST"})
+	check.call(Cheats.run_cheat_command("skip-to-stage-1").ok and not Rep.open and SceneMan.active_scene.id() == "campaign-1", "skip-to-stage exits Repair minigame cleanly")
+	Sig.begin_signal_trace_minigame({head = "TEST"})
+	check.call(Cheats.run_cheat_command("skip-to-stage-1").ok and not Sig.open and SceneMan.active_scene.id() == "campaign-1", "skip-to-stage exits Signal Trace minigame cleanly")
+
+	Stages.ensure("intro")
+	SceneMan.set_scene(load("res://src/game/rules/scenes/campaign/cutscenes/intro_scene.gd").intro_scene, {})
+	check.call(Cheats.run_cheat_command("skip-to-stage-2").ok and SceneMan.active_scene.id() == "campaign-2", "skip-to-stage works during campaign-intro")
+
+	# Survival mode & survival-intro cheats + console pause ownership over Field Shop
+	St.set_mode("survival")
+	Stages.ensure("survival")
+	var sv = load("res://src/game/rules/scenes/survival/survival.gd")
+	SceneMan.set_scene(load("res://src/game/rules/scenes/survival/cutscenes/monas_intro.gd").survival_intro_scene, {})
+	check.call(Cheats.run_cheat_command("skip-to-wave-4").ok and SceneMan.active_scene.id() == "survival" and Shop_.is_shop_open(), "skip-to-wave works during survival-intro")
+	Dom.over.console(true)
+	check.call(Cheats.run_cheat_command("skip-to-wave-7").ok and sv.wave.queuedNum == 7.0, "skip-to-wave-7 queues wave 7")
+	check.call(not Cheats.run_cheat_command("skip-to-stage-1").ok, "skip-to-stage rejected in Survival")
+	Dom.over.console(false)
+	check.call(Shop_.is_shop_open() and St.is_paused, "Closing console over Survival Field Shop keeps game paused")
+	sv.start_next_wave()
+	check.call(not Shop_.is_shop_open() and not St.is_paused and sv.wave.num == 7.0, "Start Next Wave launches queued wave unpaused")
+	Cheats.run_cheat_command("god-mode")
+	var mhp0: float = sv.monas_hp
+	sv.damage_monas(9999.0)
+	check.call(sv.monas_hp == mhp0 and not sv.monas_falling, "god-mode protects Monas in Survival")
+	Cheats.run_cheat_command("god-mode")
+
+	# Backtick console open/close in live gameplay
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_QUOTELEFT
+	ev.physical_keycode = KEY_QUOTELEFT
+	ev.pressed = true
+	Inp.key(ev)
+	check.call(Dom.over.console_open() and St.is_paused, "Backtick opens cheat console and pauses gameplay")
+	Inp.key(ev)
+	check.call(not Dom.over.console_open() and not St.is_paused, "Backtick closes cheat console and resumes gameplay")
+
+
+func _surface_tag(n: Node) -> String:
+	if not (n is GeometryInstance3D):
+		return ""
+	var mat: Material = (n as GeometryInstance3D).material_override
+	if mat == null and n is MeshInstance3D and n.mesh != null and n.mesh.get_surface_count() > 0:
+		mat = n.mesh.surface_get_material(0)
+	if mat is ShaderMaterial and mat.shader != null:
+		var code: String = mat.shader.code
+		if code.find("vec2 p = top ? wpos.xz") != -1:
+			return "GROUND_SLIDE" if code.find("#define SLIDE") != -1 else "GROUND_WORLD"
+		if code.find("vec2 p = (wpos.xz + scroll) * scale;") != -1:
+			return "WATER_SLIDE" if code.find("#define SLIDE") != -1 else "WATER_WORLD"
+	return ""
+
+
+func _count_surfaces(root_node: Node) -> Dictionary:
+	var counts := {"GROUND_WORLD": 0, "GROUND_SLIDE": 0, "WATER_WORLD": 0, "WATER_SLIDE": 0, "UNANCHORED": 0}
+	if root_node == null:
+		return counts
+	var stack: Array = [root_node]
+	while not stack.is_empty():
+		var n = stack.pop_back()
+		var tag := _surface_tag(n)
+		if not tag.is_empty():
+			counts[tag] += 1
+			if tag in ["GROUND_SLIDE", "WATER_SLIDE"] and not n.get("_slide_anchored"):
+				counts["UNANCHORED"] += 1
+		for c in n.get_children():
+			stack.append(c)
+	return counts
+
+
+func _surfaces() -> void:
+	St.set_mode("campaign")
+	St.set_paused(false)
+	St.set_game_over(false)
+
+	# Stage 5: moving highway + journey + arrival use anchored SLIDE; static station/cityscape stay world-space; trains never hijacked
+	Transition.campaign_jump_to_stage(5.0)
+	await tree.process_frame
+	var s5w := load(STAGES % 5 + "stage5_world.gd")
+	var hw := _count_surfaces(s5w.highway.group)
+	check.call(hw.GROUND_SLIDE >= 32 and hw.GROUND_WORLD == 0 and hw.UNANCHORED == 0, "Stage 5 highway uses anchored object-local GROUND_SLIDE (%d slabs)" % hw.GROUND_SLIDE)
+	var arr := _count_surfaces(s5w.journey.arrival)
+	check.call(arr.GROUND_SLIDE > 0 and arr.GROUND_WORLD == 0 and arr.UNANCHORED == 0, "Stage 5 Bandung arrival terminal uses anchored GROUND_SLIDE")
+	var st := _count_surfaces(s5w.station_root)
+	check.call(st.GROUND_SLIDE == 0 and st.WATER_SLIDE == 0, "Stage 5 static station and cityscape do not leak SLIDE shaders")
+	var pt := _count_surfaces(s5w.train.group)
+	var et := _count_surfaces(s5w.enemy_train.group)
+	check.call(pt.GROUND_WORLD + pt.GROUND_SLIDE == 0 and et.GROUND_WORLD + et.GROUND_SLIDE == 0, "Stage 5 player and enemy trains are never dressed as ground slabs")
+
+	# Stage 8: moving highway + rice paddy water use anchored SLIDE; vehicles/gunship never hijacked
+	Transition.campaign_jump_to_stage(8.0)
+	await tree.process_frame
+	var s8 := load(STAGES % 8 + "stage8.gd")
+	var r8 := {"GROUND_WORLD": 0, "GROUND_SLIDE": 0, "UNANCHORED": 0}
+	for mod in s8.road_modules:
+		var c := _count_surfaces(mod)
+		r8.GROUND_WORLD += c.GROUND_WORLD
+		r8.GROUND_SLIDE += c.GROUND_SLIDE
+		r8.UNANCHORED += c.UNANCHORED
+	check.call(r8.GROUND_SLIDE >= 100 and r8.GROUND_WORLD == 0 and r8.UNANCHORED == 0, "Stage 8 highway modules use anchored GROUND_SLIDE (%d slabs)" % r8.GROUND_SLIDE)
+	var sc8 := _count_surfaces(s8.scenery.group)
+	check.call(sc8.WATER_SLIDE >= 16 and sc8.WATER_WORLD == 0 and sc8.UNANCHORED == 0, "Stage 8 rice paddy and canal water uses anchored WATER_SLIDE (%d chunks)" % sc8.WATER_SLIDE)
+	var v8_bad: int = int(_count_surfaces(s8.tactical_vehicle.group).GROUND_WORLD) + int(_count_surfaces(s8.gunship.parts.group).GROUND_WORLD)
+	for trk in s8.barrel_rig.trucks:
+		v8_bad += int(_count_surfaces(trk.parts.group).GROUND_WORLD)
+	check.call(v8_bad == 0, "Stage 8 tactical vehicle, combat gunship, and barrel trucks are never dressed as ground")
+
+	# Stage 9 & Stage 10 aircraft + bomber boss + helicopter + tank never dressed as ground
+	Transition.campaign_jump_to_stage(10.0)
+	await tree.process_frame
+	var s10w = load(STAGES % 10 + "stage10_flight_world.gd").world
+	var a10 := _count_surfaces(s10w.playerAircraft)
+	var b10 := _count_surfaces(s10w.boss)
+	check.call(a10.GROUND_WORLD + a10.GROUND_SLIDE == 0 and b10.GROUND_WORLD + b10.GROUND_SLIDE == 0, "Stage 10 player aircraft and bomber boss wings are never dressed as ground")
+
+	var heli = load("res://src/game/rules/entities/helicopter.gd").build_helicopter_mesh()
+	Rig.scene.add(heli.group)
+	var tank = load("res://src/game/rules/entities/tank.gd").build_tank_mesh()
+	Rig.scene.add(tank.group)
+	await tree.process_frame
+	var hc := _count_surfaces(heli.group)
+	var tc := _count_surfaces(tank.group)
+	check.call(hc.GROUND_WORLD + hc.GROUND_SLIDE == 0 and tc.GROUND_WORLD + tc.GROUND_SLIDE == 0, "Helicopter rotor blades and boss tank hull are never dressed as ground")
+	Rig.scene.remove(heli.group)
+	Rig.scene.remove(tank.group)
+	heli.group.queue_free()
+	tank.group.queue_free()

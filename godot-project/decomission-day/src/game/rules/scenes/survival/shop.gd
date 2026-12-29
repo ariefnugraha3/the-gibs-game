@@ -5,7 +5,9 @@ extends RefCounted
 const Cfg = preload("res://src/game/engine/cfg.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
 const Hud = preload("res://src/game/engine/hud.gd")
+const Inp = preload("res://src/game/engine/inp.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
+const PauseMenu = preload("res://src/game/engine/pause_menu.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Weapons = preload("res://src/game/rules/entities/weapons.gd")
@@ -178,13 +180,17 @@ static func close_shop():
 static func open_shop(ctx = null):
 	shop_ctx = (ctx if ctx else default_ctx())
 	open = true
+	PauseMenu.hide_pause_menu()
+	St.set_paused(true)
+	Inp.release_inputs()
+	Inp.free_mouse()
 	notice = ""
 	pending_weapon = null
 	confirm_next = false
 	last_purchase = null
 	reveal_next = true
 	active_tab = first_tab_id()
-	var first = tab_items(active_tab)[0]
+	var first = Kit.at(tab_items(active_tab), 0.0)
 	selected_id = first.get("id") if first else (catalog()[0].get("id") if Kit.at(catalog(), 0.0) else null)
 	render()
 

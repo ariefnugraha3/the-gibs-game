@@ -8,6 +8,7 @@ const Kit = preload("res://src/game/engine/kit.gd")
 const Msh = preload("res://src/game/engine/msh.gd")
 const Mtl = preload("res://src/game/engine/mtl.gd")
 const Palette = preload("res://src/game/engine/palette_.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 
 const STAGE7_ROAD_VEHICLE_SPECS := {
 	"sedan": {length = 4.8, width = 2.0, height = 1.55},
@@ -154,6 +155,7 @@ static func build_stage7_road_vehicle(type, body_color = Palette.PAL.gunmetal, s
 		body_color = Palette.PAL.gunmetal
 	if not Kit.includes(STAGE7_EXTRA_VEHICLE_TYPES, type):
 		return null
+	Tex.ground_off()
 	var group = Grp.new()
 	group.name = "Stage7-%s" % [Kit.s(type)]
 	var m = materials(body_color)
@@ -170,4 +172,5 @@ static func build_stage7_road_vehicle(type, body_color = Palette.PAL.gunmetal, s
 	group.scale = Vector3.ONE * scale_
 	group.user_data.stage7VehicleType = type
 	group.user_data.dimensionsMeters = STAGE7_ROAD_VEHICLE_SPECS[type]
+	Tex.ground_on()
 	return group

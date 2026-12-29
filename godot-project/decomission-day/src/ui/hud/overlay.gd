@@ -9,6 +9,7 @@ const Game = preload("res://src/game/rules/core/game.gd")
 const Inp = preload("res://src/game/engine/inp.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
 const PauseMenu = preload("res://src/game/engine/pause_menu.gd")
+const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 
 var _f_reg: Font
@@ -94,7 +95,7 @@ func _btn(txt: String, cb: Callable, w := 240.0) -> Button:
 	b.custom_minimum_size = Vector2(w, 44)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override("font", _f_blk)
-	b.pressed.connect(cb)
+	b.pressed.connect(func(): AudioManager.play_sfx("ui_click", 0.45); cb.call())
 	return b
 
 
@@ -119,6 +120,10 @@ func loading(on: bool) -> void:
 	_load.visible = on
 	if on:
 		_load_bar.value = 0.0
+
+
+func is_loading() -> bool:
+	return _load != null and _load.visible
 
 
 func loading_to(pct: float, label: String) -> void:
@@ -275,13 +280,23 @@ func console(on: bool) -> void:
 	if _console.visible == on:
 		return
 	_console.visible = on
-	St.set_paused(on)
 	if on:
+		St.set_paused(true)
+		Inp.release_inputs()
+		Inp.free_mouse()
 		_con_in.clear()
 		console_note("God mode: ON" if St.god_mode else "", true)
 		_con_in.grab_focus.call_deferred()
 	else:
 		_con_in.release_focus()
+		var sc = SceneMan.active_scene
+		var modal_open: bool = PauseMenu.is_pause_menu_open() or PauseMenu.is_start_prompt_open() or is_loading() or Kit.truthy(St.is_game_over) or (sc != null and Kit.truthy(sc.shop_active()))
+		if modal_open:
+			St.set_paused(true)
+			Inp.free_mouse()
+		else:
+			St.set_paused(false)
+			Inp.grab_mouse()
 
 
 func console_hide() -> void:
@@ -290,6 +305,8 @@ func console_hide() -> void:
 
 
 func console_note(t: String, ok: bool) -> void:
+	if _con_fb == null:
+		return
 	_con_fb.text = t
 	_con_fb.modulate = Color("#7fe0a0") if ok else Color("#ff6b6b")
 

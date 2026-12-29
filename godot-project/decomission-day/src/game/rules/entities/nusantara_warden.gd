@@ -17,7 +17,9 @@ const NusantaraWardenDeath = preload("res://src/game/rules/entities/nusantara_wa
 const Palette = preload("res://src/game/engine/palette_.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
 const Robots = preload("res://src/game/rules/entities/robots.gd")
+const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 
 const VISUAL := {revealSec = 1.45, armSec = 0.85}
 const RIG := {
@@ -181,6 +183,7 @@ static func build_weak_target_fx(rig, kind):
 
 
 static func build_nusantara_warden_mesh():
+	Tex.ground_off()
 	var m = materials()
 	var group = Grp.new()
 	group.name = "Nusantara-Warden"
@@ -271,6 +274,7 @@ static func build_nusantara_warden_mesh():
 			hitShape = {minX = -10.0, maxX = 20.0, step = 7.5, radius = ws(11.0)},
 			fx = build_weak_target_fx(rig, "coupling"),
 		})
+	Tex.ground_on()
 	return {
 		group = group, legs = legs, coreRig = core_rig, core = core, attackCharge = attack_charge,
 		shutters = shutters, shield = shield, shieldArc = shield_arc, shieldLock = shield_lock,
@@ -463,6 +467,7 @@ static func clear_hazards(w):
 		s.edge.visible = false
 		s.mesh.visible = s.get("edge").visible
 	w.whirlwindFx.visible = false
+	Sfx.stop_ambient_loop("warden_whirlwind")
 	reset_whirlwind_fx_pose(w)
 	w.whirlContact = 0.0
 	w.whirlRecoverSec = 0.0
@@ -614,6 +619,7 @@ static func update_descent(w, dt):
 		w.landed = true
 		var d = Kit.or_(C().get("descent"), {})
 		Rig.add_cam_shake(maxf(0.0, Kit.or_(d.get("impactShake"), 0.0)))
+		Sfx.play_sfx(Sfx.sfx_warden_stomp, 0.9)
 		Fx.explode_at(Vector3(w.get("parts").get("group").position.x, 4.0, w.get("parts").get("group").position.z), 22.0, 0.0)
 		for i in 6:
 			var a = i * PI / 3.0
@@ -750,6 +756,7 @@ static func damage_target(w, target, damage, kind):
 	for spark in fx.get("sparks"):
 		spark.visible = true
 	if target.get("hp", NAN) > 0.0:
+		Sfx.play_sfx(Sfx.sfx_warden_weakpoint, 0.65)
 		return true
 	target.hp = 0.0
 	target.alive = false
@@ -832,6 +839,7 @@ static func fire_rail(r):
 	r.shot.rotation.y = -atan2(r.get("dz"), r.get("dx"))
 	r.trail.position = Vector3(r.get("sx") - r.get("dx") * 30.0, 8.0, r.get("sz") - r.get("dz") * 30.0)
 	r.trail.rotation.y = r.get("shot").rotation.y
+	Sfx.play_sfx(Sfx.sfx_warden_rail, 0.85)
 
 
 static func update_rails(w, dt):
@@ -893,13 +901,17 @@ static func begin_stomp(w):
 
 
 static func resolve_stomp(w):
+	var any_stomp := false
 	for s in w.get("stomps"):
 		if s.get("active"):
+			any_stomp = true
 			Robots.queue_boom(s.get("mesh").position.x, 4.0, s.get("mesh").position.z, s.get("radius"), true, C().get("stomp").get("damage"), 0.0)
 			s.active = false
 			s.impactT = C().get("stomp").get("impactSec")
 			s.mesh.material.color = Kit.hex(Palette.PAL.amber)
 			Fx.spawn_ground_puff(s.get("mesh").position.x, s.get("mesh").position.z, Palette.PAL.concrete, 10.0, 1.0)
+	if any_stomp:
+		Sfx.play_sfx(Sfx.sfx_warden_stomp, 0.85)
 	Rig.add_cam_shake(4.0)
 
 
@@ -925,6 +937,8 @@ static func emit_burst(w, shot, volley):
 	free_.px = free_.get("mesh").position.x
 	free_.pz = free_.get("mesh").position.z
 	free_.mesh.visible = true
+	if fmod(shot, 3.0) == 0.0:
+		Sfx.play_sfx(Sfx.sfx_warden_burst, 0.5)
 
 
 static func update_bursts(w, dt):
@@ -999,6 +1013,7 @@ static func resolve_sector(w):
 			s.impactT = C().get("sector").get("impactSec")
 			s.mesh.material.color = Kit.hex(Palette.PAL.amber)
 			s.crest.visible = true
+	Sfx.play_sfx(Sfx.sfx_warden_sector, 0.88)
 	Rig.add_cam_shake(6.0)
 
 
@@ -1146,6 +1161,7 @@ static func update_impact_fx(w, dt):
 
 
 static func update_whirlwind(w, dt, ctx):
+	Sfx.set_ambient_loop("warden_whirlwind", Sfx.sfx_warden_whirlwind, 0.58)
 	var cfg = C().get("whirlwind")
 	var step_ = minf(dt, maxf(0.0, w.get("attackT")))
 	var old_x = w.get("parts").get("group").position.x
@@ -1170,6 +1186,7 @@ static func update_whirlwind(w, dt, ctx):
 
 
 static func begin_whirlwind_recovery(w):
+	Sfx.stop_ambient_loop("warden_whirlwind")
 	var recovery_sec = maxf(0.0, Kit.or_(C().get("whirlwind").get("recoverySec"), 0.0))
 	if recovery_sec <= 1.0e-9:
 		w.whirlwindFx.visible = false

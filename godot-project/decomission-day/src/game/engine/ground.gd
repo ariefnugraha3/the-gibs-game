@@ -9,18 +9,33 @@ const Mtl = preload("res://src/game/engine/mtl.gd")
 static var indoor := false
 static var moving := false
 static var world := ""
+static var _off_depth := 0
 static var _mats: Dictionary = {}
 static var _slides: Array = []
 static var _ao: Dictionary = {}
+static var _slide_shaders: Dictionary = {}
 
 
 static func reset():
 	indoor = false
 	moving = false
 	world = ""
+	_off_depth = 0
 	_mats = {}
 	_slides = []
 	_ao = {}
+
+
+static func off() -> bool:
+	return _off_depth > 0
+
+
+static func push_off():
+	_off_depth += 1
+
+
+static func pop_off():
+	_off_depth = maxi(0, _off_depth - 1)
 
 
 static func drop(key: String):
@@ -38,7 +53,7 @@ static func begin(key, mode = ""):
 	moving = mode == "moving"
 
 
-static func kind_of_color(c: Color) -> String:
+static func kind_of_color(c: Color, p_world: String = world, p_indoor: bool = indoor) -> String:
 	var hi := maxf(c.r, maxf(c.g, c.b))
 	var lo := minf(c.r, minf(c.g, c.b))
 	var l := (hi + lo) * 0.5
@@ -53,12 +68,12 @@ static func kind_of_color(c: Color) -> String:
 	if s > 0.3:
 		return ""
 	if l < 0.3:
-		return "bunker" if indoor and world != "s5" else "asphalt"
-	return "floor" if indoor else "pave"
+		return "bunker" if p_indoor and p_world != "s5" else "asphalt"
+	return "floor" if p_indoor else "pave"
 
 
-static func surface(kind: String) -> Mtl:
-	var k := kind + ("~" if moving else "") + ("@" + world if indoor else "")
+static func surface(kind: String, p_world: String = world, p_indoor: bool = indoor, p_moving: bool = moving) -> Mtl:
+	var k := kind + ("~" if p_moving else "") + ("@" + p_world if p_indoor else "")
 	if _mats.has(k):
 		return _mats[k]
 	var gd: Material
@@ -73,14 +88,21 @@ static func surface(kind: String) -> Mtl:
 		"fence": gd = Pal.concrete_fence_mat()
 		"water": gd = Pal.water_mat()
 		_: gd = Pal.pavement_mat()
-	if moving and gd is ShaderMaterial and kind in ["grass", "dirt", "asphalt", "pave"]:
-		var m := gd.duplicate() as ShaderMaterial
-		m.shader = Pal.shader("ground_slide")
-		gd = m
-	if indoor and gd is ShaderMaterial and kind in ["floor", "bunker", "pave", "asphalt"]:
+	if p_moving and gd is ShaderMaterial:
+		if kind == "water":
+			var m := gd.duplicate() as ShaderMaterial
+			m.shader = Pal.shader("water_slide")
+			_slide_shaders[m.shader.get_instance_id()] = true
+			gd = m
+		elif kind in ["grass", "dirt", "asphalt", "pave", "floor", "bunker"]:
+			var m := gd.duplicate() as ShaderMaterial
+			m.shader = Pal.shader("ground_slide")
+			_slide_shaders[m.shader.get_instance_id()] = true
+			gd = m
+	if p_indoor and gd is ShaderMaterial and kind in ["floor", "bunker", "pave", "asphalt"]:
 		gd = gd.duplicate()
-		if _ao.has(world):
-			_put_ao(gd, _ao[world])
+		if _ao.has(p_world):
+			_put_ao(gd, _ao[p_world])
 	var r := Mtl.surface(gd)
 	r.name = "tanah-" + k
 	_mats[k] = r
@@ -126,8 +148,10 @@ static func apply_ao(bm):
 
 ## Mengembalikan material permukaan bila benda ini potongan tanah, selain itu null.
 static func pick(o, xf: Transform3D) -> Mtl:
+	if o.get("_g_off"):
+		return null
 	var m: Mtl = o.material
-	if m == null or m.textured or m.kind == "basic" or m.kind == "baked" or m.is_clear() or m.glow_energy() > 0.02:
+	if m == null or m.textured or m.kind == "basic" or m.kind == "baked" or m.is_clear() or m.glow_energy() > 0.02 or m.user_data.get("noGround", false):
 		return null
 	var g = o.geometry
 	if g == null or not g.type in ["box", "plane", "ring", "buffer", "shape", "cylinder"]:
@@ -144,13 +168,43 @@ static func pick(o, xf: Transform3D) -> Mtl:
 		bb = _bounds(a[Mesh.ARRAY_VERTEX])
 	if g.type == "box" and g.xf != Transform3D.IDENTITY:
 		bb = g.xf * bb
-	var s: Vector3 = (xf * bb).size
+	var sx := xf.basis.x.length()
+	var sy := xf.basis.y.length()
+	var sz := xf.basis.z.length()
+	var s: Vector3
+	if (g.type == "box" or g.type == "cylinder") and g.xf == Transform3D.IDENTITY:
+		s = Vector3(bb.size.x * sx, bb.size.y * sy, bb.size.z * sz)
+	elif (g.type == "plane" or g.type == "ring" or g.type == "shape") and g.xf == Transform3D.IDENTITY and absf(xf.basis.z.normalized().y) > 0.9:
+		s = Vector3(bb.size.x * sx, bb.size.z * sz, bb.size.y * sy)
+	else:
+		s = (xf * bb).size
 	if s.x * s.z < 520.0 or minf(s.x, s.z) < 8.0 or s.y > maxf(3.2, minf(s.x, s.z) * 0.16) and g.type != "buffer":
 		return null
-	if absf(xf.basis.y.normalized().y) < 0.9 and g.type != "plane" and g.type != "ring":
+	if absf(xf.basis.y.normalized().y) < 0.9 and g.type != "plane" and g.type != "ring" and g.type != "shape":
 		return null
-	var k := kind_of_color(m.color)
-	return null if k == "" else surface(k)
+	var has_ctx: bool = bool(o.get("_g_has"))
+	var p_world: String = o.get("_g_world") if has_ctx else world
+	var p_indoor: bool = bool(o.get("_g_indoor")) if has_ctx else indoor
+	var p_moving: bool = bool(o.get("_g_moving")) if has_ctx else moving
+	var k := kind_of_color(m.color, p_world, p_indoor)
+	return null if k == "" else surface(k, p_world, p_indoor, p_moving)
+
+
+static func is_slide_mat(gd: Material) -> bool:
+	return gd is ShaderMaterial and gd.shader != null and _slide_shaders.has(gd.shader.get_instance_id())
+
+
+## Mengikat offset awal tekstur ruang-objek sekali saat potongan dunia bergulir masuk pohon,
+## supaya tiap segmen tersambung mulus tanpa perlu pembaruan per frame.
+static func anchor_slide(n: GeometryInstance3D):
+	if n.get("_slide_anchored"):
+		return
+	var gd := n.material_override
+	if not is_slide_mat(gd):
+		return
+	n.set("_slide_anchored", true)
+	var p := n.global_position
+	n.set_instance_shader_parameter("slide_off", Vector2(p.x, p.z))
 
 
 static func _bounds(v: PackedVector3Array) -> AABB:
@@ -164,28 +218,10 @@ static func _bounds(v: PackedVector3Array) -> AABB:
 	return AABB(a, b - a)
 
 
-## Node tanah di dunia yang bergulir: teksturnya harus ikut jalan, bukan diam di dunia.
-static func track(n: GeometryInstance3D):
-	_slides.append([n, NAN, 0.0, 0.0])
+## Dipertahankan untuk kompatibilitas: shader SLIDE kini memakai koordinat ruang objek langsung.
+static func track(_n: GeometryInstance3D):
+	pass
 
 
 static func tick():
-	for e in _slides:
-		var n: GeometryInstance3D = e[0]
-		if not is_instance_valid(n):
-			continue
-		if not n.is_visible_in_tree():
-			e[1] = NAN
-			continue
-		var x := n.global_position.x
-		if is_nan(e[1]):
-			e[1] = x
-			continue
-		var d: float = e[1] - x
-		if absf(d) > 60.0:
-			d = e[3]
-		e[1] = x
-		e[3] = d
-		if d != 0.0:
-			e[2] += d
-			n.set_instance_shader_parameter("slide", e[2])
+	pass

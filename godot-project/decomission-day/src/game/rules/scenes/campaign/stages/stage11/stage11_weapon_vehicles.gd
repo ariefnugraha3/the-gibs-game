@@ -736,7 +736,7 @@ static func fire_mg(rig):
 	rig.shotsInBurst += 1.0
 	group_state(rig.group).shotsFired += 1.0
 	if rig.get("audioT", NAN) <= 0.0:
-		Sfx.play_sfx(Sfx.sfx_tank_mg, 0.34)
+		Sfx.play_sfx(Sfx.sfx_turret_shot, 0.44, 0.90)
 		rig.audioT = c.get("audioGapSec")
 	return true
 
@@ -764,7 +764,7 @@ static func fire_missile(rig):
 	rig.missilesFired += 1.0
 	group_state(rig.group).missilesFired += 1.0
 	rig.weapon.flashMat.opacity = 1.0
-	Sfx.play_sfx(Sfx.sfx_rocket_shot, 0.62)
+	Sfx.play_sfx(Sfx.sfx_missile_launch, 0.62)
 	return true
 
 

@@ -205,10 +205,10 @@ static func key(ev: InputEventKey) -> bool:
 			pause_game()
 		return true
 	if code == KEY_QUOTELEFT:
-		if Dom.over and has_started and not ev.echo:
+		if Dom.over and not ev.echo:
 			if Dom.over.console_open():
 				Dom.over.console(false)
-			elif not St.is_paused and not St.cinematic_active:
+			elif (has_started or St.cinematic_active) and not Dom.over.is_loading() and (not St.is_paused or _shop_active() or St.is_game_over):
 				Dom.over.console(true)
 		return true
 	if Dom.over and Dom.over.console_open():

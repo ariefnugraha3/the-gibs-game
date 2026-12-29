@@ -107,7 +107,7 @@ static func try_dodge():
 	clear_move_target()
 	var fy = Rig.camera.position.y - eye_h_cur
 	Fx.spawn_ground_puff(Rig.camera.position.x, Rig.camera.position.z, 0xb8a58c, 4.5, fy + 0.5)
-	Sfx.play_sfx(Sfx.sfx_melee_swing, 0.32)
+	Sfx.play_sfx(Sfx.sfx_dodge, 0.55)
 
 
 static func set_move_target(x, z):
@@ -164,7 +164,7 @@ static func update_player_movement(dt, step_):
 			St.set_dodge_invuln(false)
 			var ly = Rig.camera.position.y - eye_h_cur
 			Fx.spawn_ground_puff(Rig.camera.position.x, Rig.camera.position.z, 0xb8a58c, 5.5, ly + 0.6)
-			Sfx.play_sfx(Sfx.sfx_footstep, 0.55)
+			Sfx.play_sfx(Sfx.sfx_footstep_land, 0.55)
 			Rig.add_cam_shake(1.4)
 	else:
 		var move_speed = St.player.get("speed") * medkit_mul * step_
@@ -221,7 +221,7 @@ static func update_player_movement(dt, step_):
 		St.player.vy = 0.0
 		St.player.onGround = true
 		if was_airborne:
-			Sfx.play_sfx(Sfx.sfx_footstep, 0.55)
+			Sfx.play_sfx(Sfx.sfx_footstep_land, 0.55)
 	else:
 		St.player.onGround = false
 	eye_h_cur = Cfg.data.player.eyeHeight

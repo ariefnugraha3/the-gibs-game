@@ -18,6 +18,8 @@ const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const Stage9Front = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_front.gd")
 const Stage9FuelDefense = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_fuel_defense.gd")
+const Stage9Interior = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_interior.gd")
+const Stage9Runway = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_runway.gd")
 const Stage9Runtime = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_runtime.gd")
 const Stage9World = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_world.gd")
 const Transition = preload("res://src/game/rules/scenes/campaign/utility/transition.gd")
@@ -30,7 +32,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, robot_structure_claw = true, enemy_bullet_hit_structure = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true, count_stage_robots = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, cheat_skip_to_chapter = true, award_kill = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, robot_structure_claw = true, enemy_bullet_hit_structure = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true, count_stage_robots = true}
 
 
 static func active_sub():
@@ -53,6 +55,7 @@ static func place_supplies():
 
 static func reset_stage():
 	Stage9Runtime.reset_stage9_runtime()
+	Stage9Runtime.set_stage9_completion_hook(func(_a0 = null, _a1 = null, _a2 = null, _a3 = null, _a4 = null): return Transition.begin_stage_transition(SceneMan.stage_scene_for(10.0)))
 	Stage9FuelDefense.reset_stage9_fuel_defense()
 	Stage9World.stage9_set_fuel_pump_on(false)
 	Stage9World.stage9_set_markers([])
@@ -99,6 +102,33 @@ func restart_scene():
 
 func cheat_skip_to_stage(n = null):
 	return Transition.campaign_jump_to_stage(n)
+
+
+func cheat_skip_to_chapter(n = null):
+	if not Kit.is_integer(n) or n < 1.0 or n > 3.0:
+		return null
+	if active_sub():
+		active_sub().exit()
+	Stage9Runtime.clear_stage9_robots()
+	if Stage9Runtime.cine:
+		Stage9Runtime.cleanup_stage9_cine(0.0)
+	Stage9Runtime.reset_stage9_runtime()
+	Stage9Runtime.set_stage9_completion_hook(func(_a0 = null, _a1 = null, _a2 = null, _a3 = null, _a4 = null): return Transition.begin_stage_transition(SceneMan.stage_scene_for(10.0)))
+	Stage9FuelDefense.reset_stage9_fuel_defense()
+	Stage9World.stage9_set_fuel_pump_on(false)
+	Stage9World.stage9_set_markers([])
+	Stage9World.reset_stage9_occluders()
+	if int(n) == 1:
+		Cityscape.enter_city_env(Stage9World.S9_EXTERIOR_ENV)
+		Stage9Runtime.enter_stage9_sub(Stage9Front.front_scene, {fade = false})
+	elif int(n) == 2:
+		Stage9Runtime.set_stage9_phase("interiorCheckin")
+		Stage9Runtime.enter_stage9_sub(Stage9Interior.interior_scene, {fade = false})
+	else:
+		Stage9Runtime.set_stage9_phase("runwayApron")
+		Stage9Runtime.enter_stage9_sub(Stage9Runway.runway_scene, {fade = false})
+	Hud.update_ui()
+	return n
 
 
 func award_kill(_a0 = null):

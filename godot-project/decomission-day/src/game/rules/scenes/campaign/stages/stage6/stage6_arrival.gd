@@ -15,6 +15,7 @@ const Lighting = preload("res://src/game/engine/lighting.gd")
 const Plr = preload("res://src/game/rules/entities/plr.gd")
 const RepairMinigame = preload("res://src/game/rules/scenes/campaign/utility/repair_minigame.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
+const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stage6Hq = preload("res://src/game/rules/scenes/campaign/stages/stage6/stage6_hq.gd")
 const Stage6Runtime = preload("res://src/game/rules/scenes/campaign/stages/stage6/stage6_runtime.gd")
@@ -394,6 +395,8 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s6a_gen")
+	Sfx.stop_ambient_loop("s6a_fab")
 	hide_interaction()
 	Stage6World.set_markers({})
 
@@ -407,6 +410,18 @@ func update_mode(dt = null, _a1 = null):
 	Stage6World.update_machinery(dt, generator_online)
 	Stage6World.update_machine_visual(dt)
 	Stage6World.pulse_markers(dt, elapsed)
+	var gen_v := 0.0
+	for gi in Stage6World.GENERATOR_POINTS.size():
+		if gi < generator_online.size() and generator_online[gi]:
+			var gp = Stage6World.GENERATOR_POINTS[gi]
+			gen_v = maxf(gen_v, Sfx.proximity_vol(gp.x, gp.z, 250.0, 0.38))
+	Sfx.set_ambient_loop("s6a_gen", Sfx.sfx_generator_hum, gen_v)
+	var fab_v := 0.0
+	if hall_awake:
+		for m in Stage6World.stage6_machines():
+			if m.get("alive") and m.get("active"):
+				fab_v = maxf(fab_v, Sfx.proximity_vol(m.x, m.z, 250.0, 0.36))
+	Sfx.set_ambient_loop("s6a_fab", Sfx.sfx_fabricator_hum, fab_v)
 	if Stage6Runtime.phase == "opening":
 		update_opening_cine(dt)
 		return

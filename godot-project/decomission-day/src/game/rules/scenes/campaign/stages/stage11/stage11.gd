@@ -73,7 +73,9 @@ static func reset_stage():
 
 
 static func cheat_skip_to_chapter_(n = null):
-	var target = [null, Stage11Forest.forest_scene, Stage11Surface.surface_scene, Stage11Root.root_scene][n]
+	if not Kit.is_integer(n) or n < 1.0 or n > 3.0:
+		return null
+	var target = Kit.at([null, Stage11Forest.forest_scene, Stage11Surface.surface_scene, Stage11Root.root_scene], n)
 	if not target:
 		return null
 	Kit.opt_call(Kit.g(Kit.or_(Stage11Runtime.sub, Stage11Forest.forest_scene), "exit"), [])

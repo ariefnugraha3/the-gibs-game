@@ -621,6 +621,7 @@ func _next_toast() -> void:
 	_toast_desc.text = str(a.get("description", ""))
 	_toast_panel.visible = true
 	_toast_t = float(Config.section("achievements").get("toastSec", 4.0))
+	AudioManager.play_sfx("achievement", 0.72)
 
 
 func _panel(bg: Color, border: Color, bw: int = 1, rad: int = 4) -> PanelContainer:

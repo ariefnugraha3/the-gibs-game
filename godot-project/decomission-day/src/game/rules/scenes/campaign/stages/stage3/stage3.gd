@@ -992,26 +992,26 @@ static func s3_machine_solid(m, on):
 
 static func s3_deploy_beat(m, phase, lead):
 	if phase == "warn":
-		s3_deploy_sfx(m, Sfx.sfx_robot_spawn, 0.55)
+		s3_deploy_sfx(m, Sfx.sfx_alarm, 0.48)
 		s3_deploy_shake(m, 2.4)
 		s3_bay_puffs(m, Palette.PAL.amberDim, 5.0, 4.0)
 		if lead:
 			Dom.show_stage_msg("WARNING — FABRICATION BAYS UNSEALING UNDER THE FACTORY FLOOR", 4200.0)
 	elif phase == "hatch":
-		s3_deploy_sfx(m, Sfx.sfx_explode, 0.3)
+		s3_deploy_sfx(m, Sfx.sfx_fabricator_deploy, 0.58)
 		s3_deploy_shake(m, 5.5)
 		s3_bay_puffs(m, Palette.PAL.concrete, 9.0, 6.0)
 		Fx.spawn_blood_burst(m.get("cx"), 3.0, m.get("cz"), 0.0, 0.0, 8.0, 0.7, 6.283, Palette.PAL.amberDim)
 	elif phase == "rise":
 		s3_machine_solid(m, true)
-		s3_deploy_sfx(m, Sfx.sfx_robot_spawn, 0.8)
+		Sfx.play_sfx(Sfx.sfx_fabricator_deploy, 0.72 * s3_deploy_falloff(m.get("cx"), m.get("cz")), 0.84)
 		s3_deploy_shake(m, 7.5)
 		Fx.spawn_ground_puff(m.get("cx"), m.get("cz"), Palette.PAL.tech, 17.0, 1.0)
 		Fx.spawn_blood_burst(m.get("cx"), 5.0, m.get("cz"), 0.0, 0.0, 12.0, 1.05, 6.283, Palette.PAL.tech)
 		if lead:
 			Dom.show_stage_msg("ASSEMBLY RIGS RISING — clear the bay platforms!", 4000.0)
 	elif phase == "lock":
-		s3_deploy_sfx(m, Sfx.sfx_explode, 0.45)
+		Sfx.play_sfx(Sfx.sfx_door_close, 0.72 * s3_deploy_falloff(m.get("cx"), m.get("cz")), 0.72)
 		s3_deploy_shake(m, 11.0)
 		s3_bay_puffs(m, Palette.PAL.concrete, 12.0, 8.0)
 		Fx.spawn_blood_burst(m.get("cx"), 4.0, m.get("cz"), 0.0, 0.0, 14.0, 1.2, 6.283, Palette.PAL.hazard)
@@ -1207,6 +1207,7 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s3_fab")
 	Dom.hide_stage_radio_dialogue()
 
 
@@ -1230,6 +1231,11 @@ func update_mode(dt = null, _a1 = null):
 	var pz = Rig.camera.position.z
 	s3_tick_spawns(dt)
 	s3_tick_deploy(dt)
+	var fab_vol := 0.0
+	for m in s3_machines:
+		if m.get("alive") and m.get("deployed"):
+			fab_vol = maxf(fab_vol, Sfx.proximity_vol(m.get("cx"), m.get("cz"), 260.0, 0.36))
+	Sfx.set_ambient_loop("s3_fab", Sfx.sfx_fabricator_hum, fab_vol)
 	if s3_phase == "door":
 		if not s3_hacking:
 			if s3_hack_cd > 0.0:

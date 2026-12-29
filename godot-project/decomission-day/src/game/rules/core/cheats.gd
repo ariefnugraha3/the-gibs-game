@@ -8,6 +8,7 @@ const Dom = preload("res://src/game/engine/dom.gd")
 const Hud = preload("res://src/game/engine/hud.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
 const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
+const Shop = preload("res://src/game/rules/scenes/survival/shop.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Weapons = preload("res://src/game/rules/entities/weapons.gd")
 
@@ -20,12 +21,22 @@ static func _boot():
 	GIVE_WEAPON = [null, null, "shotgun", "rifle", "launcher"]
 
 
+static func _ensure_boot():
+	if GIVE_WEAPON == null or feedback == null:
+		_boot()
+
+
 static func set_feedback(text, ok = true):
+	_ensure_boot()
+	var msg = Kit.s(text)
+	var is_ok = Kit.truthy(ok)
+	feedback = {text = msg, ok = is_ok}
 	if Dom.over:
-		Dom.over.console_note(Kit.s(text), Kit.truthy(ok))
+		Dom.over.console_note(msg, is_ok)
 
 
 static func give_cheat_weapon(w):
+	_ensure_boot()
 	if not Kit.at(Weapons.WEAPON_DEF, w):
 		return null
 	var max_lvl = Kit.or_(Cfg.data.weapons.get("maxWeaponLevel"), 1.0)
@@ -33,8 +44,9 @@ static func give_cheat_weapon(w):
 	var dropped = null
 	if not had:
 		var w2 = St.player.get("weapons")
-		if w2.size() >= Cfg.data.weapons.maxWeapons:
-			var di = Kit.index_of(w2, "pistol") if Kit.index_of(w2, "pistol") >= 0.0 else w2.size() - 1.0
+		if w2.size() >= int(Cfg.data.weapons.maxWeapons):
+			var pidx = int(Kit.index_of(w2, "pistol"))
+			var di = pidx if pidx >= 0 else w2.size() - 1
 			dropped = w2[di]
 			w2.remove_at(di)
 		w2.append(w)
@@ -42,8 +54,16 @@ static func give_cheat_weapon(w):
 		St.sync_owned_from_weapons()
 	St.player.weaponLvl[w] = max_lvl
 	St.player[w].ammo = St.max_ammo_for(w)
+	if Weapons.medkit_mode:
+		Weapons.medkit_mode = false
+		Weapons.medkit_channel = 0.0
+		if Weapons.medkit_hand_mesh:
+			Weapons.medkit_hand_mesh.visible = false
+		Dom.set_medkit_bar(null)
 	Weapons.refresh_owned_weapon()
 	Weapons.start_switch(w)
+	if Shop.is_shop_open():
+		Shop.render()
 	return {
 		weapon = w, lvl = max_lvl, had = had, dropped = dropped,
 		slot = Kit.index_of(St.player.get("weapons"), w) + 1.0,
@@ -52,8 +72,11 @@ static func give_cheat_weapon(w):
 
 
 static func give_cheat_armor(tier):
+	_ensure_boot()
 	var t = Kit.or_((Cfg.data.armor.get("tiers") if Kit.truthy(Cfg.data.get("armor")) else null), [])
-	var t2 = t[tier - 1]
+	if not Kit.is_integer(tier) or tier < 1.0 or int(tier) > t.size():
+		return null
+	var t2 = t[int(tier) - 1]
 	if not t2:
 		return null
 	var prev = Kit.or_(St.player.get("armorLvl"), 0.0)
@@ -61,10 +84,13 @@ static func give_cheat_armor(tier):
 	St.player.armorMax = t2.get("durability")
 	St.player.armor = St.player.get("armorMax")
 	Hud.update_ui()
+	if Shop.is_shop_open():
+		Shop.render()
 	return {tier = tier, prev = prev, durability = t2.get("durability"), reduce = Kit.or_(t2.get("reduce"), 0.0)}
 
 
 static func run_cheat_command(cmd):
+	_ensure_boot()
 	feedback = {text = "", ok = true}
 	run_command(cmd)
 	return feedback
@@ -74,9 +100,13 @@ static func cheat_num(c, prefix):
 	if not c.begins_with(prefix):
 		return -1.0
 	var s = Kit.substr(c, Kit.len_of(prefix))
-	if not Kit.len_of(s) or "." in s:
+	if s.is_empty():
 		return -1.0
-	var n = Kit.to_num(s)
+	for i in s.length():
+		var code = s.unicode_at(i)
+		if code < 48 or code > 57:
+			return -1.0
+	var n = float(s.to_int())
 	return n if Kit.is_integer(n) and n >= 0.0 else -1.0
 
 
@@ -84,17 +114,19 @@ static func stage_arg(c):
 	if not c.begins_with("skip-to-stage-"):
 		return [-1.0, -1.0]
 	var p = Kit.substr(c, 14.0).split("-ch-")
-	if p.size() > 2.0:
+	if p.size() > 2:
 		return [-1.0, -1.0]
 	var n = cheat_num(p[0], "")
-	if p.size() == 1.0:
+	if p.size() == 1:
 		return [n, -1.0]
 	var ch = cheat_num(p[1], "")
 	return [-1.0, -1.0] if ch < 0.0 else [n, ch]
 
 
 static func run_command(cmd):
-	var c = cmd.to_lower()
+	_ensure_boot()
+	var raw = Kit.s(cmd).strip_edges()
+	var c = raw.to_lower()
 	if c == "god-mode" or c == "more-money" or cheat_num(c, "give-weapon-") >= 0.0 or cheat_num(c, "give-armor-") >= 0.0 or cheat_num(c, "skip-to-wave-") >= 0.0 or stage_arg(c)[0] >= 0.0:
 		Achv.invalidate_achievement_run()
 	if c == "god-mode":
@@ -103,14 +135,19 @@ static func run_command(cmd):
 	elif c == "more-money":
 		St.add_score(100000.0)
 		Hud.update_ui()
+		if Shop.is_shop_open():
+			Shop.render()
 		set_feedback("+100000 score - buy anything in the Field Shop!")
 	elif cheat_num(c, "give-weapon-") >= 0.0:
-		var w = GIVE_WEAPON[cheat_num(c, "give-weapon-")]
+		var w = Kit.at(GIVE_WEAPON, cheat_num(c, "give-weapon-"))
 		if not w:
 			set_feedback("No such weapon - use give-weapon-2 (Shotgun), -3 (Assault Rifle) or -4 (Rocket Launcher)", false)
 		else:
 			var r = give_cheat_weapon(w)
-			set_feedback("%s Lv%s %s in slot %s (ammo full)" % [r.get("label"), Kit.s(r.get("lvl")), "restocked" if r.get("had") else "added", Kit.s(r.get("slot"))] + (" - dropped %s" % [Weapons.WEAPON_DEF[r.get("dropped")].get("name")] if Kit.truthy(r.get("dropped")) else "") + " - close the console, it is already drawn")
+			if r == null:
+				set_feedback("No such weapon - use give-weapon-2 (Shotgun), -3 (Assault Rifle) or -4 (Rocket Launcher)", false)
+			else:
+				set_feedback("%s Lv%s %s in slot %s (ammo full)" % [r.get("label"), Kit.s(r.get("lvl")), "restocked" if r.get("had") else "added", Kit.s(r.get("slot"))] + (" - dropped %s" % [Weapons.WEAPON_DEF[r.get("dropped")].get("name")] if Kit.truthy(r.get("dropped")) else "") + " - close the console, it is already drawn")
 	elif cheat_num(c, "give-armor-") >= 0.0:
 		var n = cheat_num(c, "give-armor-")
 		var r = give_cheat_armor(n)
@@ -153,4 +190,4 @@ static func run_command(cmd):
 		else:
 			set_feedback("skip-to-stage only works in Campaign mode", false)
 	elif c:
-		set_feedback("Unknown command: " + Kit.s(cmd), false)
+		set_feedback("Unknown command: " + raw, false)

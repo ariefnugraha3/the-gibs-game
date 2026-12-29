@@ -39,6 +39,7 @@ static func world_key_for(id, n):
 static func set_scene(next_scene, opts = {}):
 	if active_scene and active_scene.has_hook("exit"):
 		active_scene.exit()
+	AudioManager.stop_ambient_loops()
 	Dom.hide_boss_hud()
 	var is_campaign_stage = stage_no_of(next_scene) > 0.0
 	var world_key = world_key_for((next_scene.id() if next_scene else null), stage_no_of(next_scene))

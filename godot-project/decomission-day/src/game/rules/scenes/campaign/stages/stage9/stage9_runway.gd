@@ -16,6 +16,7 @@ const Kit = preload("res://src/game/engine/kit.gd")
 const Lighting = preload("res://src/game/engine/lighting.gd")
 const Plr = preload("res://src/game/rules/entities/plr.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
+const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stage9FuelDefense = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_fuel_defense.gd")
 const Stage9Runtime = preload("res://src/game/rules/scenes/campaign/stages/stage9/stage9_runtime.gd")
@@ -57,6 +58,7 @@ static func finish_fueling():
 	if Stage9Runtime.phase != "fueling" or Stage9Runtime.fuel_t < Cfg.data.campaign.stage9.fuel.durationSec:
 		return
 	Stage9Runtime.set_stage9_phase("board")
+	Sfx.stop_ambient_loop("s9_pump")
 	Stage9FuelDefense.end_stage9_fuel_defense()
 	Stage9World.stage9_set_markers(["board"])
 	Stage9Runtime.queue_stage9_dialogue("fuelFull")
@@ -92,6 +94,7 @@ static func start_takeoff():
 	if Avatar.avatar_group:
 		Avatar.avatar_group.visible = false
 	Stage9Runtime.queue_stage9_dialogue("departure")
+	Sfx.play_sfx(Sfx.sfx_aircraft_takeoff, 0.82)
 	Rig.set_cine_focus(Stage9World.stage9_transport().position.x, Stage9World.stage9_transport().position.z, true)
 	Dom.show_cutscene_skip(func(): return finish_takeoff(true))
 
@@ -169,6 +172,7 @@ func enter(_a0 = null):
 
 
 func exit():
+	Sfx.stop_ambient_loop("s9_pump")
 	if Kit.g(Stage9Runtime.cine, "kind") == "takeoff":
 		Stage9Runtime.cleanup_stage9_cine(0.0)
 	if Avatar.avatar_group:
@@ -179,8 +183,11 @@ func exit():
 
 func update_mode(dt = null, _a1 = null):
 	if Kit.g(Stage9Runtime.cine, "kind") == "takeoff":
+		Sfx.stop_ambient_loop("s9_pump")
 		update_takeoff(dt)
 	else:
+		var pump_v := Sfx.proximity_vol(Stage9World.S9_PUMP_STAND.x, Stage9World.S9_PUMP_STAND.z, 280.0, 0.45) if Stage9Runtime.phase == "fueling" else 0.0
+		Sfx.set_ambient_loop("s9_pump", Sfx.sfx_fuel_pump, pump_v)
 		Stage9World.stage9_update_world(dt, Stage9Runtime.stage_elapsed, float(Stage9Runtime.fuel_t) / Cfg.data.campaign.stage9.fuel.durationSec if Cfg.data.campaign.stage9.fuel.durationSec > 0.0 else 1.0, Stage9Runtime.fuel_pump_on, 1.0 if Stage9Runtime.complete else 0.0)
 		if not Stage9Runtime.complete:
 			update_objective(dt)

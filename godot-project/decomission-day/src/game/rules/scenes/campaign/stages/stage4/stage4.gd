@@ -166,7 +166,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, lights_key = true, enter = true, restart_scene = true, award_kill = true, cheat_skip_to_stage = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, cam_bounds = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, lights_key = true, enter = true, exit = true, restart_scene = true, award_kill = true, cheat_skip_to_stage = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, cam_bounds = true, bullet_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func clear_of_zones(x0, x1, z0, z1):
@@ -1103,6 +1103,20 @@ func enter(_a0 = null):
 	St.player.onGround = true
 	Dom.show_stage_msg("CLEAR THE HIGHWAY — REACH THE TOWN SQUARE")
 	Hud.update_ui()
+
+
+func exit():
+	if intro:
+		intro.reset.call()
+	if outro:
+		outro.reset.call()
+	if tank:
+		Tank.dispose_tank(tank)
+		tank = null
+	arena_locked = false
+	Dom.hide_boss_hud()
+	Dom.hide_stage_radio_dialogue()
+	Sfx.stop_music()
 
 
 func restart_scene():

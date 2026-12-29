@@ -774,17 +774,21 @@ static func try_switch_key(key):
 	if switch_anim >= 0.0 or melee_t > 0.0:
 		return
 	var w = Kit.or_(St.player.get("weapons"), [])
+	if not w.size():
+		return
 	var target = null
 	if key == "1":
-		target = w[0]
+		target = Kit.at(w, 0.0)
 	elif key == "2":
-		target = w[1]
+		target = Kit.at(w, 1.0)
 	elif key == "3":
-		target = w[2]
+		target = Kit.at(w, 2.0)
 	else:
-		var idx = Kit.index_of(w, current_weapon)
+		var idx = int(Kit.index_of(w, current_weapon))
+		if idx < 0:
+			idx = 0
 		for n in range(1, w.size() + 1):
-			var t = w[fmod(idx + n, w.size())]
+			var t = w[(idx + n) % w.size()]
 			if t:
 				target = t
 				break
@@ -1011,6 +1015,55 @@ static func weapon_fire_delay(w, lvl = null):
 	return v if v != null else wc.get("fireDelayMs")
 
 
+static func weapon_fire_sfx(w: String, lvl: float) -> Dictionary:
+	var l := int(clampf(roundf(lvl), 0.0, 4.0))
+	match w:
+		"pistol":
+			if l <= 0:
+				return {key = Sfx.sfx_pistol, vol = 0.72, rate = 1.00}
+			elif l == 1:
+				return {key = Sfx.sfx_pistol_t2, vol = 0.76, rate = 1.04}
+			elif l == 2:
+				return {key = Sfx.sfx_pistol_t2, vol = 0.80, rate = 0.96}
+			elif l == 3:
+				return {key = Sfx.sfx_pistol_t3, vol = 0.86, rate = 1.02}
+			else:
+				return {key = Sfx.sfx_pistol_t3, vol = 0.92, rate = 0.94}
+		"shotgun":
+			if l <= 0:
+				return {key = Sfx.sfx_shotgun, vol = 0.80, rate = 1.02}
+			elif l == 1:
+				return {key = Sfx.sfx_shotgun, vol = 0.84, rate = 0.95}
+			elif l == 2:
+				return {key = Sfx.sfx_shotgun_t2, vol = 0.88, rate = 1.00}
+			elif l == 3:
+				return {key = Sfx.sfx_shotgun_t3, vol = 0.90, rate = 1.03}
+			else:
+				return {key = Sfx.sfx_shotgun_t3, vol = 0.95, rate = 0.95}
+		"launcher":
+			if l <= 0:
+				return {key = Sfx.sfx_launcher_shot, vol = 0.82, rate = 1.02}
+			elif l == 1:
+				return {key = Sfx.sfx_launcher_shot, vol = 0.86, rate = 0.95}
+			elif l == 2:
+				return {key = Sfx.sfx_launcher_t2, vol = 0.90, rate = 1.00}
+			elif l == 3:
+				return {key = Sfx.sfx_rocket_shot, vol = 0.92, rate = 1.02}
+			else:
+				return {key = Sfx.sfx_rocket_t2, vol = 0.96, rate = 0.96}
+		_:
+			if l <= 0:
+				return {key = Sfx.sfx_shoot, vol = 0.70, rate = 1.00}
+			elif l == 1:
+				return {key = Sfx.sfx_rifle_t2, vol = 0.74, rate = 1.04}
+			elif l == 2:
+				return {key = Sfx.sfx_rifle_t2, vol = 0.78, rate = 0.96}
+			elif l == 3:
+				return {key = Sfx.sfx_rifle_t3, vol = 0.82, rate = 1.03}
+			else:
+				return {key = Sfx.sfx_rifle_t3, vol = 0.88, rate = 0.95}
+
+
 static func update_shooting():
 	if grenade_mode or medkit_mode or Plr.dodge_active:
 		return
@@ -1056,7 +1109,9 @@ static func update_shooting():
 			})
 			St.stats.shots += 1.0
 		gun_heat = minf(1.0, gun_heat + Cfg.data.weapons.heatPerShot)
-		Sfx.play_sfx(Sfx.sfx_pistol if current_weapon == "pistol" else Sfx.sfx_shotgun if current_weapon == "shotgun" else (Sfx.sfx_rocket_shot if is_rocket else Sfx.sfx_launcher_shot) if is_launcher else Sfx.sfx_shoot)
+		var cur_lvl = float(St.player.get("weaponLvl")[current_weapon]) if St.player.get("weaponLvl") != null and Kit.at(St.player.get("weaponLvl"), current_weapon) != null else 0.0
+		var fire_snd := weapon_fire_sfx(str(current_weapon), cur_lvl)
+		Sfx.play_sfx(fire_snd.key, fire_snd.vol, fire_snd.rate)
 		wpn.ammo -= 1.0
 		St.player.lastShot = Kit.now()
 		gun_recoil = 1.0

@@ -1773,8 +1773,7 @@ static func start_opening():
 static func start_vehicle_loop():
 	if Kit.truthy(vehicle_loop):
 		return
-	vehicle_loop = Sfx.play_loop_sfx(Sfx.sfx_tank_move, 0.16)
-	vehicle_loop.playbackRate = 1.55
+	vehicle_loop = Sfx.play_loop_sfx(Sfx.sfx_tactical_vehicle, 0.32)
 
 
 static func start_outro():

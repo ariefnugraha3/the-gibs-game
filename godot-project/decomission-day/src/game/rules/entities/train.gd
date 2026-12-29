@@ -191,6 +191,7 @@ static func build_car(m, i, cx, cz, wheels):
 
 
 static func build_military_train_mesh(base_x, base_z = 0.0):
+	Tex.ground_off()
 	var m = mats()
 	var group = Grp.new()
 	var cars = []
@@ -208,6 +209,7 @@ static func build_military_train_mesh(base_x, base_z = 0.0):
 		group = group, baseX = base_x, baseZ = base_z, cars = cars, wheels = wheels, doors = doors,
 		wheelPhase = 0.0, M = m,
 	}
+	Tex.ground_on()
 	return group.user_data.get("train")
 
 
@@ -244,7 +246,7 @@ static func bz(r):
 
 
 static func build_bandung_terminal(m):
-	Tex.ground_mode("s5b", "")
+	Tex.ground_mode("s5b", "moving")
 	var g = Grp.new()
 	var cols = Kit.len_of(BANDUNG_MAP[0])
 	mesh(g, Geo.box(cols * B_CELL, 2.0, 6.0 * B_CELL), m.get("panel"), bx(15.5), -0.4, bz(12.5))

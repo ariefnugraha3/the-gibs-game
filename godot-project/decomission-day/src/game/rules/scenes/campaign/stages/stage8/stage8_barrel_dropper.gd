@@ -16,6 +16,7 @@ const Palette = preload("res://src/game/engine/palette_.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
+const Tex = preload("res://src/game/engine/tex.gd")
 const VehicleWreck = preload("res://src/game/rules/entities/vehicle_wreck.gd")
 
 const BARREL_DROPPER_DIMENSIONS := {length = 5.9, width = 2.35, height = 2.6}
@@ -54,6 +55,7 @@ static func cargo_count():
 
 
 static func build_barrel_dropper_mesh(scale_ = 7.0):
+	Tex.ground_off()
 	if scale_ == null:
 		scale_ = 7.0
 	var group = Grp.new()
@@ -130,6 +132,7 @@ static func build_barrel_dropper_mesh(scale_ = 7.0):
 	var sx = RATIO.x * scale_
 	var sy = RATIO.y * scale_
 	group.scale = Vector3(sx, sy, RATIO.z * scale_)
+	Tex.ground_on()
 	return {
 		group = group, cargo = cargo, gate = gate, warn = warn, wheels = wheels, mats = m,
 		dropAnchor = {x = (bed_x - 1.72) * sx, y = 1.52 * sy},

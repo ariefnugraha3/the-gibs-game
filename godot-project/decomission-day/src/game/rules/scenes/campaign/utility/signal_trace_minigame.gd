@@ -11,6 +11,7 @@ const Plr = preload("res://src/game/rules/entities/plr.gd")
 const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
 const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
+const Transition = preload("res://src/game/rules/scenes/campaign/utility/transition.gd")
 
 const FINISH_MS := 850.0
 const ALARM_MS := 1150.0
@@ -45,7 +46,7 @@ static func _boot():
 
 
 func _init():
-	_hk = {id = true, enter = true, restart_scene = true, shop_active = true, shop_key = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, enter = true, exit = true, restart_scene = true, cheat_skip_to_stage = true, shop_active = true, shop_key = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func wrap01(v):
@@ -161,8 +162,8 @@ static func lose():
 		return
 	phase = "lost"
 	stop_tick()
-	Sfx.play_sfx(Sfx.sfx_empty)
-	Sfx.play_sfx(Sfx.sfx_robot_spawn, 0.9)
+	Sfx.play_sfx(Sfx.sfx_hack_error, 0.7)
+	Sfx.play_sfx(Sfx.sfx_alarm, 0.85)
 	show_banner("TRACE LOST - ALARM TRIGGERED", "bad")
 	finish_timer = Kit.after(ALARM_MS, func(): return finish("fail"))
 
@@ -174,10 +175,10 @@ static func signal_lock():
 	if result == "none":
 		return false
 	if result == "miss":
-		Sfx.play_sfx(Sfx.sfx_empty, 0.65)
+		Sfx.play_sfx(Sfx.sfx_hack_error, 0.65)
 		show_banner("CAPTURE MISSED - CARRIER REVERSED", "bad")
 	else:
-		Sfx.play_sfx(Sfx.sfx_switch, 0.7)
+		Sfx.play_sfx(Sfx.sfx_signal_lock, 0.72)
 		show_banner(sub_text, "")
 	paint()
 	if result == "won":
@@ -278,8 +279,25 @@ func enter(_a0 = null):
 	start_tick()
 
 
+func exit():
+	open = false
+	phase = "idle"
+	stop_tick()
+	if finish_timer:
+		Kit.cancel(finish_timer)
+		finish_timer = 0.0
+	game = null
+	cb = null
+	prev_scene = null
+	Dom.close_modal()
+
+
 func restart_scene():
 	return SceneMan.stage_scene_for(1.0)
+
+
+func cheat_skip_to_stage(n = null):
+	return Transition.campaign_jump_to_stage(n)
 
 
 func shop_active():

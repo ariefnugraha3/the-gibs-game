@@ -483,7 +483,7 @@ static func run_cutscene(dt):
 		face_action(HELI_POS.x, HELI_POS.z)
 		if k >= 1.0:
 			tank.parts.cannonFlash.material.opacity = 1.0
-			Sfx.play_sfx(Sfx.sfx_explode)
+			Sfx.play_sfx(Sfx.sfx_tank_cannon, 0.95)
 			Rig.add_cam_shake(3.4)
 			TimeScale.add_hit_stop(0.3, 0.32)
 			cine.shell = Msh.new(St.GEO.get("grenade"), Mtl.lambert({color = 0x2b2b2b, emissive = 0x883300}))

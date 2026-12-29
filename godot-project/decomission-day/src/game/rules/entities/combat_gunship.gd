@@ -110,6 +110,7 @@ static func telegraph_texture():
 
 
 static func build_combat_gunship_mesh(scale_ = 4.8):
+	Tex.ground_off()
 	if scale_ == null:
 		scale_ = 4.8
 	var group = Grp.new()
@@ -236,6 +237,7 @@ static func build_combat_gunship_mesh(scale_ = 4.8):
 	var sensor = mk(sensor_rig, Geo.sphere(0.52, 12.0, 9.0), m.get("sensor"), 0.0, 0.0, 0.0)
 	mk(sensor_rig, Geo.cylinder(0.28, 0.28, 0.16, 10.0), m.get("dark"), -0.46, 0.0, 0.0, 0.0, 0.0, PI / 2.0)
 	group.scale = Vector3.ONE * scale_
+	Tex.ground_on()
 	return {
 		group = group, rotor = rotor, rotorBlur = rotor_blur, tailRotor = tail_rotor, turret = turret,
 		gatling = gatling, sensorRig = sensor_rig, sensor = sensor, mgMuzzle = mg_muzzle,
@@ -412,7 +414,7 @@ static func fire_mg(g, ctx):
 		dmg = c.get("mgDamage"), monasDmg = 0.0, px = sx, py = sy, pz = sz, source = "gunship",
 	})
 	p.muzzleFlash.material.opacity = 1.0
-	Sfx.play_sfx(Sfx.sfx_tank_mg, 0.5)
+	Sfx.play_sfx(Sfx.sfx_gunship_mg, 0.5)
 
 
 static func fire_cannon(g, ctx):
@@ -437,7 +439,7 @@ static func fire_cannon(g, ctx):
 	s.vy = dy * k
 	s.vz = dz * k
 	p.muzzleFlash.material.opacity = 1.0
-	Sfx.play_sfx(Sfx.sfx_tank_mortar, 0.75)
+	Sfx.play_sfx(Sfx.sfx_gunship_cannon, 0.75)
 	Rig.add_cam_shake(1.8)
 
 
@@ -458,7 +460,7 @@ static func fire_missile(g):
 	var rail = p.get("missileRails")[fmod(slot, p.get("missileRails").size())]
 	_wp = rail.world_pos()
 	m.mesh.position = _wp
-	Sfx.play_sfx(Sfx.sfx_rocket_shot, 0.75)
+	Sfx.play_sfx(Sfx.sfx_missile_launch, 0.75)
 
 
 static func update_attacks(g, dt, ctx):
