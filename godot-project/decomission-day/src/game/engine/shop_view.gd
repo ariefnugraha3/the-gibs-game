@@ -293,10 +293,12 @@ func _foot(v: VBoxContainer, prompt: bool) -> void:
 	hint.flat = true
 	hint.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hint.focus_mode = Control.FOCUS_NONE
-	hint.text = "TAP HERE  UNDO LAST PURCHASE" if SceneRouter.is_touch_active() else "RIGHT CLICK  UNDO LAST PURCHASE"
-	hint.add_theme_font_override("font", Pal.font_regular())
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color("#6f7883"))
+	var touch_on := SceneRouter.is_touch_active()
+	hint.text = "TAP HERE — UNDO LAST PURCHASE" if touch_on else "RIGHT CLICK  UNDO LAST PURCHASE"
+	hint.custom_minimum_size = Vector2(220, 36) if touch_on else Vector2.ZERO
+	hint.add_theme_font_override("font", Pal.font_black() if touch_on else Pal.font_regular())
+	hint.add_theme_font_size_override("font_size", 13 if touch_on else 11)
+	hint.add_theme_color_override("font_color", Color("#b8c0ca") if touch_on else Color("#6f7883"))
 	hint.pressed.connect(func(): api.undo.call())
 	m.add_child(hint)
 	var n := _cta(str(_s.nextLabel).replace("▶", "").strip_edges().to_upper() + "   >>", func(): api.next.call(), Vector2(270, 50))

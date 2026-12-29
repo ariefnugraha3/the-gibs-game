@@ -206,7 +206,7 @@ func frame(dt_real: float) -> void:
 	GameState.cinematic_active = St.cinematic_active
 	var dt: float = dt_real * TimeScale.global_time_scale()
 	_t += dt_real
-	Inp.pump_touch(hud.touch_controls)
+	Inp.pump_touch(hud.touch_controls, dt_real)
 	Inp.update_topdown_aim()
 	Game.update_game(dt, dt * 60.0, _t, dt_real)
 	AsciiCine.tick(dt_real)
@@ -223,7 +223,7 @@ func frame(dt_real: float) -> void:
 func _input(ev: InputEvent) -> void:
 	if not _live:
 		return
-	if ev is InputEventMouseMotion:
+	if ev is InputEventMouseMotion and not SceneRouter.is_touch_active():
 		if not St.cinematic_active:
 			Inp.cursor = ev.position
 	elif ev is InputEventMouseButton and not SceneRouter.is_touch_active():

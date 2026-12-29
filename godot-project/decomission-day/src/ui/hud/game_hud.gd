@@ -9,7 +9,10 @@ const Cfg = preload("res://src/game/engine/cfg.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
 const Inp = preload("res://src/game/engine/inp.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
+const Modals = preload("res://src/game/engine/modals.gd")
+const Plr = preload("res://src/game/rules/entities/plr.gd")
 const Rig = preload("res://src/game/engine/rig.gd")
+const SceneMan = preload("res://src/game/rules/core/scene_man.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Weapons = preload("res://src/game/rules/entities/weapons.gd")
 
@@ -68,6 +71,17 @@ var _play_nodes: Array[Control] = []
 var _epilogue := false
 var _bars_on := false
 
+var _bars_box: VBoxContainer
+var _stats_box: VBoxContainer
+var _touch_inv_wrap: Control
+var _air_mode := false
+var _bombs_cnt := 0
+var _touch_layout_on := false
+var _last_radar_vis := false
+var _last_modal_up := false
+var _last_paused := false
+var _last_over := false
+
 var _toast_panel: PanelContainer
 var _toast_name: Label
 var _toast_desc: Label
@@ -80,6 +94,20 @@ func _ready() -> void:
 	layer = 10
 	_build_ui()
 	AchievementManager.achievement_unlocked.connect(_on_achievement_unlocked)
+	SceneRouter.touch_mode_changed.connect(_on_touch_mode_changed)
+	get_viewport().size_changed.connect(_apply_layout)
+	_apply_layout()
+
+
+func _exit_tree() -> void:
+	if AchievementManager.achievement_unlocked.is_connected(_on_achievement_unlocked):
+		AchievementManager.achievement_unlocked.disconnect(_on_achievement_unlocked)
+	if SceneRouter.touch_mode_changed.is_connected(_on_touch_mode_changed):
+		SceneRouter.touch_mode_changed.disconnect(_on_touch_mode_changed)
+
+
+func _on_touch_mode_changed(_active: bool) -> void:
+	_apply_layout()
 
 
 func _build_ui() -> void:
@@ -196,7 +224,8 @@ func _build_ui() -> void:
 	_play_nodes.append(_radar_ctrl)
 
 	# Kiri bawah: Armor, Health, Stamina
-	var bars_box := VBoxContainer.new()
+	_bars_box = VBoxContainer.new()
+	var bars_box := _bars_box
 	bars_box.anchor_top = 1.0; bars_box.anchor_bottom = 1.0
 	bars_box.offset_left = 22; bars_box.offset_right = 272
 	bars_box.offset_top = -152; bars_box.offset_bottom = -20
@@ -231,7 +260,8 @@ func _build_ui() -> void:
 	bars_box.add_child(_sta_row)
 
 	# Kanan bawah: Money + Inventory + Ammo
-	var stats_box := VBoxContainer.new()
+	_stats_box = VBoxContainer.new()
+	var stats_box := _stats_box
 	stats_box.anchor_left = 1.0; stats_box.anchor_right = 1.0
 	stats_box.anchor_top = 1.0; stats_box.anchor_bottom = 1.0
 	stats_box.offset_left = -280; stats_box.offset_right = -22
@@ -260,8 +290,25 @@ func _build_ui() -> void:
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot.custom_minimum_size = Vector2(56, 40)
+		var slot_idx := i
+		slot.tap_cb = func():
+			if slot_idx < 3:
+				Inp.weapon_key(str(slot_idx + 1))
+			else:
+				Inp.medkit()
 		_inv_row.add_child(slot)
 		_inv_slots.append(slot)
+
+	# Wadah slot senjata bawah-tengah khusus mode sentuh (bebas tumpang tindih dengan stik)
+	_touch_inv_wrap = Control.new()
+	_touch_inv_wrap.anchor_left = 0.5; _touch_inv_wrap.anchor_right = 0.5
+	_touch_inv_wrap.anchor_top = 1.0; _touch_inv_wrap.anchor_bottom = 1.0
+	_touch_inv_wrap.offset_left = -132; _touch_inv_wrap.offset_right = 132
+	_touch_inv_wrap.offset_top = -66; _touch_inv_wrap.offset_bottom = -16
+	_touch_inv_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_inv_wrap.visible = false
+	add_child(_touch_inv_wrap)
+	_play_nodes.append(_touch_inv_wrap)
 
 	_ammo_panel = _slab_panel(Color(0.02, 0.028, 0.042, 0.86), Color(0.8, 0.84, 0.88, 0.7), 1, 8.0)
 	stats_box.add_child(_ammo_panel)
@@ -374,6 +421,7 @@ func _build_ui() -> void:
 	touch_controls.melee_pressed.connect(func(): Inp.melee())
 	touch_controls.medkit_pressed.connect(func(): Inp.medkit())
 	touch_controls.cycle_weapon_pressed.connect(func(): Inp.weapon_key("q"))
+	touch_controls.quick_fire_pressed.connect(func(): Inp.quick_fire())
 	touch_controls.bomb_pressed.connect(func(): Inp.pointer(MOUSE_BUTTON_RIGHT, true); Inp.pointer(MOUSE_BUTTON_RIGHT, false))
 	add_child(touch_controls)
 
@@ -392,6 +440,93 @@ func _build_ui() -> void:
 	_toast_name = _lbl("", 15, Pal.WHITE, f_blk)
 	_toast_desc = _lbl("", 12, Pal.STEEL, f_reg)
 	tv.add_child(_toast_name); tv.add_child(_toast_desc)
+
+
+func _apply_layout() -> void:
+	if _bars_box == null or _stats_box == null or _inv_row == null or touch_controls == null:
+		return
+	var touch := SceneRouter.is_touch_active()
+	_touch_layout_on = touch
+	if not touch:
+		_radar_ctrl.position = Vector2(20, 20)
+		_radar_ctrl.size = Vector2(146, 146)
+		_bars_box.anchor_left = 0.0; _bars_box.anchor_right = 0.0
+		_bars_box.anchor_top = 1.0; _bars_box.anchor_bottom = 1.0
+		_bars_box.offset_left = 22; _bars_box.offset_right = 272
+		_bars_box.offset_top = -152; _bars_box.offset_bottom = -20
+		_bars_box.add_theme_constant_override("separation", 6)
+		_hp_num.add_theme_font_size_override("font_size", 24)
+		_ammo_cnt_lbl.add_theme_font_size_override("font_size", 32)
+		_wave_lbl.add_theme_font_size_override("font_size", 16)
+		_radio_box.custom_minimum_size.x = 680
+		_stats_box.anchor_left = 1.0; _stats_box.anchor_right = 1.0
+		_stats_box.anchor_top = 1.0; _stats_box.anchor_bottom = 1.0
+		_stats_box.offset_left = -280; _stats_box.offset_right = -22
+		_stats_box.offset_top = -186; _stats_box.offset_bottom = -20
+		_stats_box.add_theme_constant_override("separation", 6)
+		if _inv_row.get_parent() != _stats_box:
+			_inv_row.get_parent().remove_child(_inv_row)
+			_stats_box.add_child(_inv_row)
+			_stats_box.move_child(_inv_row, 1)
+		_inv_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		_inv_row.add_theme_constant_override("separation", 3)
+		for i in _inv_slots.size():
+			_inv_slots[i].visible = true
+			_inv_slots[i].custom_minimum_size = Vector2(56, 40)
+			_inv_slots[i].mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_touch_inv_wrap.visible = false
+		_feed.anchor_top = 1.0; _feed.anchor_bottom = 1.0
+		_feed.offset_left = 24; _feed.offset_right = 520
+		_feed.offset_top = -330; _feed.offset_bottom = -172
+		_feed.alignment = BoxContainer.ALIGNMENT_END
+		_toast_panel.offset_top = 74; _toast_panel.offset_bottom = 148
+		_bomb_box.visible = _air_mode
+		return
+
+	# Tata letak khusus sentuh/HP: bebas tumpang tindih dengan stik & aman dari notch
+	var sa := touch_controls.safe_insets()
+	_radar_ctrl.position = Vector2(sa.x, sa.y + 4.0)
+	_radar_ctrl.size = Vector2(102, 102)
+	_last_radar_vis = _radar_ctrl.visible
+	var bx := sa.x + (110.0 if _radar_ctrl.visible else 2.0)
+	_bars_box.anchor_left = 0.0; _bars_box.anchor_right = 0.0
+	_bars_box.anchor_top = 0.0; _bars_box.anchor_bottom = 0.0
+	_bars_box.offset_left = bx; _bars_box.offset_right = bx + 188.0
+	_bars_box.offset_top = sa.y + 4.0; _bars_box.offset_bottom = sa.y + 110.0
+	_bars_box.add_theme_constant_override("separation", 3)
+	_hp_num.add_theme_font_size_override("font_size", 18)
+	_ammo_cnt_lbl.add_theme_font_size_override("font_size", 24)
+	_wave_lbl.add_theme_font_size_override("font_size", 13)
+	_radio_box.custom_minimum_size.x = 560
+
+	var right_pad := sa.z + (134.0 if OS.get_name() == "Web" else 72.0)
+	_stats_box.anchor_left = 1.0; _stats_box.anchor_right = 1.0
+	_stats_box.anchor_top = 0.0; _stats_box.anchor_bottom = 0.0
+	_stats_box.offset_right = -right_pad
+	_stats_box.offset_left = -(right_pad + 186.0)
+	_stats_box.offset_top = sa.y + 4.0; _stats_box.offset_bottom = sa.y + 112.0
+	_stats_box.add_theme_constant_override("separation", 4)
+
+	_touch_inv_wrap.offset_left = -132; _touch_inv_wrap.offset_right = 132
+	_touch_inv_wrap.offset_top = -(sa.w + 58.0); _touch_inv_wrap.offset_bottom = -(sa.w + 8.0)
+	if _inv_row.get_parent() != _touch_inv_wrap:
+		_inv_row.get_parent().remove_child(_inv_row)
+		_touch_inv_wrap.add_child(_inv_row)
+	_inv_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_inv_row.add_theme_constant_override("separation", 6)
+	for i in 3:
+		_inv_slots[i].visible = true
+		_inv_slots[i].custom_minimum_size = Vector2(82, 48)
+		_inv_slots[i].mouse_filter = Control.MOUSE_FILTER_STOP
+	_inv_slots[3].visible = false
+	_touch_inv_wrap.visible = not _air_mode and not _hidden()
+
+	_feed.anchor_top = 0.0; _feed.anchor_bottom = 0.0
+	_feed.offset_left = sa.x + 4.0; _feed.offset_right = sa.x + 420.0
+	_feed.offset_top = sa.y + 116.0; _feed.offset_bottom = sa.y + 236.0
+	_feed.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_toast_panel.offset_top = sa.y + 118.0; _toast_panel.offset_bottom = sa.y + 190.0
+	_bomb_box.visible = false
 
 
 func _process(dt: float) -> void:
@@ -417,11 +552,43 @@ func _process(dt: float) -> void:
 		_toast_t -= dt
 		if _toast_t <= 0.0:
 			_next_toast()
+	var touch := SceneRouter.is_touch_active()
+	if touch != _touch_layout_on or (touch and _radar_ctrl != null and _radar_ctrl.visible != _last_radar_vis):
+		_apply_layout()
+	if touch_controls:
+		var modal_up := is_instance_valid(Modals.cur)
+		var paused_now := GameState.is_paused
+		var over_now := GameState.is_game_over
+		if modal_up != _last_modal_up or paused_now != _last_paused or over_now != _last_over:
+			_last_modal_up = modal_up
+			_last_paused = paused_now
+			_last_over = over_now
+			touch_controls.refresh_visibility()
+		if touch:
+			var sc = SceneMan.active_scene
+			var allow_dodge: bool = sc == null or not is_same(sc.allows_player_action("dodge"), false)
+			var allow_melee: bool = sc == null or not is_same(sc.allows_player_action("melee"), false)
+			var dodge_cost: float = float(Cfg.data.dodge.staminaCost) if Cfg.data.has("dodge") else 30.0
+			var dodge_ok: bool = float(Kit.or_(Plr.dodge_cd, 0.0)) <= 0.0 and not Kit.truthy(Plr.sta_exhausted) and float(Kit.or_(Plr.stamina, 0.0)) >= dodge_cost
+			var melee_ok: bool = float(Kit.or_(Weapons.melee_cd, 0.0)) <= 0.0
+			var p: Dictionary = St.player
+			var medkits: int = int(Kit.or_(p.get("medkits"), 0))
+			var hp: float = float(Kit.or_(p.get("hp"), 0.0))
+			var mhp: float = maxf(1.0, float(Kit.or_(p.get("maxHp"), Cfg.data.player.maxHp)))
+			touch_controls.sync_combat_state(allow_dodge, allow_melee, dodge_ok, melee_ok, medkits, hp >= mhp - 0.5, _bombs_cnt)
 	if _aim_reticle:
-		var show_ret := not _hidden() and not SceneRouter.is_touch_active() and Inp.cursor_visible()
-		_aim_reticle.visible = show_ret
-		if show_ret:
-			_aim_reticle.set_cursor(Inp.cursor)
+		if not touch:
+			var show_ret: bool = not _hidden() and Inp.cursor_visible()
+			_aim_reticle.visible = show_ret
+			if show_ret:
+				_aim_reticle.set_cursor(Inp.cursor)
+		else:
+			var show_laser: bool = not _hidden() and Inp.cursor_visible() and Inp.touch_aim_active and Rig.view_cam != null and Rig.camera != null
+			_aim_reticle.visible = show_laser
+			if show_laser:
+				var org := Rig.view_cam.unproject_position(Rig.camera.position - Vector3(0.0, 4.0, 0.0))
+				var lpos := Rig.view_cam.unproject_position(Inp.assist_target) if Inp.assist_locked else Vector2.ZERO
+				_aim_reticle.set_touch_aim(org, Inp.cursor, Kit.truthy(St.mouse.isDown), Inp.assist_locked, lpos)
 
 
 func _set_lbl(lbl: Label, txt: String) -> void:
@@ -460,10 +627,13 @@ func sync_player(air: bool) -> void:
 		_set_lbl(_ammo_cnt_lbl, str(ammo))
 		_ammo_cnt_lbl.modulate = Color("#ff7a5c") if ammo * 5 <= amx else Color.WHITE
 		_set_lbl(_ammo_max_lbl, "/ %d" % amx)
+	_air_mode = air
 	_ammo_panel.visible = not air
 	_inv_row.visible = not air
 	_sta_row.visible = not air
-	_bomb_box.visible = air
+	_bomb_box.visible = air and not SceneRouter.is_touch_active()
+	if _touch_inv_wrap:
+		_touch_inv_wrap.visible = SceneRouter.is_touch_active() and not air and not _hidden()
 	var w: Array = p.weapons
 	for i in 3:
 		var wk := str(w[i]) if i < w.size() and w[i] != null else ""
@@ -475,6 +645,7 @@ func sync_player(air: bool) -> void:
 
 
 func set_bombs(n: int, hint: String) -> void:
+	_bombs_cnt = n
 	_set_lbl(_bomb_lbl, "BOMB ×%d   %s" % [n, hint])
 
 
@@ -556,6 +727,8 @@ func _hidden() -> bool:
 func _apply_hidden() -> void:
 	for n in _play_nodes:
 		n.visible = not _hidden()
+	if _touch_inv_wrap:
+		_touch_inv_wrap.visible = SceneRouter.is_touch_active() and not _air_mode and not _hidden()
 	if _radar_ctrl:
 		_radar_ctrl.visible = not _hidden() and Kit.truthy(St.player.hasRadar)
 
@@ -574,13 +747,13 @@ func set_cine_bars(on: bool) -> void:
 	_bars_on = on
 	_apply_hidden()
 	if touch_controls:
-		touch_controls.set_modes(_bomb_box.visible, on)
+		touch_controls.set_modes(_air_mode, on)
 
 
 func set_skip_visible(on: bool) -> void:
 	_skip_btn.visible = on and not SceneRouter.is_touch_active()
 	if touch_controls:
-		touch_controls.set_modes(_bomb_box.visible, on or _bars_on)
+		touch_controls.set_modes(_air_mode, on or _bars_on)
 
 
 func set_cine_fade(alpha: float, sec: float = 0.0) -> void:
@@ -751,12 +924,20 @@ class _WeaponSlot extends Control:
 	var count := -1
 	var active := false
 	var font: Font
+	var tap_cb: Callable
 
 	func setup(p_weapon: String, p_active: bool, p_count: int = -1) -> void:
 		if weapon == p_weapon and active == p_active and count == p_count:
 			return
 		weapon = p_weapon; active = p_active; count = p_count
 		queue_redraw()
+
+	func _gui_input(ev: InputEvent) -> void:
+		if mouse_filter != Control.MOUSE_FILTER_STOP or not tap_cb.is_valid():
+			return
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			tap_cb.call()
 
 	const SHAPES := {
 		"pistol": [[[0.3, 0.34], [0.72, 0.34], [0.72, 0.48], [0.47, 0.48], [0.42, 0.72], [0.3, 0.72], [0.34, 0.48], [0.3, 0.46]]],
@@ -910,13 +1091,53 @@ class _DeathVeil extends Control:
 
 class _AimReticle extends Control:
 	var _mpos := Vector2.ZERO
+	var _touch := false
+	var _origin := Vector2.ZERO
+	var _firing := false
+	var _locked := false
+	var _lock_pos := Vector2.ZERO
 
 	func set_cursor(p: Vector2) -> void:
-		if not _mpos.is_equal_approx(p):
+		if _touch or not _mpos.is_equal_approx(p):
+			_touch = false
 			_mpos = p
 			queue_redraw()
 
+	func set_touch_aim(origin: Vector2, target: Vector2, firing: bool, locked: bool, lock_pos: Vector2) -> void:
+		if not _touch or not _origin.is_equal_approx(origin) or not _mpos.is_equal_approx(target) or _firing != firing or _locked != locked or (locked and not _lock_pos.is_equal_approx(lock_pos)):
+			_touch = true
+			_origin = origin
+			_mpos = target
+			_firing = firing
+			_locked = locked
+			_lock_pos = lock_pos
+			queue_redraw()
+
 	func _draw() -> void:
+		if _touch:
+			var col := Color(1.0, 0.48, 0.22, 0.92) if _firing else Color(0.24, 0.85, 0.78, 0.78)
+			var delta := _mpos - _origin
+			var dist := delta.length()
+			if dist > 26.0:
+				var dir := delta / dist
+				var p0 := _origin + dir * 22.0
+				draw_line(p0, _mpos, Color(col, col.a * 0.26), 5.0, true)
+				draw_line(p0, _mpos, col, 1.8, true)
+			draw_arc(_mpos, 8.0, 0.0, TAU, 20, col, 1.6, true)
+			draw_circle(_mpos, 2.2, Color(1, 1, 1, 0.95))
+			if _locked:
+				var r := 18.0
+				var lc := Color(1.0, 0.76, 0.28, 0.95)
+				var pts := PackedVector2Array([
+					_lock_pos + Vector2(0, -r),
+					_lock_pos + Vector2(r, 0),
+					_lock_pos + Vector2(0, r),
+					_lock_pos + Vector2(-r, 0),
+					_lock_pos + Vector2(0, -r),
+				])
+				draw_polyline(pts, Color(0, 0, 0, 0.55), 4.2, true)
+				draw_polyline(pts, lc, 2.0, true)
+			return
 		var col := Color(1.0, 0.78, 0.36, 0.95)
 		var sh := Color(0, 0, 0, 0.5)
 		for pass_i in 2:

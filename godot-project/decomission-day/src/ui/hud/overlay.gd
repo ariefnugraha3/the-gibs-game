@@ -26,10 +26,17 @@ var _prompt_grid: GridContainer
 
 var _pause: ColorRect
 var _pause_pages: Dictionary = {}
+var _pause_touch_row: HBoxContainer
+var _pause_aim_btn: Button
+var _pause_size_btn: Button
 var _tut_title: Label
 var _tut_grid: GridContainer
 var _conf_lbl: Label
 var _conf_act: Callable
+
+var _rotate_guard: ColorRect
+var _rotate_dismissed := false
+var _rotate_paused := false
 
 var _console: PanelContainer
 var _con_in: LineEdit
@@ -54,6 +61,9 @@ func _ready() -> void:
 	_build_pause()
 	_build_prompt()
 	_build_loading()
+	_build_rotate_guard()
+	get_viewport().size_changed.connect(_check_orientation)
+	_check_orientation()
 
 
 func _screen(col: Color) -> ColorRect:
@@ -157,10 +167,11 @@ func _fill_grid(g: GridContainer, rows: Array) -> void:
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	g.add_theme_constant_override("h_separation", 18)
 	g.add_theme_constant_override("v_separation", 10)
+	var key_w := 108.0 if SceneRouter.is_touch_active() else 76.0
 	for r in rows:
 		var k := _lbl(r[0], 15, Pal.AMBER)
 		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		k.custom_minimum_size = Vector2(76, 0)
+		k.custom_minimum_size = Vector2(key_w, 0)
 		g.add_child(k)
 		var d := _lbl(r[1], 15, Color(0.86, 0.88, 0.9), false)
 		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -171,14 +182,14 @@ func _fill_grid(g: GridContainer, rows: Array) -> void:
 func start_prompt(rows: Array) -> void:
 	_pause.visible = false
 	_prompt.visible = true
-	_prompt_grid.visible = rows.size() > 0 and not SceneRouter.is_touch_active()
+	_prompt_grid.visible = rows.size() > 0
 	_fill_grid(_prompt_grid, rows)
 	var first := rows.size() > 0
 	_prompt_title.text = "Press Any Key to Start the Action" if first else "Press Any Key to Continue"
 	_prompt_cta.text = "Press any key or click to begin" if first else "Press any key or click to continue"
 	if SceneRouter.is_touch_active():
 		_prompt_title.text = "Tap to Start the Action" if first else "Tap to Continue"
-		_prompt_cta.text = ""
+		_prompt_cta.text = "Tap anywhere on the screen to begin" if first else "Tap anywhere to continue"
 
 
 func hide_prompt() -> void:
@@ -193,6 +204,23 @@ func _build_pause() -> void:
 	main.add_child(_lbl("PAUSED", 34, Pal.AMBER))
 	main.add_child(_btn("Resume", func(): Inp.resume_from_pause()))
 	main.add_child(_btn("Tutorial", func(): _page("tut")))
+	_pause_touch_row = HBoxContainer.new()
+	_pause_touch_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pause_touch_row.add_theme_constant_override("separation", 10)
+	_pause_aim_btn = _btn("Aim Assist: ON", func():
+		SceneRouter.set_aim_assist(not SceneRouter.aim_assist)
+		_sync_pause_touch()
+	, 160.0)
+	_pause_size_btn = _btn("Touch Size: M", func():
+		var cur := SceneRouter.touch_scale
+		var nxt := 1.0 if cur < 0.92 else (1.2 if cur < 1.1 else 0.85)
+		SceneRouter.set_touch_scale(nxt)
+		_sync_pause_touch()
+	, 160.0)
+	_pause_touch_row.add_child(_pause_aim_btn)
+	_pause_touch_row.add_child(_pause_size_btn)
+	_pause_touch_row.visible = false
+	main.add_child(_pause_touch_row)
 	main.add_child(_btn("Restart", func(): _confirm("Restart the game from the beginning?", func():
 		PauseMenu.hide_pause_menu()
 		Game.reset_game())))
@@ -228,12 +256,23 @@ func _confirm(text: String, act: Callable) -> void:
 	_page("conf")
 
 
+func _sync_pause_touch() -> void:
+	if _pause_touch_row == null:
+		return
+	_pause_touch_row.visible = SceneRouter.is_touch_active() or SceneRouter.is_mobile_device()
+	_pause_aim_btn.text = "Aim Assist: " + ("ON" if SceneRouter.aim_assist else "OFF")
+	var sc := SceneRouter.touch_scale
+	var sz_lbl := "S" if sc < 0.92 else ("L" if sc > 1.1 else "M")
+	_pause_size_btn.text = "Touch Size: " + sz_lbl
+
+
 func pause(on: bool, title: String, rows: Array) -> void:
 	_pause.visible = on
 	if on:
 		_prompt.visible = false
 		_tut_title.text = title
 		_fill_grid(_tut_grid, rows)
+		_sync_pause_touch()
 		_page("main")
 
 
@@ -381,3 +420,68 @@ func ending_alpha(a: float) -> void:
 
 func ending_objective(t: String) -> void:
 	_end_obj.text = t
+
+
+# --- penjaga orientasi portrait -> landscape (khusus perangkat mobile) ---
+
+func _build_rotate_guard() -> void:
+	_rotate_guard = _screen(Color(0.02, 0.028, 0.044, 0.96))
+	var v := _center(_rotate_guard, 16)
+	var icon := _RotateIcon.new()
+	icon.custom_minimum_size = Vector2(120, 84)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(icon)
+	v.add_child(_lbl("ROTATE DEVICE TO LANDSCAPE", 26, Pal.AMBER))
+	var sub := _lbl("Decommission Day is built for horizontal gameplay.\nTurn your phone sideways for the best controls.", 16, Color(0.84, 0.88, 0.92), false)
+	v.add_child(sub)
+	var btn_skip := _btn("Continue Anyway", func():
+		_rotate_dismissed = true
+		_rotate_guard.visible = false
+		_resume_after_rotate()
+	, 200.0)
+	btn_skip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(btn_skip)
+
+
+func _check_orientation() -> void:
+	if _rotate_guard == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var portrait := SceneRouter.is_mobile_device() and vp.x > 1.0 and vp.y > 1.0 and vp.x < vp.y
+	if portrait:
+		if not _rotate_dismissed:
+			_rotate_guard.visible = true
+			if not St.is_paused and not St.is_game_over and not is_loading() and not St.cinematic_active:
+				_rotate_paused = true
+				St.set_paused(true)
+				Inp.release_inputs()
+	else:
+		_rotate_dismissed = false
+		_rotate_guard.visible = false
+		_resume_after_rotate()
+
+
+func _resume_after_rotate() -> void:
+	if not _rotate_paused:
+		return
+	_rotate_paused = false
+	var sc = SceneMan.active_scene
+	var busy: bool = PauseMenu.is_pause_menu_open() or PauseMenu.is_start_prompt_open() or is_loading() or Kit.truthy(St.is_game_over) or console_open() or (sc != null and Kit.truthy(sc.shop_active()))
+	if not busy:
+		St.set_paused(false)
+
+
+class _RotateIcon extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		# Ponsel posisi potret (samar)
+		draw_rect(Rect2(c.x - 42, c.y - 26, 26, 48), Color(1, 1, 1, 0.16), false, 2.0)
+		# Panah putar
+		draw_arc(c + Vector2(0, -4), 22.0, -PI * 0.72, -PI * 0.15, 16, Pal.AMBER, 2.5, true)
+		var tip := c + Vector2(0, -4) + Vector2.from_angle(-PI * 0.15) * 22.0
+		draw_line(tip, tip + Vector2(-7, -3), Pal.AMBER, 2.5, true)
+		draw_line(tip, tip + Vector2(-1, -8), Pal.AMBER, 2.5, true)
+		# Ponsel posisi landscape (terang)
+		draw_rect(Rect2(c.x + 2, c.y - 10, 50, 30), Color(Pal.TECH, 0.2), true)
+		draw_rect(Rect2(c.x + 2, c.y - 10, 50, 30), Pal.TECH, false, 2.5)
+		draw_circle(Vector2(c.x + 46, c.y + 5), 2.5, Pal.AMBER)

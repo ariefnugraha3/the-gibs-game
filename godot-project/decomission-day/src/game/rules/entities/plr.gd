@@ -31,6 +31,7 @@ static var DODGE_SPEED_NORM = null
 static var move_target = null
 static var move_last_d = null
 static var move_stuck_t = null
+static var analog_move := Vector2.ZERO
 
 
 static func _boot():
@@ -57,6 +58,7 @@ static func _boot():
 	move_target = null
 	move_last_d = INF
 	move_stuck_t = 0.0
+	analog_move = Vector2.ZERO
 
 
 static func dodge_speed_shape(p):
@@ -88,6 +90,9 @@ static func try_dodge():
 	drain_stamina(Cfg.data.dodge.staminaCost)
 	var fwd = (1.0 if Kit.g(St.keys, "w") else 0.0) - (1.0 if St.keys.get("s") else 0.0)
 	var side = (1.0 if St.keys.get("a") else 0.0) - (1.0 if St.keys.get("d") else 0.0)
+	if fwd == 0.0 and side == 0.0 and analog_move.length_squared() > 0.015:
+		fwd = -analog_move.y
+		side = -analog_move.x
 	if fwd != 0.0 or side != 0.0:
 		var mx = fwd * Rig.SCREEN_UP.x + side * Rig.SCREEN_LEFT.x
 		var mz = fwd * Rig.SCREEN_UP.z + side * Rig.SCREEN_LEFT.z
@@ -141,6 +146,11 @@ static func update_player_movement(dt, step_):
 	var old_z = Rig.camera.position.z
 	var fwd = (1.0 if Kit.g(St.keys, "w") else 0.0) - (1.0 if St.keys.get("s") else 0.0)
 	var side = (1.0 if St.keys.get("a") else 0.0) - (1.0 if St.keys.get("d") else 0.0)
+	var analog_mag := 0.0
+	if fwd == 0.0 and side == 0.0 and analog_move.length_squared() > 0.014:
+		analog_mag = clampf((analog_move.length() - 0.12) / 0.88, 0.25, 1.0)
+		fwd = -analog_move.y
+		side = -analog_move.x
 	var key_move = fwd != 0.0 or side != 0.0
 	if key_move and move_target != null:
 		clear_move_target()
@@ -173,7 +183,7 @@ static func update_player_movement(dt, step_):
 			var mx = fwd * Rig.SCREEN_UP.x + side * Rig.SCREEN_LEFT.x
 			var mz = fwd * Rig.SCREEN_UP.z + side * Rig.SCREEN_LEFT.z
 			var mul = dir_speed_mul(mx / h, mz / h)
-			var k = move_speed * mul / h
+			var k = move_speed * (analog_mag if analog_mag > 0.0 else 1.0) * mul / h
 			Rig.camera.position.x += mx * k
 			Rig.camera.position.z += mz * k
 		elif move_target != null:

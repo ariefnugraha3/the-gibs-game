@@ -27,6 +27,8 @@ var _diff_note_lbl: Label
 var _diff_btns: Dictionary = {}
 var _q_btns: Dictionary = {}
 var _input_btns: Dictionary = {}
+var _assist_btns: Dictionary = {}
+var _tscale_btns: Dictionary = {}
 var _ach_list: VBoxContainer
 var _ach_summary: Label
 var _cp_lbl: Label
@@ -106,12 +108,12 @@ func _build_ui() -> void:
 
 
 func _build_settings_panel(f_blk: Font, f_reg: Font) -> void:
-	_settings_panel = _modal_panel(560, 440)
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12)
-	var m := MarginContainer.new(); _pad(m, 22); _settings_panel.add_child(m); m.add_child(v)
+	_settings_panel = _modal_panel(580, 560)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10)
+	var m := MarginContainer.new(); _pad(m, 20); _settings_panel.add_child(m); m.add_child(v)
 	v.add_child(_lbl("SETTINGS", 26, Pal.AMBER, f_blk))
 
-	v.add_child(_lbl("GRAPHICS QUALITY", 14, Pal.STEEL, f_blk))
+	v.add_child(_lbl("GRAPHICS QUALITY", 13, Pal.STEEL, f_blk))
 	var qrow := HBoxContainer.new(); qrow.add_theme_constant_override("separation", 6); v.add_child(qrow)
 	for idx in range(SceneRouter.QUALITY_TIERS.size() - 1, -1, -1):
 		var q: Dictionary = SceneRouter.QUALITY_TIERS[idx]
@@ -121,7 +123,7 @@ func _build_settings_panel(f_blk: Font, f_reg: Font) -> void:
 		b.pressed.connect(func(): SceneRouter.apply_quality_tier(tier_i); _refresh_settings())
 		qrow.add_child(b); _q_btns[idx] = b
 
-	v.add_child(_lbl("CONTROLS MODE", 14, Pal.STEEL, f_blk))
+	v.add_child(_lbl("CONTROLS MODE", 13, Pal.STEEL, f_blk))
 	var irow := HBoxContainer.new(); irow.add_theme_constant_override("separation", 6); v.add_child(irow)
 	for pair in [["auto", "Auto"], ["desktop", "Desktop"], ["touch", "Mobile Touch"]]:
 		var b := Button.new(); b.text = pair[1]; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -130,12 +132,33 @@ func _build_settings_panel(f_blk: Font, f_reg: Font) -> void:
 		b.pressed.connect(func(): SceneRouter.set_input_mode(mode_k); _refresh_settings())
 		irow.add_child(b); _input_btns[mode_k] = b
 
-	v.add_child(_lbl("MUSIC VOLUME", 14, Pal.STEEL, f_blk))
+	var mob_row := HBoxContainer.new(); mob_row.add_theme_constant_override("separation", 14); v.add_child(mob_row)
+	var av := VBoxContainer.new(); av.size_flags_horizontal = Control.SIZE_EXPAND_FILL; av.add_theme_constant_override("separation", 4); mob_row.add_child(av)
+	av.add_child(_lbl("MOBILE AIM ASSIST", 13, Pal.STEEL, f_blk))
+	var arow := HBoxContainer.new(); arow.add_theme_constant_override("separation", 6); av.add_child(arow)
+	for pair in [[true, "On"], [false, "Off"]]:
+		var b := Button.new(); b.text = pair[1]; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 34); b.add_theme_font_override("font", f_blk)
+		var on_v: bool = pair[0]
+		b.pressed.connect(func(): SceneRouter.set_aim_assist(on_v); _refresh_settings())
+		arow.add_child(b); _assist_btns[on_v] = b
+
+	var sv := VBoxContainer.new(); sv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sv.add_theme_constant_override("separation", 4); mob_row.add_child(sv)
+	sv.add_child(_lbl("TOUCH SIZE", 13, Pal.STEEL, f_blk))
+	var srow := HBoxContainer.new(); srow.add_theme_constant_override("separation", 6); sv.add_child(srow)
+	for pair in [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"]]:
+		var b := Button.new(); b.text = pair[1]; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 34); b.add_theme_font_override("font", f_blk)
+		var sc_v: float = pair[0]
+		b.pressed.connect(func(): SceneRouter.set_touch_scale(sc_v); _refresh_settings())
+		srow.add_child(b); _tscale_btns[sc_v] = b
+
+	v.add_child(_lbl("MUSIC VOLUME", 13, Pal.STEEL, f_blk))
 	var ms := HSlider.new(); ms.min_value = 0.0; ms.max_value = 1.0; ms.step = 0.05; ms.value = AudioManager.music_vol
 	ms.value_changed.connect(func(val: float): AudioManager.set_music_volume(val))
 	v.add_child(ms)
 
-	v.add_child(_lbl("EFFECTS VOLUME", 14, Pal.STEEL, f_blk))
+	v.add_child(_lbl("EFFECTS VOLUME", 13, Pal.STEEL, f_blk))
 	var ss := HSlider.new(); ss.min_value = 0.0; ss.max_value = 1.0; ss.step = 0.05; ss.value = AudioManager.sfx_vol
 	ss.value_changed.connect(func(val: float): AudioManager.set_sfx_volume(val))
 	v.add_child(ss)
@@ -152,6 +175,10 @@ func _refresh_settings() -> void:
 		(_q_btns[k] as Button).modulate = Pal.AMBER if int(k) == SceneRouter.quality_tier else Pal.WHITE
 	for k in _input_btns.keys():
 		(_input_btns[k] as Button).modulate = Pal.AMBER if str(k) == SceneRouter.input_mode else Pal.WHITE
+	for k in _assist_btns.keys():
+		(_assist_btns[k] as Button).modulate = Pal.AMBER if bool(k) == SceneRouter.aim_assist else Pal.WHITE
+	for k in _tscale_btns.keys():
+		(_tscale_btns[k] as Button).modulate = Pal.AMBER if absf(float(k) - SceneRouter.touch_scale) < 0.05 else Pal.WHITE
 
 
 func _build_achievements_panel(f_blk: Font, f_reg: Font) -> void:

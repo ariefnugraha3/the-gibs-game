@@ -2511,7 +2511,8 @@ func enter(_a0 = null):
 	Inp.set_aim_cursor_override(false)
 	St.set_cinematic_active(false)
 	reset_flight()
-	Dom.show_stage_msg("STAGE 10 — AIR STRIKE | WASD FLY | GUNS FIRE AUTOMATICALLY | SPACE/RMB DROP BOMB", 6500.0)
+	var s10_hint := "STAGE 10 — AIR STRIKE | DRAG LEFT TO FLY | GUNS AUTO-FIRE | TAP BOMB" if SceneRouter.is_touch_active() else "STAGE 10 — AIR STRIKE | WASD FLY | GUNS FIRE AUTOMATICALLY | SPACE/RMB DROP BOMB"
+	Dom.show_stage_msg(s10_hint, 6500.0)
 	Hud.update_ui()
 
 

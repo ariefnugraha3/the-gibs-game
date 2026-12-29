@@ -22,6 +22,22 @@ const TUTORIALS := {
 	],
 }
 
+const TOUCH_TUTORIALS := {
+	default = [
+		["Left Stick", "Move 360°"], ["Right Stick", "Aim & Auto-Fire"], ["Tap Right", "Snap-Fire nearest"],
+		["Weapon Bar", "Tap slot to switch"], ["DODGE", "Roll in move dir"], ["MELEE", "Close strike"],
+		["MED", "Use Medkit"], ["II / FULL", "Pause / Fullscreen"],
+	],
+	stage8 = [
+		["Left Stick", "Steer & speed"], ["Right Stick", "Aim & Auto-Fire"], ["Tap Right", "Snap-Fire raider"],
+		["Weapon Bar", "Tap slot to switch"], ["MED", "Use Medkit"], ["II / FULL", "Pause / Fullscreen"],
+	],
+	stage10 = [
+		["Left Drag", "Fly aircraft"], ["Guns", "Auto-fire forward"], ["BOMB", "Drop bomb"],
+		["Drops", "Collect repairs & bombs"], ["II / FULL", "Pause / Fullscreen"],
+	],
+}
+
 static var _open := false
 static var _prompt := false
 
@@ -59,7 +75,8 @@ static func show_start_prompt():
 	Inp.free_mouse()
 	if Dom.over:
 		var p = start_profile()
-		Dom.over.start_prompt(TUTORIALS[p] if p != null else [])
+		var book := TOUCH_TUTORIALS if SceneRouter.is_touch_active() else TUTORIALS
+		Dom.over.start_prompt(book[p] if p != null else [])
 
 
 static func show_pause_menu():
@@ -68,7 +85,8 @@ static func show_pause_menu():
 	Inp.free_mouse()
 	if Dom.over:
 		var p := tutorial_profile()
-		Dom.over.pause(true, {stage8 = "STAGE 8 CONTROLS", stage10 = "STAGE 10 CONTROLS"}.get(p, "HOW TO PLAY"), TUTORIALS[p])
+		var book := TOUCH_TUTORIALS if SceneRouter.is_touch_active() else TUTORIALS
+		Dom.over.pause(true, {stage8 = "STAGE 8 CONTROLS", stage10 = "STAGE 10 CONTROLS"}.get(p, "HOW TO PLAY"), book[p])
 
 
 static func hide_pause_menu():

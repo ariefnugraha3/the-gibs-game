@@ -2,6 +2,7 @@ extends RefCounted
 
 ## Masukan pemain: kursor bidik, tombol, dan aturan kapan tiap aksi boleh.
 
+const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
 const Game = preload("res://src/game/rules/core/game.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
@@ -16,17 +17,28 @@ const Weapons = preload("res://src/game/rules/entities/weapons.gd")
 static var aim_point := Vector3(0, 0, -1)
 static var cursor := Vector2.ZERO
 static var has_started := false
+static var touch_aim_active := false
+static var assist_locked := false
+static var assist_target := Vector3.ZERO
 static var _cursor_override = null
 static var _escape_down := false
 static var _touch_fire := false
+static var _snap_fire_t := 0.0
+static var _last_touch_aim := Vector2(1.0, 0.0)
 
 
 static func reset():
 	aim_point = Vector3(0, 0, -1)
 	has_started = false
+	touch_aim_active = false
+	assist_locked = false
+	assist_target = Vector3.ZERO
 	_cursor_override = null
 	_escape_down = false
 	_touch_fire = false
+	_snap_fire_t = 0.0
+	_last_touch_aim = Vector2(1.0, 0.0)
+	Plr.analog_move = Vector2.ZERO
 
 
 static func touch() -> bool:
@@ -98,6 +110,11 @@ static func pause_game():
 
 static func release_inputs():
 	_escape_down = false
+	_touch_fire = false
+	_snap_fire_t = 0.0
+	touch_aim_active = false
+	assist_locked = false
+	Plr.analog_move = Vector2.ZERO
 	St.mouse.isDown = false
 	Weapons.set_aiming(false)
 	Plr.clear_move_target()
@@ -139,24 +156,48 @@ static func pointer(button: int, down: bool):
 			St.mouse.isDown = false
 
 
+static func haptic(ms: int) -> void:
+	if touch() and OS.get_name() in ["Android", "iOS", "Web"]:
+		Input.vibrate_handheld(ms)
+
+
 static func dodge():
 	if not St.is_paused and not St.is_game_over and not St.cinematic_active and _allows("dodge"):
 		Plr.try_dodge()
+		haptic(16)
 
 
 static func melee():
 	if not St.is_paused and not St.is_game_over and not St.cinematic_active and _allows("melee"):
 		Weapons.try_melee()
+		haptic(18)
 
 
 static func medkit():
 	if not St.is_paused and not St.is_game_over and not St.cinematic_active:
 		Weapons.use_medkit()
+		haptic(14)
 
 
 static func weapon_key(k: String):
 	if not St.is_paused and not St.is_game_over and not St.cinematic_active:
 		Weapons.try_switch_key(k)
+		haptic(10)
+
+
+## Tap singkat di zona tembak HP: otomatis bidik musuh terdekat di layar lalu lepaskan tembakan cepat.
+static func quick_fire() -> void:
+	if St.is_paused or St.is_game_over or St.cinematic_active or is_instance_valid(Modals.cur):
+		return
+	if Rig.view_cam != null and SceneRouter.aim_assist:
+		var best := _find_assist_target(Vector2.ZERO, true)
+		if best.has("pos"):
+			var tp: Vector3 = best["pos"]
+			assist_locked = true
+			assist_target = tp
+			cursor = Rig.view_cam.unproject_position(tp)
+	_snap_fire_t = 0.16
+	haptic(10)
 
 
 static func scene_key(k: String, down: bool, code: String, echo := false) -> bool:
@@ -241,20 +282,117 @@ static func key(ev: InputEventKey) -> bool:
 	return false
 
 
-## Kontrol sentuh: stik kiri jadi tombol arah, stik kanan jadi kursor + tembak.
-static func pump_touch(t: TouchControls):
-	if not touch() or St.is_paused or St.is_game_over or St.cinematic_active:
+## Cari target aim-assist terdekat dalam kerucut bidikan (robot terlihat & barel peledak).
+static func _find_assist_target(aim_2d: Vector2, any_dir: bool) -> Dictionary:
+	if Rig.camera == null or Rig.view_cam == null:
+		return {}
+	var p := Rig.camera.position
+	var max_r := 250.0
+	var max_r2 := max_r * max_r
+	var wdir := Vector2.ZERO
+	if not any_dir:
+		var wx: float = -aim_2d.y * Rig.SCREEN_UP.x - aim_2d.x * Rig.SCREEN_LEFT.x
+		var wz: float = -aim_2d.y * Rig.SCREEN_UP.z - aim_2d.x * Rig.SCREEN_LEFT.z
+		wdir = Vector2(wx, wz)
+		if wdir.length_squared() < 1e-6:
+			return {}
+		wdir = wdir.normalized()
+	var min_dot := -1.0 if any_dir else 0.968 # ~14.5 derajat kerucut halus
+	var best_score := 1e9
+	var best_pos := Vector3.ZERO
+	var found := false
+	for z: Dictionary in St.robots:
+		var m: Node3D = z.get("mesh")
+		if m == null or not m.visible or z.get("hp", 0.0) <= 0.0:
+			continue
+		var mp := m.position
+		var dx := mp.x - p.x
+		var dz := mp.z - p.z
+		var d2 := dx * dx + dz * dz
+		if d2 < 9.0 or d2 > max_r2 or not Rig.on_screen(mp, 12.0):
+			continue
+		var d := sqrt(d2)
+		var dot := 1.0 if any_dir else (dx * wdir.x + dz * wdir.y) / d
+		if dot < min_dot:
+			continue
+		var score := (1.0 - dot) * 4.2 + (d / max_r) * 0.45
+		if score < best_score:
+			best_score = score
+			best_pos = Vector3(mp.x, mp.y + 6.0 * float(Kit.or_(z.get("scl"), 1.0)), mp.z)
+			found = true
+	if Barrels.barrels != null:
+		for bar: Dictionary in Barrels.barrels:
+			var dx := float(bar.x) - p.x
+			var dz := float(bar.z) - p.z
+			var d2 := dx * dx + dz * dz
+			if d2 < 16.0 or d2 > max_r2:
+				continue
+			var bp := Vector3(float(bar.x), float(bar.y), float(bar.z))
+			if not Rig.on_screen(bp, 10.0):
+				continue
+			var d := sqrt(d2)
+			var dot := 1.0 if any_dir else (dx * wdir.x + dz * wdir.y) / d
+			if dot < maxf(min_dot, 0.985): # barel hanya terkunci bila diarahkan cukup tepat
+				continue
+			var score := (1.0 - dot) * 4.2 + (d / max_r) * 0.55 + 0.08
+			if score < best_score:
+				best_score = score
+				best_pos = bp
+				found = true
+	return {"pos": best_pos} if found else {}
+
+
+## Kontrol sentuh: stik kiri analog 360° mulus, stik kanan bidik + aim-assist + auto-fire.
+static func pump_touch(t: TouchControls, dt := 0.016):
+	if not touch() or St.is_paused or St.is_game_over or St.cinematic_active or is_instance_valid(Modals.cur):
+		Plr.analog_move = Vector2.ZERO
+		touch_aim_active = false
+		assist_locked = false
+		if _touch_fire:
+			_touch_fire = false
+			pointer(MOUSE_BUTTON_LEFT, false)
 		return
 	var m := t.move_vec
+	var moving_stick := m.length() >= 0.12
+	Plr.analog_move = m if moving_stick else Vector2.ZERO
+	if moving_stick:
+		Plr.clear_move_target()
+	# Tetap kirim event tombol scene (Stage 8 kendaraan & Stage 10 pesawat) dengan ambang responsif 0.22
+	var is_custom_ctrl: bool = SceneMan.active_scene != null and Kit.truthy(SceneMan.active_scene.has_hook("update_player_control"))
 	for e in [["w", -m.y], ["s", m.y], ["a", -m.x], ["d", m.x]]:
-		var on: bool = e[1] > 0.38
+		var on: bool = e[1] > 0.22
 		if St.keys[e[0]] != on:
 			if not scene_key(e[0], on, "Key" + (e[0] as String).to_upper()):
-				St.keys[e[0]] = on
-				if on:
-					Plr.clear_move_target()
-	if t.aim_vec.length() > 0.15:
-		cursor = Rig.view_cam.unproject_position(Rig.camera.position) + t.aim_vec.normalized() * Kit.view_h() * 0.32
-	if t.is_shooting != _touch_fire:
-		_touch_fire = t.is_shooting
+				if is_custom_ctrl:
+					St.keys[e[0]] = on
+				elif not on:
+					St.keys[e[0]] = false
+	var air_mode: bool = SceneMan.active_scene != null and SceneMan.active_scene.id() == "campaign-10"
+	var aim_len := t.aim_vec.length()
+	touch_aim_active = (not air_mode) and (aim_len > 0.10 or _snap_fire_t > 0.0)
+	assist_locked = false
+	if aim_len > 0.10 and not air_mode and Rig.view_cam != null:
+		var dir2 := t.aim_vec / aim_len
+		_last_touch_aim = dir2
+		var base_cur := Rig.view_cam.unproject_position(Rig.camera.position) + dir2 * Kit.view_h() * 0.34
+		if SceneRouter.aim_assist:
+			var best := _find_assist_target(dir2, false)
+			if best.has("pos"):
+				assist_locked = true
+				assist_target = best["pos"]
+				var tcur := Rig.view_cam.unproject_position(assist_target)
+				cursor = base_cur.lerp(tcur, 0.88)
+			else:
+				cursor = base_cur
+		else:
+			cursor = base_cur
+	elif _snap_fire_t <= 0.0 and moving_stick and not air_mode and Rig.view_cam != null and Rig.camera != null:
+		var mdir := m / m.length()
+		var walk_cur := Rig.view_cam.unproject_position(Rig.camera.position) + mdir * Kit.view_h() * 0.24
+		cursor = cursor.lerp(walk_cur, clampf(dt * 12.0, 0.0, 1.0))
+	if _snap_fire_t > 0.0:
+		_snap_fire_t = maxf(0.0, _snap_fire_t - dt)
+	var want_fire: bool = (t.is_shooting or _snap_fire_t > 0.0) and not air_mode
+	if want_fire != _touch_fire:
+		_touch_fire = want_fire
 		pointer(MOUSE_BUTTON_LEFT, _touch_fire)

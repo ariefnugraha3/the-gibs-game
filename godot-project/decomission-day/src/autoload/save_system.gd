@@ -85,6 +85,24 @@ func set_input_mode(m: String) -> void:
 		flush()
 
 
+func get_aim_assist() -> bool:
+	return bool(_data.get_value("settings", "aim_assist", true))
+
+
+func set_aim_assist(on: bool) -> void:
+	_data.set_value("settings", "aim_assist", on)
+	flush()
+
+
+func get_touch_scale() -> float:
+	return clampf(float(_data.get_value("settings", "touch_scale", 1.0)), 0.8, 1.3)
+
+
+func set_touch_scale(s: float) -> void:
+	_data.set_value("settings", "touch_scale", clampf(s, 0.8, 1.3))
+	flush()
+
+
 func get_high_score(diff: String) -> int:
 	return maxi(0, int(_data.get_value("scores", diff, 0)))
 

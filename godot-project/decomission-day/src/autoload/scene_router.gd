@@ -3,6 +3,7 @@ extends Node
 ## Router scene & kontrol kualitas grafis lintas desktop/mobile.
 
 signal world_quality_changed(tier: int)
+signal touch_mode_changed(active: bool)
 
 const MAIN_MENU_SCENE := "res://src/scenes/menu/main_menu.tscn"
 const PROLOGUE_SCENE := "res://src/scenes/cutscenes/prologue.tscn"
@@ -43,15 +44,59 @@ var _gov_raises := 0
 
 var quality_tier := 0
 var input_mode := "auto" # "auto" | "desktop" | "touch"
+var aim_assist := true
+var touch_scale := 1.0
+var _web_mobile := false
+var _auto_touch := false
 ## Permintaan mulai yang dibaca GameRoot.
 var game_start := {mode = "campaign", stage = 1, intro = true}
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_input_map()
+	_web_mobile = _probe_web_mobile()
+	_auto_touch = is_mobile_device()
 	quality_tier = SaveSystem.get_quality() if SaveSystem.has_quality() else _detect_tier()
 	input_mode = SaveSystem.get_input_mode()
+	aim_assist = SaveSystem.get_aim_assist()
+	touch_scale = SaveSystem.get_touch_scale()
 	apply_quality_tier(quality_tier)
+
+
+func _probe_web_mobile() -> bool:
+	if OS.get_name() != "Web":
+		return false
+	var js := "(function(){try{var c=window.matchMedia&&window.matchMedia('(pointer: coarse)').matches;var f=window.matchMedia&&window.matchMedia('(pointer: fine)').matches;var tp=navigator.maxTouchPoints||0;var ua=(navigator.userAgentData&&navigator.userAgentData.mobile)||/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent||'');return !!( (c&&!f) || (ua&&tp>0&&!f) );}catch(e){return false;}})()"
+	var res: Variant = JavaScriptBridge.eval(js)
+	return bool(res)
+
+
+func is_mobile_device() -> bool:
+	if OS.get_name() in ["Android", "iOS"]:
+		return true
+	if OS.get_name() == "Web":
+		return _web_mobile
+	return DisplayServer.is_touchscreen_available() and OS.get_name() not in ["Windows", "macOS", "Linux"]
+
+
+func _input(ev: InputEvent) -> void:
+	if input_mode != "auto":
+		return
+	if ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed:
+		if not _auto_touch:
+			_auto_touch = true
+			touch_mode_changed.emit(true)
+	elif ev is InputEventKey and (ev as InputEventKey).pressed:
+		if _auto_touch:
+			_auto_touch = false
+			touch_mode_changed.emit(false)
+	elif ev is InputEventMouseMotion:
+		var mm := ev as InputEventMouseMotion
+		if mm.device != InputEvent.DEVICE_ID_EMULATION and mm.relative.length_squared() > 9.0:
+			if _auto_touch:
+				_auto_touch = false
+				touch_mode_changed.emit(false)
 
 
 ## Nilai RenderingDevice.DeviceType; kelas itu tidak ada di engine web 4.8.
@@ -66,6 +111,8 @@ func _detect_tier() -> int:
 		if adapter.contains(sw):
 			return 4
 	if OS.get_name() == "Web":
+		if _web_mobile:
+			return 3
 		for weak in ["intel", "uhd", "hd graphics", "iris", "vega", "radeon(tm) graphics", "mali", "adreno", "powervr", "apple gpu"]:
 			if adapter.contains(weak):
 				return 3
@@ -123,12 +170,27 @@ func is_touch_active() -> bool:
 		return true
 	if input_mode == "desktop":
 		return false
-	return DisplayServer.is_touchscreen_available() or OS.get_name() in ["Android", "iOS"]
+	return _auto_touch
 
 
 func set_input_mode(m: String) -> void:
+	var prev := is_touch_active()
 	input_mode = m
 	SaveSystem.set_input_mode(m)
+	var now := is_touch_active()
+	if now != prev:
+		touch_mode_changed.emit(now)
+
+
+func set_aim_assist(on: bool) -> void:
+	aim_assist = on
+	SaveSystem.set_aim_assist(on)
+
+
+func set_touch_scale(s: float) -> void:
+	touch_scale = clampf(s, 0.8, 1.3)
+	SaveSystem.set_touch_scale(touch_scale)
+	touch_mode_changed.emit(is_touch_active())
 
 
 func apply_quality_tier(tier: int) -> void:
