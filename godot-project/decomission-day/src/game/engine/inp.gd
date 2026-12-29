@@ -68,7 +68,7 @@ static func free_mouse():
 
 static func grab_mouse():
 	if not touch() and DisplayServer.get_name() != "headless":
-		Input.set_mouse_mode(Input.MOUSE_MODE_CONFINED_HIDDEN)
+		Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN if OS.get_name() == "Web" else Input.MOUSE_MODE_CONFINED_HIDDEN)
 
 
 ## Kendali kembali ke pemain: tutup semua layar tunggu lalu lanjutkan permainan.

@@ -13,8 +13,7 @@ uniform float rim_energy = 0.0;
 uniform vec3 rim_color : source_color = vec3(0.62, 0.74, 1.0);
 uniform float grime = 0.5;
 uniform float grime_scale = 0.06;
-instance uniform vec4 flash : source_color = vec4(0.0);
-instance uniform vec4 tint : source_color = vec4(1.0);
+uniform vec4 tint : source_color = vec4(1.0);
 
 varying vec3 op;
 varying flat vec3 on;
@@ -46,7 +45,7 @@ void fragment() {
 	ROUGHNESS = r;
 	METALLIC = m;
 	SPECULAR = 0.5;
-	vec3 e = flash.rgb * flash.a;
+	vec3 e = vec3(0.0);
 	if (rim_energy > 0.0) {
 		float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 		float up = clamp((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y * 0.6 + 0.55, 0.0, 1.0);

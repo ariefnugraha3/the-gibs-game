@@ -90,11 +90,11 @@ func _build_ui() -> void:
 		["Exit", func(): get_tree().quit()],
 	]:
 		var b := _nav_btn(entry[0], f_blk, entry[1])
-		if OS.get_name() in ["Android", "iOS"] and entry[0] == "Exit":
+		if OS.get_name() in ["Android", "iOS", "Web"] and entry[0] == "Exit":
 			b.visible = false
 		nav.add_child(b)
 
-	var stamp := _lbl("DESKTOP & MOBILE EDITION · BUILD GODOT 4.7", 12, Pal.STEEL, f_reg)
+	var stamp := _lbl("DESKTOP, MOBILE & WEB EDITION · BUILD GODOT 4.7", 12, Pal.STEEL, f_reg)
 	stamp.anchor_top = 1.0; stamp.anchor_bottom = 1.0; stamp.offset_left = 72; stamp.offset_top = -34; stamp.offset_bottom = -12
 	add_child(stamp)
 

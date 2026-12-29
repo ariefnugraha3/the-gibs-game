@@ -808,6 +808,18 @@ func baked_mat(id: int) -> ShaderMaterial:
 	return _mat_cache[key]
 
 
+## Material bersama karakter dengan variasi warna halus tanpa instance uniform (aman untuk WebGL 2).
+func baked_char_mat(tint: Color) -> ShaderMaterial:
+	if tint.is_equal_approx(Color.WHITE):
+		return baked_mat(1)
+	var key := "baked_1_%s" % tint.to_html(false)
+	if not _mat_cache.has(key):
+		var m := baked_mat(1).duplicate() as ShaderMaterial
+		m.set_shader_parameter("tint", tint)
+		_mat_cache[key] = m
+	return _mat_cache[key]
+
+
 ## Daun yang memudar bertitik saat menutupi pemain
 func leaf_ghost() -> ShaderMaterial:
 	if not _mat_cache.has("leaf_ghost"):

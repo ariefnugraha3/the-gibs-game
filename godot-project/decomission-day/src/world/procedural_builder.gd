@@ -273,7 +273,8 @@ static func create_lighting_rig(parent: Node3D) -> Dictionary:
 	parent.add_child(rim)
 
 	var mist := Atmosphere.make_mist()
-	parent.add_child(mist)
+	if mist:
+		parent.add_child(mist)
 
 	var rig := {"world_env": world_env, "env": env, "sun": sun, "rim": rim, "mist": mist, "preset": "night"}
 	var refresh := func(tier: int) -> void: apply_quality_to_rig(rig, tier)

@@ -38,6 +38,10 @@ window/stretch/aspect="expand"
 
 [rendering]
 
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.web="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 limits/global_shader_variables/buffer_size=524288
 limits/global_shader_variables/buffer_size.mobile=524288
+limits/global_shader_variables/buffer_size.web=524288

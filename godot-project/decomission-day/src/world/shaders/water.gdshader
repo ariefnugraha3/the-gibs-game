@@ -14,7 +14,7 @@ uniform float foam = 0.35;
 uniform vec2 scroll = vec2(0.0);
 
 #ifdef SLIDE
-instance uniform vec2 slide_off = vec2(0.0);
+uniform vec2 slide_off = vec2(0.0);
 #endif
 
 varying vec3 wpos;

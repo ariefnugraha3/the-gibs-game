@@ -146,6 +146,8 @@ static func apply_global_quality() -> void:
 
 
 static func make_mist() -> FogVolume:
+	if not forward_plus():
+		return null
 	var v := FogVolume.new()
 	v.name = "MistLayer"
 	v.shape = RenderingServer.FOG_VOLUME_SHAPE_WORLD

@@ -36,7 +36,7 @@ uniform vec4 edge_rect = vec4(0.0, 0.0, 1.0, 1.0);
 #endif
 
 #ifdef SLIDE
-instance uniform vec2 slide_off = vec2(0.0);
+uniform vec2 slide_off = vec2(0.0);
 #endif
 
 varying vec3 wpos;

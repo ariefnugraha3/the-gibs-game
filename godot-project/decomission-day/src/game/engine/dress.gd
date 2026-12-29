@@ -23,11 +23,13 @@ static func put(host: Node3D, key: String, build: Callable, mat: SkinMat, pos :=
 		into = Node3D.new()
 		into.position = shift
 		s.add_child(into)
-	MeshBaker.attach(into, key, build, MeshBaker.SOLID_CHARACTER)
+	var solids := MeshBaker.attach(into, key, build, MeshBaker.SOLID_CHARACTER)
 	for m in into.get_children():
 		mat.parts.append(m as MeshInstance3D)
-		if mat.tint != Color.WHITE:
-			(m as MeshInstance3D).set_instance_shader_parameter("tint", mat.tint)
+	for sm in solids:
+		mat.solid_parts.append(sm)
+		if mat.base_mat != null:
+			sm.material_override = mat.base_mat
 	host.add_child(s)
 	return s
 
@@ -52,9 +54,10 @@ static func robot(cls: String) -> Dictionary:
 	var k := "robot_%s_" % cls
 	var look: Dictionary = Pal.CLASS_LOOK.get(cls, Pal.CLASS_LOOK["C"])
 	var mat := SkinMat.new()
-	var j := randf_range(-0.045, 0.035)
+	var j := snappedf(randf_range(-0.045, 0.035), 0.02)
 	mat.color = look["armor"]
 	mat.tint = Color.WHITE.lightened(j) if j >= 0.0 else Color.WHITE.darkened(-j * 4.0)
+	mat.base_mat = Pal.baked_char_mat(mat.tint)
 	var group := Grp.new()
 	var inner := _joint(group, Vector3.ZERO)
 	put(inner, k + "torso", b._part_torso, mat, Vector3(0, 7.9, 0), Vector3(0, -7.9, 0))

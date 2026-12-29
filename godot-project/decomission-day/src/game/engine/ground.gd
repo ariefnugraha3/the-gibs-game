@@ -204,7 +204,9 @@ static func anchor_slide(n: GeometryInstance3D):
 		return
 	n.set("_slide_anchored", true)
 	var p := n.global_position
-	n.set_instance_shader_parameter("slide_off", Vector2(p.x, p.z))
+	var sm := (gd as ShaderMaterial).duplicate() as ShaderMaterial
+	sm.set_shader_parameter("slide_off", Vector2(p.x, p.z))
+	n.material_override = sm
 
 
 static func _bounds(v: PackedVector3Array) -> AABB:

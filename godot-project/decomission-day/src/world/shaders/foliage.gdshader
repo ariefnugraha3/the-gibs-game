@@ -31,7 +31,10 @@ void fragment() {
 	}
 #endif
 	vec4 t = texture(tex_leaf, UV);
-	float lod = textureQueryLod(tex_leaf, UV).x;
+	vec2 tex_uv = UV * vec2(textureSize(tex_leaf, 0));
+	vec2 dux = dFdx(tex_uv);
+	vec2 duy = dFdy(tex_uv);
+	float lod = 0.5 * log2(max(max(dot(dux, dux), dot(duy, duy)), 1e-6));
 	ALPHA = clamp(t.a * (1.0 + max(lod, 0.0) * 0.28), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	// msaa mengekstrapolasi warna simpul di tepi kartu; nilai negatif di pow = nan

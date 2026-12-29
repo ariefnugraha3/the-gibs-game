@@ -54,7 +54,7 @@ func _ready() -> void:
 
 ## Peluncuran pertama: pilih tier dari jenis GPU. Pilihan pemain selalu menang.
 func _detect_tier() -> int:
-	if OS.get_name() in ["Android", "iOS"]:
+	if OS.get_name() in ["Android", "iOS", "Web"]:
 		return 2
 	match RenderingServer.get_video_adapter_type():
 		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
@@ -142,8 +142,9 @@ func _apply_viewport() -> void:
 		return
 	var q: Dictionary = QUALITY_TIERS[quality_tier]
 	var sc := float(q["scale"]) * float(GOV_STEPS[_gov_step]["scale"])
+	var is_compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	vp.msaa_3d = int(q["msaa"]) if _gov_step < 2 else Viewport.MSAA_DISABLED
-	vp.screen_space_aa = int(q["ssaa"]) if _gov_step < 2 or int(q["ssaa"]) > 0 else Viewport.SCREEN_SPACE_AA_FXAA
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if is_compat else (int(q["ssaa"]) if _gov_step < 2 or int(q["ssaa"]) > 0 else Viewport.SCREEN_SPACE_AA_FXAA)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if sc < 0.99 and Atmosphere.forward_plus() else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.fsr_sharpness = 0.35
 	vp.scaling_3d_scale = sc
