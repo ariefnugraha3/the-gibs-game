@@ -4,6 +4,7 @@ extends Node
 ## "layout" = isi awal tiap stage/bab (relatif ke posisi mulai pemain),
 ## "runs" = urutan misi saat stage dimainkan pilot otomatis sampai habis.
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
 const Cheats = preload("res://src/game/rules/core/cheats.gd")
@@ -71,6 +72,10 @@ func run(t: SceneTree, assert_fn: Callable) -> void:
 		await _cheats()
 	if only.is_empty() or "flow" in only or "surfaces" in only:
 		await _surfaces()
+	if only.is_empty() or "cines" in only:
+		_cines()
+	if only.is_empty() or "stories" in only:
+		_stories()
 
 
 func _manual() -> void:
@@ -119,6 +124,44 @@ func _menus() -> void:
 		check.call(n.is_inside_tree(), "%s ticks cleanly" % p.get_file())
 		n.queue_free()
 		await tree.process_frame
+	_prologue()
+
+
+## Tiap era harus punya adegan ASCII yang benar-benar bergerak, tanpa menggeser urutan klik.
+func _prologue() -> void:
+	var p: Node = (load("res://src/scenes/cutscenes/prologue.tscn") as PackedScene).instantiate()
+	tree.root.add_child(p)
+	p.set_process(false)
+	var view: GDScript = p._art.get_script()
+	check.call(Marshalls.base64_to_raw(view.SHAPES).size() == view.GLYPHS.length() * 8, "Every ASCII glyph has a measured shape")
+	var still := []
+	var bad := []
+	for i in p._chapters.size():
+		p._enter_era(i)
+		var seen := {}
+		for k: float in [0.02, 0.3, 0.6, 0.99]:
+			p._sets.update(p._total() * k, k)
+			seen[p._sets.cam.global_transform] = true
+		if seen.size() < 4 or p._sets.root.get_child_count() == 0:
+			still.append(i)
+		for c in p._sets.label + view.RAMP:
+			if not c in view.GLYPHS:
+				bad.append(c)
+	check.call(p._chapters.size() == 9 and still.is_empty(), "All 9 prologue eras stage a moving ASCII scene (still: %s)" % str(still))
+	check.call(bad.is_empty(), "ASCII labels and shading only use glyphs from the atlas")
+	p._enter_era(0)
+	var order := []
+	for i in 5:
+		var ph: Array = p._phase_at(p._t)
+		order.append([p._era, ph[0], ph[2] >= p._chars[p._era]])
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			e.position = Vector2(300, 300)
+			tree.root.push_input(e, true)
+	check.call(order == [[0, 0, false], [0, 1, false], [0, 2, false], [0, 2, true], [1, 0, false]], "Prologue clicks go year, title, body, full text, next era")
+	p.free()
 
 
 # --- minigame dan toko
@@ -540,6 +583,136 @@ func _cheats() -> void:
 	check.call(Dom.over.console_open() and St.is_paused, "Backtick opens cheat console and pauses gameplay")
 	Inp.key(ev)
 	check.call(not Dom.over.console_open() and not St.is_paused, "Backtick closes cheat console and resumes gameplay")
+
+
+# --- cutscene ASCII
+
+func _cines() -> void:
+	var still := []
+	var bad := []
+	var total := 0
+	for book: String in AsciiCine.BOOKS:
+		var view := AsciiCine.View.new()
+		tree.root.add_child(view)
+		var glyphs: String = view.GLYPHS + view.LABEL_GLYPHS
+		for m: Dictionary in AsciiCine.BOOKS[book].get_script_method_list():
+			var shot: String = m.name.trim_prefix("_").trim_suffix("_go")
+			if not m.name.ends_with("_go"):
+				continue
+			total += 1
+			var s = AsciiCine.BOOKS[book].new(view.view)
+			s.build(shot)
+			var seen := {}
+			for k: float in [0.02, 0.3, 0.6, 0.99]:
+				s.feed["progress"] = k
+				s.update(k * 10.0, k)
+				seen[s.cam.global_transform] = true
+				for c in s.label:
+					if not c in glyphs:
+						bad.append(c)
+				if s.label.length() > view.LABEL_MAX:
+					bad.append(s.label)
+			if seen.size() < 3:
+				still.append(shot)
+			s.root.free()
+		view.free()
+	check.call(total >= 28 and still.is_empty(), "All %d cutscene ASCII scenes build and move (still: %s)" % [total, still])
+	check.call(bad.is_empty(), "Cutscene labels only use glyphs from the atlas: %s" % str(bad))
+
+	_cine_ready()
+	for e: Array in [
+		[5, "depot"], [6, "bandung_rail bandung_city bandung_man"], [7, "deck deck_man"],
+		[8, "toll_drive toll_gunner toll_pursuit"], [9, "air_field air_transport"], [11, "ikn_axis ikn_root"],
+	]:
+		Transition.campaign_jump_to_stage(float(e[0]))
+		if e[0] == 11:
+			_chapter(11, 2)
+		_watch("Stage %d opening" % e[0], e[1])
+
+
+func _cine_ready() -> void:
+	_manual()
+	Kit.seeded = false
+	Kit.clock_ms = -1.0
+	St.set_game_over(false)
+	St.set_mode("campaign")
+
+
+func _stories() -> void:
+	_cine_ready()
+	Transition.campaign_jump_to_stage(6.0)
+	for i in 20:
+		gr.frame(0.05)
+	check.call(AsciiCine.current() == "bandung_rail" and tree.root.disable_3d, "The 3D world rests behind an ASCII cutscene")
+	Dom.trigger_cutscene_skip()
+	check.call(not tree.root.disable_3d and not St.cinematic_active, "Skipping a cutscene shows the 3D world at once")
+	for i in 30:
+		gr.frame(0.05)
+	check.call(not is_instance_valid(AsciiCine._on), "The ASCII letters fall away after a skip")
+	_chapter(6, 2)
+	load(STAGES % 6 + "stage6_runtime.gd").clear_dialogue_queue()
+	load(STAGES % 6 + "stage6_hq.gd").start_upload()
+	_watch("Failed upload", "up_insert up_send up_denied up_map up_lockdown")
+
+	Transition.campaign_jump_to_stage(12.0)
+	var ep = load(STAGES % 12 + "stage12_epilogue.gd")
+	load(STAGES % 12 + "stage12.gd").start_ending()
+	gr.frame(0.05)
+	check.call(not AsciiCine.on(), "Epilogue keeps the wreck and the walk in 3D")
+	ep.enter("archive")
+	_watch("Epilogue", "open send dawn quiet relay")
+	check.call(St.is_game_over, "Epilogue still ends the campaign")
+	St.set_game_over(false)
+
+	Stages.ensure("intro")
+	var heli = load("res://src/game/rules/scenes/campaign/cutscenes/intro_scene.gd")
+	SceneMan.set_scene(heli.intro_scene, {deferCampaignWorlds = true})
+	heli.begin_intro()
+	_watch("Helicopter briefing", "heli_flight heli_scan heli_near heli_land heli_run")
+	check.call(SceneMan.active_scene.id() == "campaign-1", "Helicopter briefing hands over to Stage 1")
+	St.set_mode("survival")
+	Stages.ensure("survival")
+	var sv = load("res://src/game/rules/scenes/survival/cutscenes/monas_intro.gd")
+	for i in 2:
+		SceneMan.set_scene(sv.survival_intro_scene, {})
+		sv.begin_survival_intro()
+		if i == 0:
+			for j in 12:
+				gr.frame(0.05)
+			Cheats.run_cheat_command("skip-to-wave-2")
+			check.call(not is_instance_valid(AsciiCine._on) and not tree.root.disable_3d and not St.cinematic_active, "A cheat jump out of a cutscene closes it")
+			Shop_.close_shop()
+	_watch("Survival opening", "city flee horde refuge stand")
+	check.call(SceneMan.active_scene.id() == "survival", "Survival opening hands over to the first wave")
+
+
+## Putar cutscene tanpa dilewati dan catat gambar yang muncul.
+func _watch(what: String, want: String) -> void:
+	var seen := PackedStringArray()
+	var hid := false
+	var ran := {}
+	St.set_paused(false)
+	St.set_god_mode(false)
+	var hp: float = St.player.hp
+	for i in 2400:
+		gr.frame(0.05)
+		var now := AsciiCine.current()
+		if now != "" and (seen.is_empty() or seen[-1] != now):
+			seen.append(now)
+		if now != "":
+			ran[now] = maxf(ran.get(now, 0.0), AsciiCine._on._t / AsciiCine._on._sec)
+		hid = hid or tree.root.disable_3d
+		if not St.cinematic_active:
+			if hp >= 0.0:
+				check.call(St.player.hp >= hp, "%s never hurts the player" % what)
+				hp = -1.0
+			if not is_instance_valid(AsciiCine._on):
+				break
+	check.call(" ".join(seen) == want and hid, "%s plays its ASCII scenes in order (%s)" % [what, " ".join(seen)])
+	var cut_short := ran.keys().filter(func(k): return ran[k] < 0.7 or ran[k] > 1.8)
+	check.call(cut_short.is_empty(), "%s gives every scene its full time %s" % [what, "" if cut_short.is_empty() else str(ran)])
+	var left := [tree.root.disable_3d, St.cinematic_active, Dom.cine_bars_on()]
+	check.call(not true in left, "%s gives the 3D view and controls back %s" % [what, "" if not true in left else str(left + [St.is_game_over, St.player.hp])])
 
 
 func _surface_tag(n: Node) -> String:

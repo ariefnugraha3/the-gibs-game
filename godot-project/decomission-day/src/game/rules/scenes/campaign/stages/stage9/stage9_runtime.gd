@@ -2,6 +2,7 @@ extends RefCounted
 
 # port dari src/scenes/campaign/stages/stage9/runtime.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
@@ -124,6 +125,7 @@ static func cleanup_stage9_cine(reveal_sec = 0.0):
 	if reveal_sec == null:
 		reveal_sec = 0.0
 	cine = null
+	AsciiCine.drop()
 	Dom.hide_cutscene_skip()
 	Rig.set_cine_focus(null)
 	Dom.set_cine_bars(false)

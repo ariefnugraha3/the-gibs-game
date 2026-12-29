@@ -3,7 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage6/hq.js
 
-const Avatar = preload("res://src/game/rules/entities/avatar.gd")
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
 const Coll = preload("res://src/game/engine/coll.gd")
@@ -24,6 +24,12 @@ const Stage6Runtime = preload("res://src/game/rules/scenes/campaign/stages/stage
 const Transition = preload("res://src/game/rules/scenes/campaign/utility/transition.gd")
 const V3 = preload("res://src/game/engine/v3.gd")
 const WorldReg = preload("res://src/game/engine/world_reg.gd")
+
+const UPLOAD_SHOTS := {
+	insertCommand = "up_insert", uploadSystem = "up_send", uploadFailed = "up_denied", gibranFailure = "up_denied",
+	commandIKN = "up_map", gibranIKN = "up_map", commandKertajati = "up_map", lockdownWarning = "up_lockdown",
+	commandEscape = "up_lockdown", gibranResolve = "up_lockdown", machinesDeploy = "up_lockdown",
+}
 
 static var office_awake = null
 static var office_spawned = null
@@ -259,7 +265,6 @@ static func begin_lockdown():
 		return
 	lockdown = true
 	Stage6Runtime.set_phase("purge")
-	Dom.hide_download_bar()
 	Stage6HqWorld.set_lockdown_lights(true)
 	Stage6HqWorld.set_upload_alarm(true)
 	for m in Stage6HqWorld.MACHINE_POINTS:
@@ -281,8 +286,6 @@ static func fail_upload():
 	var c = c6()
 	upload_failed = true
 	upload_progress = c.get("uploadFailFraction")
-	Dom.show_download_bar("UPLOAD FAILED — AUTHORITY DENIED")
-	Dom.set_download_progress(upload_progress)
 	Stage6HqWorld.set_upload_alarm(true)
 	Stage6HqWorld.hq_sparks(Stage6HqWorld.HQ_SERVERS, 3.5)
 	Rig.add_cam_shake(2.8)
@@ -310,10 +313,7 @@ static func start_upload():
 	Dom.set_cine_bars(true)
 	Dom.set_cine_fade(0.0, 0.0)
 	Stage6Runtime.set_cine({kind = "upload", stage = "brief", t = 0.0, stageT = 0.0})
-	Stage6Runtime.cine_cam.x = -48.0
-	Stage6Runtime.cine_cam.y = 58.0
-	Stage6Runtime.cine_cam.z = 62.0
-	Rig.set_cine_focus(Stage6HqWorld.HQ_SERVERS.x - 14.0, Stage6HqWorld.HQ_SERVERS.z, true)
+	AsciiCine.start("campaign", ["up_insert", "up_send", "up_denied", "up_map", "up_lockdown"], AsciiCine.shot_sec(UPLOAD_SHOTS, Cfg.data.dialogue.campaign.stage6.lines, "up_insert"))
 	sync_hq_markers()
 	upload_progress = 0.0
 	upload_failed = false
@@ -322,26 +322,12 @@ static func start_upload():
 	Dom.show_cutscene_skip(end_upload_cine)
 
 
-static func sync_upload_pose():
-	var line = Stage6Runtime.dialogue_current_line()
-	if not upload_failed or not line:
-		Avatar.set_avatar_radio_pose(false)
-		return
-	var p = float(Stage6Runtime.dialogue_char_count()) / line.get("text").length() if line.get("text").length() else 1.0
-	var gesture = "commandNoExfil"
-	if line.get("key") == "gibranFailure" or line.get("key") == "gibranIKN":
-		gesture = "gibranShock"
-	elif line.get("key") == "gibranResolve":
-		gesture = "gibranAccepts"
-	Avatar.set_avatar_radio_pose(true, -PI / 2.0, gesture, p)
-
-
 static func end_upload_cine():
 	if not Stage6Runtime.cine:
 		return
 	begin_lockdown()
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	Stage6Runtime.cleanup_cine(c6().get("fadeSec"))
-	Dom.hide_download_bar()
 	Dom.show_stage_msg("DESTROY BOTH ROBOT FACTORIES", 4600.0)
 
 
@@ -351,30 +337,18 @@ static func update_cine(dt):
 	var c = c6()
 	Stage6Runtime.cine.t += dt
 	Stage6Runtime.cine.stageT = Kit.or_(Stage6Runtime.cine.get("stageT"), 0.0) + dt
-	sync_upload_pose()
+	AsciiCine.cue(Stage6Runtime.dialogue_current_line(), UPLOAD_SHOTS, Cfg.data.dialogue.campaign.stage6.lines, {up_send = c.uploadSec})
 	if Stage6Runtime.cine.get("stage") == "brief":
-		Stage6Runtime.cine_cam.x = -48.0 + sin(Stage6Runtime.cine.get("t") * 0.35) * 3.0
 		if Stage6Runtime.dialogue_idle():
 			Stage6Runtime.cine.stage = "transfer"
 			Stage6Runtime.cine.stageT = 0.0
-			Dom.show_download_bar("UPLOADING KILL-SWITCH")
-			Dom.set_download_progress(0.0)
 	elif Stage6Runtime.cine.get("stage") == "transfer":
 		var k = minf(1.0, Stage6Runtime.cine.get("stageT") / maxf(0.01, c.get("uploadSec")))
 		upload_progress = c.get("uploadFailFraction") * k
-		Dom.set_download_progress(upload_progress)
-		Stage6Runtime.cine_cam.x = -48.0 - k * 14.0
-		Stage6Runtime.cine_cam.y = 58.0 + k * 16.0
-		Stage6Runtime.cine_cam.z = 62.0 - k * 10.0
+		AsciiCine.feed("progress", upload_progress)
 		if k >= 1.0:
 			fail_upload()
 	elif Stage6Runtime.cine.get("stage") == "failure":
-		var k = minf(1.0, Stage6Runtime.cine.get("stageT") / 10.0)
-		Stage6Runtime.cine_cam.x = -62.0 - k * 15.0
-		Stage6Runtime.cine_cam.y = 74.0 + k * 14.0
-		Stage6Runtime.cine_cam.z = 52.0 + k * 26.0
-		if lockdown:
-			Rig.set_cine_focus(Rig.camera.position.x, Rig.camera.position.z, true)
 		if lockdown and Stage6Runtime.dialogue_idle() and Stage6Runtime.cine.get("stageT", NAN) >= c.get("lockdownTailSec", NAN):
 			end_upload_cine()
 
@@ -385,7 +359,6 @@ static func finish_stage():
 	Stage6Runtime.set_complete(true)
 	Stage6Runtime.set_phase("complete")
 	Stage6Runtime.reset_dialogue()
-	Dom.hide_download_bar()
 	Stage6HqWorld.set_finish_marker(false)
 	Stage6Runtime.cleanup_cine(0.0)
 	Transition.begin_stage_transition(SceneMan.stage_scene_for(7.0))
@@ -429,7 +402,6 @@ func enter(_a0 = null):
 func exit():
 	Sfx.stop_ambient_loop("s6_server")
 	Sfx.stop_ambient_loop("s6_fab")
-	Dom.hide_download_bar()
 	Stage6HqWorld.set_upload_marker(false)
 	Stage6HqWorld.set_finish_marker(false)
 	Stage6HqWorld.set_hack_marker(false)
@@ -519,6 +491,9 @@ func grenade_collide(g = null, old_x = null, old_z = null):
 
 
 func robot_ai(z = null, dt = null, step_ = null):
+	# layar ASCII menutup dunia, jadi robot tidak boleh melukai pemain di baliknya
+	if Stage6Runtime.cine:
+		return {skip = true}
 	if z.get("encounter") == "office" and not office_awake:
 		z.state = "idle"
 		z.moving = false

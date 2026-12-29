@@ -2,6 +2,7 @@ extends RefCounted
 
 # port dari src/scenes/campaign/stages/stage12/epilogue.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
 const Coll = preload("res://src/game/engine/coll.gd")
@@ -21,6 +22,9 @@ const Sfx = preload("res://src/game/engine/sfx.gd")
 const St = preload("res://src/game/rules/core/st.gd")
 const Stage12World = preload("res://src/game/rules/scenes/campaign/stages/stage12/stage12_world.gd")
 const Tex = preload("res://src/game/engine/tex.gd")
+
+## Terang gambar di balik kartu judul dan kredit.
+const CARD_DIM := 0.4
 
 static var S12_ARCHIVE = null
 static var S12_ARCHIVE_STAND = null
@@ -208,13 +212,6 @@ static func shot(x, z, height, dx, dy, dz, snap = false):
 	Rig.set_cine_focus(x, z, snap)
 
 
-static func terminal_shot(snap = false):
-	var half_fov = Kit.or_(Kit.g(Rig.view_cam, "fov"), 50.0) * PI / 360.0
-	var _v1 = Kit.g(Rig.view_cam, "aspect")
-	var d = maxf(10.0 / tan(half_fov), 16.0 / (tan(half_fov) * (_v1 if Kit.truthy(_v1) else 16.0 / 9.0)))
-	shot(S12_ARCHIVE.x + 2.6, S12_ARCHIVE.z, 20.0, d, 0.0, 0.0, snap)
-
-
 static func sunrise(k):
 	k = clamp_(k)
 	Stage12World.set_stage12_sunrise(k)
@@ -249,25 +246,25 @@ static func enter(next):
 		St.player.onGround = true
 		hooks.say.call("archiveFound")
 		hooks.say.call("archiveChoice")
-		shot(S12_ARCHIVE.x + 9.0, S12_ARCHIVE.z, 15.0, 52.0, 18.0, 58.0, true)
+		var lines = Cfg.data.dialogue.campaign.stage12.lines
+		AsciiCine.start("epilogue", ["open", "send", "dawn", "quiet", "relay"], AsciiCine.say_sec(lines.archiveFound) + AsciiCine.say_sec(lines.archiveChoice))
 	elif next == "transmit":
-		terminal_shot(true)
-		paint("TRANSMITTING", 0.0)
+		AsciiCine.cut("send", cfg().transmitSec)
 	elif next == "dawn":
 		sent = true
 		progress = 1.0
-		paint("ARCHIVE RELEASED", 1.0)
 		hooks.say.call("archiveSent")
 		hooks.say.call("finalGibran")
-		shot(S12_ARCHIVE_STAND.x, S12_ARCHIVE_STAND.z, 14.0, 120.0, 75.0, 150.0, true)
+		AsciiCine.cut("dawn", cfg().sunriseSec)
 	elif next == "title":
-		Avatar.set_avatar_radio_pose(false)
-		paint("TRANSMITTER OFFLINE", 1.0)
+		AsciiCine.dim(CARD_DIM)
 		card("JAKARTA / FIRST LIGHT", "THE SIGNAL IS OURS.", "The signal has returned.\nNow the city must learn to listen to itself.")
 	elif next == "credits":
 		credit_page = -1.0
+		AsciiCine.cut("quiet", cfg().creditPageSec * ceilf(MenuScene.MENU_CREDITS.groups.size() / 2.0))
 		show_credits(0.0)
 	elif next == "relay":
+		AsciiCine.cut("relay", cfg().relaySec)
 		card("CIVILIAN RECEIVER / ARCHIVE COPY CONFIRMED", "UNKNOWN RELAY", "SIGNAL ORIGIN: OUTSIDE JAVA\n\nThank you for playing.\nFor carrying the signal all the way home.")
 		carrier()
 	elif next == "fade":
@@ -315,21 +312,16 @@ static func update_stage12_epilogue(dt):
 		if hooks.idle.call() and Kit.hypot(Rig.camera.position.x - S12_ARCHIVE_STAND.x, Rig.camera.position.z - S12_ARCHIVE_STAND.z) <= cfg().get("interactionRange", NAN):
 			enter("archive")
 	elif state == "archive":
-		Avatar.set_avatar_radio_pose(true, -PI / 2.0, "consoleWork", clamp_(float(t) / cfg().get("transmitSec")))
 		if hooks.idle.call():
 			enter("transmit")
 	elif state == "transmit":
-		terminal_shot()
 		progress = clamp_(float(t) / cfg().get("transmitSec"))
-		paint("TRANSMITTING", progress)
-		Avatar.set_avatar_radio_pose(true, -PI / 2.0, "consoleWork", progress)
+		AsciiCine.feed("progress", progress)
 		if progress >= 1.0:
 			enter("dawn")
 	elif state == "dawn":
 		var k = clamp_(float(t) / cfg().get("sunriseSec"))
 		sunrise(k)
-		var motion = k
-		shot(S12_ARCHIVE_STAND.x * (1.0 - motion * 0.7), S12_ARCHIVE_STAND.z, 14.0 + 100.0 * motion, 120.0 + 170.0 * motion, 75.0 + 70.0 * motion, 150.0 + 210.0 * motion)
 		if k >= 1.0 and hooks.idle.call():
 			enter("title")
 	elif state == "title" and t >= cfg().get("titleSec", NAN):
@@ -365,6 +357,7 @@ static func finish_stage12_epilogue():
 
 
 static func cleanup():
+	AsciiCine.drop()
 	Dom.set_walk_skip(null)
 	stop_ambience()
 	Dom.hide_cutscene_skip()

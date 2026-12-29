@@ -48,6 +48,10 @@ void fragment() {
 	c = mix(c, vec3(0.035, 0.032, 0.028), nat * 0.8);
 	c = mix(c, vec3(0.62, 0.43, 0.16), gold);
 	c *= mix(1.0, 0.6, damp);
+	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
+	if (OUTPUT_IS_SRGB) {
+		c = pow(c, vec3(1.0 / 2.2));
+	}
 	ALBEDO = c;
 	METALLIC = gold * 0.75;
 	ROUGHNESS = mix(mix(0.72, 0.2, damp), 0.3, gold) + nat * 0.25;

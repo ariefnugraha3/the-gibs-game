@@ -54,7 +54,7 @@ func _part(m: Mesh, mat: Material, cast: bool) -> void:
 
 static func _gather() -> void:
 	var beds := {}
-	for f: GameFlora in _wait:
+	for f in _wait:
 		if not is_instance_valid(f) or f.get_parent() == null:
 			continue
 		var host: Node3D = f.get_parent()

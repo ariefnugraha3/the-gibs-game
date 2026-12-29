@@ -31,6 +31,10 @@ void fragment() {
 	float wet = smoothstep(0.4, 0.62, n.g);
 	vec3 soil = mix(vec3(0.05, 0.036, 0.02), vec3(0.03, 0.045, 0.05), wet);
 	ALBEDO = mix(soil, c * (0.7 + n2.g * 0.7) * (0.75 + 0.5 * n.r), clump) * mix(0.55, 1.0, clamp(up, 0.0, 1.0));
+	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
+	if (OUTPUT_IS_SRGB) {
+		ALBEDO = pow(ALBEDO, vec3(1.0 / 2.2));
+	}
 	ROUGHNESS = mix(mix(0.8, 0.12, wet), 0.85, clump);
 	SPECULAR = 0.5;
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(mix(vec3(sin(q.x * 2.6), 0.0, 0.0), vec3(0.0, 0.0, sin(q.x * 2.6)), dir), 0.0)).xyz * 0.35 * fw * clump);

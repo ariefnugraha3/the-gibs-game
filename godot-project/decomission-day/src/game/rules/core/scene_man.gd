@@ -2,6 +2,7 @@ extends RefCounted
 
 # port dari src/core/sceneManager.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
 const Kit = preload("res://src/game/engine/kit.gd")
 const Lighting = preload("res://src/game/engine/lighting.gd")
@@ -39,6 +40,7 @@ static func world_key_for(id, n):
 static func set_scene(next_scene, opts = {}):
 	if active_scene and active_scene.has_hook("exit"):
 		active_scene.exit()
+	AsciiCine.drop()
 	AudioManager.stop_ambient_loops()
 	Dom.hide_boss_hud()
 	var is_campaign_stage = stage_no_of(next_scene) > 0.0

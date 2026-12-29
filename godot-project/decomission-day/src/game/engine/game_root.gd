@@ -4,6 +4,7 @@ extends Node3D
 ## putaran per frame dengan urutan tetap.
 
 const Achv = preload("res://src/game/engine/achv.gd")
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const Decor = preload("res://src/game/rules/world/decor.gd")
 const Dom = preload("res://src/game/engine/dom.gd")
@@ -127,6 +128,7 @@ func frame(dt_real: float) -> void:
 	Inp.pump_touch(hud.touch_controls)
 	Inp.update_topdown_aim()
 	Game.update_game(dt, dt * 60.0, _t, dt_real)
+	AsciiCine.tick(dt_real)
 	Rig.follow_view_cam(dt)
 	Avatar.update_player_avatar(dt)
 	Decor.update_world_decor(dt, _t, Rig.camera)

@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage5/station.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
@@ -167,6 +168,7 @@ static func place_barrels():
 
 
 static func finish_opening():
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	Stage5Runtime.cleanup_cine(Cfg.data.campaign.stage5.fadeSec)
 	Stage5Runtime.set_phase("clearDepot")
 	Dom.show_stage_msg("SECURE THE STATION — FIND THE C1 ACCESS COMPUTER", 4200.0)
@@ -177,10 +179,10 @@ static func start_opening():
 	St.set_cinematic_active(true)
 	Dom.set_cine_bars(true)
 	Dom.set_cine_fade(0.0, 0.0)
-	Stage5Runtime.set_cine({kind = "opening", t = 0.0, fading = false, dialogueStarted = false})
+	Stage5Runtime.set_cine({kind = "opening", t = 0.0, dialogueStarted = false})
+	var c = Cfg.data.campaign.stage5
+	AsciiCine.start("campaign", ["depot"], maxf(c.openingMinSec, c.openingDialogueDelaySec + AsciiCine.say_sec(Cfg.data.dialogue.campaign.stage5.lines.opening)))
 	Dom.show_cutscene_skip(finish_opening)
-	var hall = Stage5World.cell_pos(15.0, 31.0)
-	Rig.set_cine_focus(hall.x, hall.z, true)
 
 
 static func update_opening_cine(dt):
@@ -188,20 +190,11 @@ static func update_opening_cine(dt):
 		return
 	Stage5Runtime.cine.t += dt
 	var c = Cfg.data.campaign.stage5
-	Stage5Runtime.cine_cam.x = -150.0 + minf(1.0, Stage5Runtime.cine.get("t") / 5.0) * 45.0
-	Stage5Runtime.cine_cam.y = 145.0 - minf(1.0, Stage5Runtime.cine.get("t") / 5.0) * 18.0
-	Stage5Runtime.cine_cam.z = 155.0 - minf(1.0, Stage5Runtime.cine.get("t") / 5.0) * 30.0
-	if not Stage5Runtime.cine.get("dialogueStarted") and Stage5Runtime.cine.get("t", NAN) >= maxf(0.0, Kit.or_(c.get("openingDialogueDelaySec"), 0.0)):
+	if not Stage5Runtime.cine.dialogueStarted and Stage5Runtime.cine.t >= c.openingDialogueDelaySec:
 		Stage5Runtime.cine.dialogueStarted = true
 		Stage5Runtime.queue_dialogue("opening")
-	if not Stage5Runtime.cine.get("fading") and Stage5Runtime.cine.get("dialogueStarted") and Stage5Runtime.cine.get("t", NAN) >= c.get("openingMinSec", NAN) and Stage5Runtime.dialogue_idle():
-		Stage5Runtime.cine.fading = true
-		Stage5Runtime.cine.fadeT = 0.0
-		Dom.set_cine_fade(1.0, c.get("fadeSec"))
-	if Stage5Runtime.cine.get("fading"):
-		Stage5Runtime.cine.fadeT += dt
-		if Stage5Runtime.cine.get("fadeT", NAN) >= c.get("fadeSec", NAN):
-			finish_opening()
+	if Stage5Runtime.cine.dialogueStarted and Stage5Runtime.cine.t >= c.openingMinSec and Stage5Runtime.dialogue_idle():
+		finish_opening()
 
 
 static func wake_depot_robots():

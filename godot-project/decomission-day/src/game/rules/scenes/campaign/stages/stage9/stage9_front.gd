@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage9/front.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
@@ -21,17 +22,17 @@ const Stage9World = preload("res://src/game/rules/scenes/campaign/stages/stage9/
 const V3 = preload("res://src/game/engine/v3.gd")
 const WorldReg = preload("res://src/game/engine/world_reg.gd")
 
-static var cine_cam = null
+const OPENING_SHOTS := {openingCommand = "air_field", openingGibran = "air_transport"}
+
 static var front_scene = null
 
 
 static func _boot():
-	cine_cam = Vector3(-112.0, 102.0, 116.0)
 	front_scene = GameStage9Front.new()
 
 
 func _init():
-	_hk = {id = true, chapter = true, enter = true, exit = true, update_mode = true, player_collide = true, ground_height = true, cam_offset = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
+	_hk = {id = true, chapter = true, enter = true, exit = true, update_mode = true, player_collide = true, ground_height = true, bullet_blocked = true, blast_blocked = true, grenade_collide = true, robot_ai = true, clamp_robot = true, clamp_drop_pos = true, hud_status = true, radar_landmarks = true}
 
 
 static func near(p, r):
@@ -49,6 +50,7 @@ static func finish_opening(skipped = false):
 		return
 	if skipped:
 		Stage9Runtime.reset_stage9_dialogue()
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	Stage9Runtime.cleanup_stage9_cine(Cfg.data.campaign.stage9.fadeSec)
 	Stage9Runtime.set_stage9_phase("frontRoad")
 	Stage9World.stage9_set_markers([])
@@ -67,25 +69,16 @@ static func start_opening():
 	Dom.set_cine_bars(true)
 	Dom.set_cine_fade(1.0, 0.0)
 	Dom.set_cine_fade(0.0, Cfg.data.campaign.stage9.fadeSec)
-	Stage9Runtime.set_stage9_cine({kind = "opening", t = 0.0, shot = -1.0})
+	Stage9Runtime.set_stage9_cine({kind = "opening", t = 0.0})
+	AsciiCine.start("campaign", ["air_field", "air_transport"], AsciiCine.shot_sec(OPENING_SHOTS, Cfg.data.dialogue.campaign.stage9.lines, "air_field"))
 	Stage9Runtime.queue_stage9_dialogue("openingCommand")
 	Stage9Runtime.queue_stage9_dialogue("openingGibran")
-	Rig.set_cine_focus(5160.0, 160.0, true)
 	Dom.show_cutscene_skip(func(): return finish_opening(true))
 
 
 static func update_opening(dt):
 	Stage9Runtime.cine.t += dt
-	var third = Cfg.data.campaign.stage9.openingMinSec / 3.0
-	var shot = minf(2.0, floorf(Stage9Runtime.cine.get("t") / maxf(0.01, third)))
-	if shot != Stage9Runtime.cine.get("shot"):
-		Stage9Runtime.cine.shot = shot
-		if shot == 0.0:
-			Rig.set_cine_focus(5160.0, 160.0, true)
-		elif shot == 1.0:
-			Rig.set_cine_focus(Stage9World.S9_FRONT_CHECKPOINT.x, Stage9World.S9_FRONT_CHECKPOINT.z, true)
-		else:
-			Rig.set_cine_focus(Stage9World.S9_BUILDING_ENTRY.x, Stage9World.S9_BUILDING_ENTRY.z, true)
+	AsciiCine.cue(Stage9Runtime.dialogue_current, OPENING_SHOTS, Cfg.data.dialogue.campaign.stage9.lines)
 	if Stage9Runtime.cine.get("t", NAN) >= Cfg.data.campaign.stage9.openingMinSec and Stage9Runtime.stage9_dialogue_idle():
 		finish_opening(false)
 
@@ -163,10 +156,6 @@ func player_collide(pos = null, old_x = null, old_z = null, feet_y = null):
 
 func ground_height(_a0 = null, _a1 = null, _a2 = null):
 	return 0.0
-
-
-func cam_offset():
-	return cine_cam if Stage9Runtime.cine else null
 
 
 func bullet_blocked(b = null):

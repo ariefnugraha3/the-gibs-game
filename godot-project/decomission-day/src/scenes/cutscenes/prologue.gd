@@ -1,14 +1,13 @@
 extends Control
 
 ## Prolog 9 era (2028-2045): tahun, judul, lalu isi yang diketik di setengah kiri;
-## tableau ASCII di setengah kanan, di atas hitam pekat.
+## tableau ASCII bergerak di setengah kanan, di atas hitam pekat.
 
-const Art = preload("res://src/scenes/cutscenes/prologue_art.gd")
-const LAYER_ALPHA := {
-	"asciiAtmos": [0.46, 0.46, 0.46], "asciiDistant": [0.23, 0.23, 0.44], "asciiSubject": [0.5, 0.78, 0.94],
-	"asciiLight": [0.52, 0.86, 1.0], "asciiAccent": [0.16, 0.65, 0.94],
-}
-const PHASES := ["year", "title", "body"]
+const AsciiView = preload("res://src/scenes/cutscenes/ascii_view.gd")
+const Sets = preload("res://src/scenes/cutscenes/prologue_sets.gd")
+## Terang tableau per fase: siluet saat tahun, bentuk saat judul, penuh saat isi.
+const EXPOSE := [0.62, 0.86, 1.0]
+const REVEAL_SEC := 1.9
 
 var _chapters: Array = []
 var _runs: Array = []
@@ -21,9 +20,11 @@ var _done := false
 var _year: Label
 var _title: Label
 var _body: RichTextLabel
-var _art: Control
-var _cam: Control
-var _layers: Array[Control] = []
+var _art: AsciiView
+var _sets: Sets
+var _expose := 0.0
+var _shown := 0.0
+var _k := 0.0
 
 
 func _ready() -> void:
@@ -71,6 +72,8 @@ func _label(sz: int, col: Color) -> Label:
 
 
 func _build() -> void:
+	# akar layar penuh tidak boleh menelan klik yang memajukan cerita
+	mouse_filter = MOUSE_FILTER_IGNORE
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	bg.color = Color.BLACK
@@ -111,25 +114,11 @@ func _build() -> void:
 	_body.add_theme_color_override("default_color", Color("#d8cdba"))
 	left.add_child(_body)
 
-	_art = Control.new()
+	_art = AsciiView.new()
 	_art.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_art.anchor_left = 0.5
-	_art.mouse_filter = MOUSE_FILTER_IGNORE
-	_art.resized.connect(_layout)
 	add_child(_art)
-	var clip := Control.new()
-	clip.clip_contents = true
-	clip.mouse_filter = MOUSE_FILTER_IGNORE
-	_art.add_child(clip)
-	_cam = Control.new()
-	_cam.mouse_filter = MOUSE_FILTER_IGNORE
-	clip.add_child(_cam)
-	for i in Art.INKS.size():
-		var l := Control.new()
-		l.mouse_filter = MOUSE_FILTER_IGNORE
-		l.draw.connect(_draw_ink.bind(l, i))
-		_cam.add_child(l)
-		_layers.append(l)
+	_sets = Sets.new(_art.view)
 
 	var skip := Button.new()
 	skip.text = "SKIP" if SceneRouter.is_touch_active() else "SKIP [SPACE]"
@@ -142,37 +131,6 @@ func _build() -> void:
 	skip.add_theme_font_override("font", Pal.font_black())
 	skip.pressed.connect(_finish)
 	add_child(skip)
-	_layout()
-
-
-func _unit() -> float:
-	return minf(minf(get_viewport_rect().size.x * 0.48, get_viewport_rect().size.y * 0.86), 760.0) / 400.0
-
-
-func _layout() -> void:
-	if _cam == null:
-		return
-	var clip := _cam.get_parent() as Control
-	clip.size = Vector2.ONE * _unit() * 400.0
-	clip.position = (_art.size - clip.size) * 0.5
-	_cam.size = clip.size
-	_cam.pivot_offset = clip.size * 0.5
-	for l in _layers:
-		l.queue_redraw()
-
-
-func _draw_ink(c: Control, ink: int) -> void:
-	var u := _unit()
-	var f := Pal.font_mono()
-	var col := Color(Art.INKS[ink][0])
-	var tag := str(ink)
-	var rows: Array = Art.CELLS[mini(_era, Art.CELLS.size() - 1)]
-	for r in rows.size():
-		var glyphs: String = rows[r][0]
-		var inks: String = rows[r][1]
-		for x in inks.length():
-			if inks[x] == tag:
-				c.draw_char(f, Vector2(19.5 + x * 4.75, 38.0 + r * 7.15) * u, glyphs[x], roundi(8.0 * u), col)
 
 
 # --- garis waktu ---
@@ -205,9 +163,12 @@ func _enter_era(i: int) -> void:
 	_era = i
 	_t = 0.0
 	_key = ""
-	for l in _layers:
-		l.queue_redraw()
+	_expose = 0.0
+	_shown = 0.0
+	_k = 0.0
+	_sets.build(Sets.ERAS[i], 2028 + i * 97)
 	_sync()
+	_paint_art(0.0)
 
 
 func _sync() -> void:
@@ -226,11 +187,18 @@ func _sync() -> void:
 	for l: Control in [_year, _title, _body]:
 		l.modulate.a = p[1]
 	var fin := maxf(0.05, _cfg("yearFadeSec", 0.5))
-	_art.modulate.a = smoothstep(0.0, 1.0, _t / fin if _t < fin else (_total() - _t) / maxf(0.05, _cfg("bodyFadeSec", 0.5)))
-	var k := smoothstep(0.0, 1.0, clampf(_t / _total(), 0.0, 1.0))
-	var shot: Array = Art.SHOTS[mini(_era, Art.SHOTS.size() - 1)]
-	_cam.scale = Vector2.ONE * (1.0 + (shot[0] - 1.0) * k)
-	_cam.position = Vector2(shot[1], shot[2]) * k * _unit()
+	_art.set_fade(smoothstep(0.0, 1.0, _t / fin if _t < fin else (_total() - _t) / maxf(0.05, _cfg("bodyFadeSec", 0.5))))
+
+
+## Waktu adegan berjalan sendiri, jadi klik yang melompati fase tidak menyentak kamera.
+func _paint_art(dt: float) -> void:
+	_shown += dt
+	_k = lerpf(_k, clampf(_t / _total(), 0.0, 1.0), 1.0 - exp(-dt * 1.6))
+	_expose = lerpf(_expose, EXPOSE[_phase_at(_t)[0]], 1.0 - exp(-dt * 3.2))
+	if _art.due(dt):
+		_sets.update(_shown, smoothstep(0.0, 1.0, _k))
+		_art.set_label(_sets.label.left(ceili((_shown - 1.6) * 9.0)) if _shown > 1.6 else "", _sets.label_at, _sets.label_col)
+		_art.render(_expose, _shown / REVEAL_SEC)
 
 
 func _typed(n: int) -> String:
@@ -261,15 +229,13 @@ func _process(dt: float) -> void:
 		_outro += dt
 		_t = _total() + _outro
 		_sync()
+		_paint_art(dt)
 		if _outro >= _cfg("fadeOutSec", 0.5):
 			_finish()
 		return
 	_t += dt
 	_sync()
-	var ph: int = _phase_at(_t)[0]
-	for i in _layers.size():
-		var want: float = LAYER_ALPHA[Art.INKS[i][1]][ph]
-		_layers[i].modulate.a = lerpf(_layers[i].modulate.a, want, 1.0 - exp(-dt * 3.2))
+	_paint_art(dt)
 	if _t >= _total():
 		_next()
 

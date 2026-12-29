@@ -61,6 +61,16 @@ func _load_fonts() -> void:
 	_font_black = _safe_font("res://assets/fonts/gasalt/Gasalt-Black.ttf")
 	_font_thin = _safe_font("res://assets/fonts/gasalt/Gasalt-Thin.ttf")
 	_font_mono = _safe_font("res://assets/fonts/CourierPrime-Regular.ttf")
+	# Build web tidak punya font sistem; karakter yang tidak ada di Gasalt diambil dari sini.
+	for p in [[_font_thin, "Thin"], [_font_regular, "Regular"], [_font_black, "Black"], [_font_mono, "Regular"]]:
+		var sym := _safe_font("res://assets/fonts/symbols/GibsSymbols-%s.ttf" % p[1])
+		# Font ini tidak berisi huruf A-Z, jadi tanpa ini Godot mendahulukan Courier.
+		if sym is FontFile:
+			sym.set_script_support_override("Latn", true)
+		var extra: Array[Font] = [sym]
+		if p[0] != _font_mono:
+			extra.append(_font_mono)
+		p[0].fallbacks = extra
 
 
 func _safe_font(path: String) -> Font:

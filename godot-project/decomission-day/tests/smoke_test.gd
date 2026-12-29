@@ -24,6 +24,8 @@ func _assert(cond: bool, msg: String) -> void:
 func _run_all() -> void:
 	print("=== DECOMMISSION DAY HEADLESS SMOKE SUITE ===")
 	_test_config()
+	_test_fonts()
+	_test_web_colors()
 	_test_audio()
 	_test_save_and_achievements()
 	var suite: Node = load("res://tests/smoke_suite.gd").new()
@@ -52,6 +54,51 @@ func _test_config() -> void:
 	_assert(hard_hp > norm_hp, "Hard difficulty scales robot HP above Normal")
 	_assert(is_equal_approx(hard_hp, hard2_hp), "apply_difficulty is idempotent")
 	cfg.apply_difficulty("normal")
+
+
+## Build web tidak punya font sistem: setiap karakter dalam teks harus ada di font game sendiri.
+func _test_fonts() -> void:
+	var pal := root.get_node("Pal")
+	var fonts: Array = [pal.font_regular(), pal.font_black(), pal.font_thin(), pal.font_mono()]
+	var strings := RegEx.create_from_string("\"((?:[^\"\\\\]|\\\\.)*)\"")
+	var dirs := ["res://src", "res://config"]
+	var used := {}
+	var missing := {}
+	while not dirs.is_empty():
+		var d: String = dirs.pop_back()
+		for sub in DirAccess.get_directories_at(d):
+			dirs.append(d.path_join(sub))
+		for f in DirAccess.get_files_at(d):
+			if not f.get_extension() in ["gd", "json"]:
+				continue
+			for line in FileAccess.get_file_as_string(d.path_join(f)).split("\n"):
+				if line.strip_edges().begins_with("#"):
+					continue
+				for m in strings.search_all(line):
+					for c in m.get_string(1).c_unescape():
+						if c.unicode_at(0) > 126:
+							used[c] = true
+							for font: Font in fonts:
+								if not font.has_char(c.unicode_at(0)):
+									missing[c] = f
+	_assert(used.has("\u2014") and missing.is_empty(), "All %d special characters in game text exist in the bundled fonts (missing: %s)" % [used.size(), str(missing)])
+
+
+## Renderer web tidak mengubah linear ke sRGB; shader yang menghitung linear harus mengodekannya sendiri.
+func _test_web_colors() -> void:
+	var linear := RegEx.create_from_string("vec3\\(2\\.[24]\\)|COLOR\\.rgb \\* \\(0\\.78")
+	var dir := "res://src/world/shaders"
+	var seen := 0
+	var dark := []
+	for f in DirAccess.get_files_at(dir):
+		if not f.ends_with(".gdshader"):
+			continue
+		var src := FileAccess.get_file_as_string(dir.path_join(f))
+		if linear.search(src):
+			seen += 1
+			if not src.contains("OUTPUT_IS_SRGB"):
+				dark.append(f)
+	_assert(seen >= 7 and dark.is_empty(), "All %d linear-math shaders encode colour for the web renderer (missing: %s)" % [seen, str(dark)])
 
 
 func _test_audio() -> void:

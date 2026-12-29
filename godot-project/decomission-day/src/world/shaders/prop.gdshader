@@ -41,6 +41,10 @@ void fragment() {
 	c = mix(c, c * 1.3 + vec3(0.03), scratch * grime * 0.5);
 	r = clamp(r + (n2.r - 0.5) * 0.35 * grime + dirt * grime * 0.25 - scratch * 0.15, 0.08, 1.0);
 #endif
+	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
+	if (OUTPUT_IS_SRGB) {
+		c = pow(c, vec3(1.0 / 2.2));
+	}
 	ALBEDO = c;
 	ROUGHNESS = r;
 	METALLIC = m;

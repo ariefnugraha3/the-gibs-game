@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage6/arrival.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
 const Coll = preload("res://src/game/engine/coll.gd")
@@ -22,6 +23,8 @@ const Stage6Runtime = preload("res://src/game/rules/scenes/campaign/stages/stage
 const Stage6World = preload("res://src/game/rules/scenes/campaign/stages/stage6/stage6_world.gd")
 const V3 = preload("res://src/game/engine/v3.gd")
 const WorldReg = preload("res://src/game/engine/world_reg.gd")
+
+const OPENING_SHOTS := {arrivalSystem = "bandung_rail", arrivalCommand = "bandung_city", arrivalGibran = "bandung_man"}
 
 static var key_rack = null
 static var has_key = null
@@ -144,6 +147,7 @@ static func place_crates():
 
 
 static func finish_opening():
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	Stage6Runtime.cleanup_cine(c6().get("fadeSec"))
 	Stage6Runtime.set_phase("stockUp")
 	Dom.show_stage_msg("GEAR UP IN THE SUPPLY ROOM", 4200.0)
@@ -159,12 +163,13 @@ static func start_opening():
 	St.keys.w = St.keys.get("a")
 	St.set_cinematic_active(true)
 	Dom.set_cine_bars(true)
-	Stage6Runtime.set_cine({kind = "opening", t = 0.0, dialogueStarted = false, fading = false, fadeT = 0.0})
-	Stage6Runtime.cine_cam.x = -104.0
-	Stage6Runtime.cine_cam.y = 92.0
-	Stage6Runtime.cine_cam.z = 112.0
-	Rig.set_cine_focus(Stage6World.S6_START.x - Stage6World.CELL * 2.0, Stage6World.S6_START.z - Stage6World.CELL, true)
+	Stage6Runtime.set_cine({kind = "opening", t = 0.0, dialogueStarted = false})
+	AsciiCine.start("campaign", ["bandung_rail", "bandung_city", "bandung_man"], c6().openingDialogueDelaySec + _shot_sec("bandung_rail"))
 	Dom.show_cutscene_skip(finish_opening)
+
+
+static func _shot_sec(shot):
+	return AsciiCine.shot_sec(OPENING_SHOTS, Cfg.data.dialogue.campaign.stage6.lines, shot)
 
 
 static func update_opening_cine(dt):
@@ -172,24 +177,13 @@ static func update_opening_cine(dt):
 		return
 	var c = c6()
 	Stage6Runtime.cine.t += dt
-	var k = minf(1.0, Stage6Runtime.cine.get("t") / maxf(1.0, c.get("openingMinSec")))
-	Stage6Runtime.cine_cam.x = -104.0 + 27.0 * k
-	Stage6Runtime.cine_cam.y = 92.0 + 18.0 * k
-	Stage6Runtime.cine_cam.z = 112.0 - 25.0 * k
-	Rig.set_cine_focus(Stage6World.S6_START.x - Stage6World.CELL * (2.0 + k * 3.0), Stage6World.S6_START.z - Stage6World.CELL * (1.0 + k * 2.0), true)
-	if not Stage6Runtime.cine.get("dialogueStarted") and Stage6Runtime.cine.get("t", NAN) >= c.get("openingDialogueDelaySec", NAN):
+	if not Stage6Runtime.cine.dialogueStarted and Stage6Runtime.cine.t >= c.openingDialogueDelaySec:
 		Stage6Runtime.cine.dialogueStarted = true
-		Stage6Runtime.queue_dialogue("arrivalSystem")
-		Stage6Runtime.queue_dialogue("arrivalCommand")
-		Stage6Runtime.queue_dialogue("arrivalGibran")
-	if not Stage6Runtime.cine.get("fading") and Stage6Runtime.cine.get("dialogueStarted") and Stage6Runtime.cine.get("t", NAN) >= c.get("openingMinSec", NAN) and Stage6Runtime.dialogue_idle():
-		Stage6Runtime.cine.fading = true
-		Stage6Runtime.cine.fadeT = 0.0
-		Dom.set_cine_fade(1.0, c.get("fadeSec"))
-	if Stage6Runtime.cine.get("fading"):
-		Stage6Runtime.cine.fadeT += dt
-		if Stage6Runtime.cine.get("fadeT", NAN) >= c.get("fadeSec", NAN):
-			finish_opening()
+		for key in OPENING_SHOTS:
+			Stage6Runtime.queue_dialogue(key)
+	AsciiCine.cue(Stage6Runtime.dialogue_current_line(), OPENING_SHOTS, Cfg.data.dialogue.campaign.stage6.lines)
+	if Stage6Runtime.cine.dialogueStarted and Stage6Runtime.cine.t >= c.openingMinSec and Stage6Runtime.dialogue_idle():
+		finish_opening()
 
 
 static func update_racks(dt):

@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage8/index.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Avatar = preload("res://src/game/rules/entities/avatar.gd")
 const Batch = preload("res://src/game/engine/batch.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
@@ -55,6 +56,8 @@ const LANE_MULTIPLIERS := [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0]
 const S8_LANES := [-52.5, -35.0, -17.5, 0.0, 17.5, 35.0, 52.5]
 const ADVANCE_SPEED_CAP := 0.9
 const DRIVE_CAM_PULLBACK := 1.2
+
+const OPENING_SHOTS := {openingSystem = "toll_drive", openingGibran = "toll_gunner", openingCommand = "toll_pursuit"}
 
 static var S8_START = null
 static var STAGE8_DIALOGUE = null
@@ -767,6 +770,7 @@ static func spawn_hauler(opts = null):
 
 
 static func finish_opening(skipped = false):
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	if skipped:
 		reset_dialogue()
 	cleanup_cine(Cfg.data.campaign.stage8.fadeSec)
@@ -784,9 +788,8 @@ static func start_opening():
 	St.set_cinematic_active(true)
 	Dom.set_cine_bars(true)
 	Dom.set_cine_fade(0.0, 0.0)
-	cine = {kind = "opening", t = 0.0, fadeIn = true, dialogueStarted = false, fading = false, fadeT = 0.0}
-	cine_cam = Vector3(-135.0, 88.0, 92.0)
-	Rig.set_cine_focus(current_x + 12.0, current_z, true)
+	cine = {kind = "opening", t = 0.0, fadeIn = true, dialogueStarted = false}
+	AsciiCine.start("campaign", ["toll_drive", "toll_gunner", "toll_pursuit"], Cfg.data.campaign.stage8.openingDialogueDelaySec + AsciiCine.shot_sec(OPENING_SHOTS, Cfg.data.dialogue.campaign.stage8.lines, "toll_drive"))
 	Dom.show_cutscene_skip(func(): return finish_opening(true))
 
 
@@ -861,6 +864,7 @@ static func cleanup_cine(reveal_sec = 0.0):
 	if reveal_sec == null:
 		reveal_sec = 0.0
 	cine = null
+	AsciiCine.drop()
 	Dom.hide_cutscene_skip()
 	Rig.set_cine_focus(null)
 	Dom.set_cine_bars(false)
@@ -904,24 +908,13 @@ static func update_cine(dt):
 	if cine.get("kind") == "opening":
 		update_road(dt * 0.55)
 		sync_vehicle(dt)
-		var k = minf(1.0, cine.get("t") / maxf(1.0, c.get("openingMinSec")))
-		cine_cam.x = -135.0 + k * 35.0
-		cine_cam.y = 88.0 + k * 18.0
-		cine_cam.z = 92.0 - k * 18.0
-		Rig.set_cine_focus(current_x + 10.0 + k * 22.0, current_z, true)
-		if not cine.get("dialogueStarted") and cine.get("t", NAN) >= c.get("openingDialogueDelaySec", NAN):
+		if not cine.dialogueStarted and cine.t >= c.openingDialogueDelaySec:
 			cine.dialogueStarted = true
-			queue_dialogue("openingSystem")
-			queue_dialogue("openingGibran")
-			queue_dialogue("openingCommand")
-		if not cine.get("fading") and cine.get("t", NAN) >= c.get("openingMinSec", NAN) and not dialogue_current and not dialogue_queue.size():
-			cine.fading = true
-			cine.fadeT = 0.0
-			Dom.set_cine_fade(1.0, c.get("fadeSec"))
-		if cine.get("fading"):
-			cine.fadeT += dt
-			if cine.get("fadeT", NAN) >= c.get("fadeSec", NAN):
-				finish_opening(false)
+			for key in OPENING_SHOTS:
+				queue_dialogue(key)
+		AsciiCine.cue(dialogue_current, OPENING_SHOTS, Cfg.data.dialogue.campaign.stage8.lines)
+		if cine.dialogueStarted and cine.t >= c.openingMinSec and not dialogue_current and not dialogue_queue.size():
+			finish_opening(false)
 	elif cine.get("kind") == "gunship":
 		update_road(dt)
 		sync_vehicle(dt)

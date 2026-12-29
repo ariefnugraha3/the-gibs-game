@@ -3,6 +3,7 @@ extends "res://src/game/engine/scene_hooks.gd"
 
 # port dari src/scenes/campaign/stages/stage11/surface.js
 
+const AsciiCine = preload("res://src/game/engine/ascii_cine.gd")
 const Barrels = preload("res://src/game/rules/entities/barrels.gd")
 const CampCommon = preload("res://src/game/rules/scenes/campaign/utility/camp_common.gd")
 const Cfg = preload("res://src/game/engine/cfg.gd")
@@ -32,7 +33,8 @@ const SPOT_HEADROOM := 1.25
 const SPOT_SPACING := 90.0
 const SPOT_SPACING_MIN := 40.0
 
-static var cine_cam = null
+const OPENING_SHOTS := {surfaceReveal = "ikn_axis", rootBelow = "ikn_root"}
+
 static var city_cam = null
 static var cine = null
 static var elapsed = null
@@ -47,7 +49,6 @@ static var surface_scene = null
 
 
 static func _boot():
-	cine_cam = Kit.merge([Stage11ChapterCamera.STAGE11_CHAPTER_CAMERA])
 	city_cam = Kit.merge([Stage11ChapterCamera.STAGE11_CHAPTER_CAMERA])
 	cine = null
 	elapsed = 0.0
@@ -233,6 +234,7 @@ static func place_patrols(spots):
 
 static func cleanup_opening():
 	cine = null
+	AsciiCine.drop()
 	Dom.hide_cutscene_skip()
 	Rig.set_cine_focus(null)
 	Dom.set_cine_bars(false)
@@ -243,6 +245,7 @@ static func cleanup_opening():
 static func finish_opening(skipped = false):
 	if skipped:
 		Stage11Runtime.clear_stage11_dialogue_queue()
+	AsciiCine.close(AsciiCine.LEAVE_SEC)
 	cleanup_opening()
 	Stage11Runtime.set_stage11_phase("cityAdvance")
 	Dom.show_stage_msg("FIGHT UP THE BOULEVARDS — REACH THE ENEMY HEADQUARTERS", 4600.0)
@@ -259,10 +262,7 @@ static func start_opening():
 	Dom.set_cine_bars(true)
 	Dom.set_cine_fade(0.0, 0.0)
 	cine = {t = 0.0, dialogue = false}
-	cine_cam.x = 210.0
-	cine_cam.y = 268.0
-	cine_cam.z = 210.0
-	Rig.set_cine_focus(Stage11CityRoads.S11_CITY_ROUNDABOUTS[0].x, Stage11CityRoads.S11_CITY_ROUNDABOUTS[0].z, true)
+	AsciiCine.start("campaign", ["ikn_axis", "ikn_root"], AsciiCine.shot_sec(OPENING_SHOTS, Cfg.data.dialogue.campaign.stage11.lines, "ikn_axis"))
 	Dom.show_cutscene_skip(func(): return finish_opening(true))
 
 
@@ -272,6 +272,7 @@ static func update_opening(dt):
 		cine.dialogue = true
 		Stage11Runtime.queue_stage11_dialogue("surfaceReveal")
 		Stage11Runtime.queue_stage11_dialogue("rootBelow")
+	AsciiCine.cue(Stage11Runtime.current, OPENING_SHOTS, Cfg.data.dialogue.campaign.stage11.lines)
 	if cine.get("t", NAN) >= Cfg.data.campaign.stage11.openingMinSec and Stage11Runtime.stage11_dialogue_idle():
 		finish_opening(false)
 
@@ -358,7 +359,7 @@ func ground_height(_a0 = null, _a1 = null, _a2 = null):
 
 
 func cam_offset():
-	return cine_cam if cine != null else city_cam
+	return city_cam
 
 
 func bullet_blocked(b = null):
@@ -389,6 +390,8 @@ func robot_ai(bot = null, dt = null, step_ = null):
 	var mounted = Stage11WeaponVehicles.stage11_weapon_vehicle_robot_ai(bot)
 	if mounted != null:
 		return mounted
+	if cine != null:
+		return {skip = true}
 	return CampCommon.campaign_robot_ai(bot, dt, step_, {
 		walkable = Stage11SurfaceWorld.stage11_surface_walk,
 		resolve = Stage11SurfaceWorld.stage11_surface_resolve,

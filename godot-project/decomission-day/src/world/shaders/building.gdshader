@@ -148,4 +148,9 @@ void fragment() {
 			}
 		}
 	}
+	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
+	if (OUTPUT_IS_SRGB) {
+		ALBEDO = pow(ALBEDO, vec3(1.0 / 2.2));
+		EMISSION = pow(EMISSION, vec3(1.0 / 2.2));
+	}
 }

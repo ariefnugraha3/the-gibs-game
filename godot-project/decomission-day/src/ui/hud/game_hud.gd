@@ -331,6 +331,7 @@ func _build_ui() -> void:
 	var rad_wrap := CenterContainer.new()
 	rad_wrap.anchor_top = 1.0; rad_wrap.anchor_bottom = 1.0; rad_wrap.anchor_right = 1.0
 	rad_wrap.offset_top = -170; rad_wrap.offset_bottom = -70
+	rad_wrap.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	rad_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rad_wrap)
 	_radio_box = _slab_panel(Color(0.022, 0.03, 0.045, 0.92), Pal.AMBER, 0, 14.0)
