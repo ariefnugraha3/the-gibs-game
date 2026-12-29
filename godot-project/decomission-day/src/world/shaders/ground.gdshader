@@ -64,7 +64,7 @@ vec2 ripple(vec2 p, float t) {
 	float k = fract(t * 0.9 + h);
 	vec2 o = f - (vec2(fract(h * 17.3), fract(h * 57.7)) - 0.5) * 0.5;
 	float d = length(o);
-	float ring = sin((d - k * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(d - k * 0.42)) * (1.0 - k);
+	float ring = sin((d - k * 0.42) * 46.0) * (1.0 - smoothstep(0.0, 0.09, abs(d - k * 0.42))) * (1.0 - k);
 	return o / max(d, 0.001) * ring;
 }
 

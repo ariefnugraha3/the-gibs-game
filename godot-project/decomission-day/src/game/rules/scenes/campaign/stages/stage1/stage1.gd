@@ -1080,20 +1080,33 @@ func grenade_collide(g = null, old_gx = null, old_gz = null):
 			g.vy = -g.get("vy") * 0.3
 
 
+var _ai_cfg: Dictionary = {}
+var _ai_doors = null
+var _clamp_cfg: Dictionary = {}
+
+
+static func _s1_los_door(x1 = null, z1 = null, x2 = null, z2 = null):
+	return s1_los(x1, z1, x2, z2) and not Doors.door_blocks_shot(s1doors, x1, z1, x2, z2, 8.0)
+
+
+static func _s1_door_block(pos = null, r = null):
+	return Doors.resolve_doors(s1doors, pos, r)
+
+
 func robot_ai(z = null, dt = null, step_ = null):
-	return CampCommon.campaign_robot_ai(z, dt, step_, {
-		walkable = stage1_walk, resolve = resolve, nav = s1_nav,
-		los = func(x1 = null, z1 = null, x2 = null, z2 = null): return s1_los(x1, z1, x2, z2) and not Doors.door_blocks_shot(s1doors, x1, z1, x2, z2, 8.0),
-		pathWalkable = Nav.door_extra("s1", s1doors),
-		doorBlock = func(pos = null, r = null): return Doors.resolve_doors(s1doors, pos, r),
-	})
+	if _ai_cfg.is_empty() or _ai_cfg.get("nav") != s1_nav or _ai_doors != s1doors:
+		_ai_doors = s1doors
+		_ai_cfg = {
+			walkable = stage1_walk, resolve = resolve, nav = s1_nav,
+			los = _s1_los_door, pathWalkable = Nav.door_extra("s1", s1doors), doorBlock = _s1_door_block,
+		}
+	return CampCommon.campaign_robot_ai(z, dt, step_, _ai_cfg)
 
 
 func clamp_robot(z = null, old_x = null, old_z = null):
-	CampCommon.campaign_clamp_robot(z, old_x, old_z, {
-		walkable = stage1_walk, resolve = resolve,
-		doorBlock = func(pos = null, r = null): return Doors.resolve_doors(s1doors, pos, r),
-	})
+	if _clamp_cfg.is_empty():
+		_clamp_cfg = {walkable = stage1_walk, resolve = resolve, doorBlock = _s1_door_block}
+	CampCommon.campaign_clamp_robot(z, old_x, old_z, _clamp_cfg)
 
 
 func clamp_drop_pos(x = null, z = null):

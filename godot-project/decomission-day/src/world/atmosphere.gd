@@ -61,7 +61,7 @@ static func _lut(preset: String) -> ImageTexture3D:
 	var lo: Color = g[0]; var hi: Color = g[1]
 	var con: float = g[2]; var sat: float = g[3]
 	# shader mesin menyampel tanpa koreksi setengah texel, jadi indeks i mewakili (i+0.5)/N
-	const N := 32
+	const N := 16
 	var slices: Array[Image] = []
 	for b in N:
 		var bytes := PackedByteArray(); bytes.resize(N * N * 3)

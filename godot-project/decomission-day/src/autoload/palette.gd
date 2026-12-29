@@ -330,11 +330,11 @@ func _cell_img(p_seed: int, freq: float, warp: float, sz: int) -> PackedByteArra
 func _asphalt_tex() -> ImageTexture:
 	if _tex_cache.has("asphalt"):
 		return _tex_cache["asphalt"]
-	var sz := 512
-	var g := _noise_img(4045, 0.45, 1, sz).get_data()
-	var s := _noise_img(4046, 0.02, 3, sz).get_data()
-	var cr := _cell_img(4048, 0.012, 26.0, sz)
-	var cr2 := _cell_img(4049, 0.035, 14.0, sz)
+	var sz := 256
+	var g := _noise_img(4045, 0.9, 1, sz).get_data()
+	var s := _noise_img(4046, 0.04, 3, sz).get_data()
+	var cr := _cell_img(4048, 0.024, 13.0, sz)
+	var cr2 := _cell_img(4049, 0.07, 7.0, sz)
 	var out := PackedByteArray(); out.resize(sz * sz * 4)
 	for i in sz * sz:
 		var v := 74.0 + (g[i] - 128) * 0.15 + (s[i] - 128) * 0.1
@@ -349,11 +349,11 @@ func _asphalt_tex() -> ImageTexture:
 		out[o + 3] = 0
 	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, out)
 	var rng := RandomNumberGenerator.new(); rng.seed = 4045
-	_speckle_img(img, rng, [Color("#6b6c72"), Color("#5f6064"), Color("#26272b")], 2600, 1, 1, 0.3, 0.7)
+	_speckle_img(img, rng, [Color("#6b6c72"), Color("#5f6064"), Color("#26272b")], 700, 1, 1, 0.3, 0.7)
 	for _i in 2:
-		var r := Rect2i(rng.randi_range(20, 330), rng.randi_range(20, 380), rng.randi_range(80, 150), rng.randi_range(46, 90))
+		var r := Rect2i(rng.randi_range(10, 165), rng.randi_range(10, 190), rng.randi_range(40, 75), rng.randi_range(23, 45))
 		_fill_rect_blend(img, r.position.x, r.position.y, r.size.x, r.size.y, Color("#2f3035"), 0.4)
-		for e in [Rect2i(r.position.x, r.position.y, r.size.x, 2), Rect2i(r.position.x, r.end.y - 2, r.size.x, 2), Rect2i(r.position.x, r.position.y, 2, r.size.y), Rect2i(r.end.x - 2, r.position.y, 2, r.size.y)]:
+		for e in [Rect2i(r.position.x, r.position.y, r.size.x, 1), Rect2i(r.position.x, r.end.y - 1, r.size.x, 1), Rect2i(r.position.x, r.position.y, 1, r.size.y), Rect2i(r.end.x - 1, r.position.y, 1, r.size.y)]:
 			_fill_rect_blend(img, e.position.x, e.position.y, e.size.x, e.size.y, Color("#17181b"), 0.7)
 	var t := _tex(img)
 	_tex_cache["asphalt"] = t
@@ -952,10 +952,10 @@ func contact_mat(strength: float = 0.62, softness: float = 0.55) -> ShaderMateri
 func fx_atlas() -> ImageTexture:
 	if _tex_cache.has("fx_atlas"):
 		return _tex_cache["fx_atlas"]
-	var cell := 96
+	var cell := 64
 	var w := cell * 4
-	var n1 := _noise_img(606, 0.026, 4, w).get_data()
-	var n2 := _noise_img(911, 0.045, 3, w, true).get_data()
+	var n1 := _noise_img(606, 0.039, 4, w).get_data()
+	var n2 := _noise_img(911, 0.0675, 3, w, true).get_data()
 	var out := PackedByteArray(); out.resize(w * cell * 2 * 4)
 	for y in cell * 2:
 		for x in w:

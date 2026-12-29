@@ -110,17 +110,38 @@ static func ang_bump_r(th, c, w):
 	return exp(-(d * d) / (2.0 * w * w))
 
 
+static var _sep_xs := PackedFloat64Array()
+static var _sep_zs := PackedFloat64Array()
+static var _sep_rad := PackedFloat64Array()
+static var _sep_mode := PackedByteArray()
+static var _sep_awake := PackedInt32Array()
+
+
+static func _pose_leg(th: float, hip: Node3D, knee: Node3D, ankle: Node3D, sw: float, kn_swing: float, kn_stance: float) -> void:
+	var sw2 := sin(th)
+	hip.rotation.x = -signf(sw2) * pow(absf(sw2), 0.8) * sw
+	var k: float = kn_swing * ang_bump_r(th, 0.15, 0.8) + kn_stance * ang_bump_r(th, PI, 0.75)
+	knee.rotation.x = k
+	if ankle:
+		ankle.rotation.x = -0.28 * k + 0.26 * ang_bump_r(th, 4.55, 0.55) - 0.15 * ang_bump_r(th, 1.62, 0.5)
+
+
 static func animate_robot_rig(z, dt):
 	var r = z.get("rig")
 	if not Kit.truthy(r):
 		return
-	if dt > 0.0 and z.get("mesh"):
-		var yaw_now = z.get("mesh").rotation.y
+	var st: String = z.state
+	if st == "idle" or z.get("navIdle"):
+		animate_robot_idle(z, r, dt)
+		return
+	var mesh: Node3D = z.get("mesh")
+	if dt > 0.0 and mesh:
+		var yaw_now = mesh.rotation.y
 		var dy = wrap_ang_r(yaw_now - (z.get("_prevYaw") if z.get("_prevYaw") != null else yaw_now))
 		z._prevYaw = yaw_now
 		var target = clampf(-(float(dy) / dt) * 0.055, -0.2, 0.2)
 		z._bank = Kit.or_(z.get("_bank"), 0.0) + (target - Kit.or_(z.get("_bank"), 0.0)) * minf(1.0, dt * 7.0)
-	if z.get("state") == "jumping":
+	if st == "jumping":
 		r.thighL.rotation.x = -1.1
 		r.thighR.rotation.x = -1.1
 		r.shinL.rotation.x = 1.3
@@ -129,8 +150,32 @@ static func animate_robot_rig(z, dt):
 		r.armR.rotation.x = -1.7
 		r.inner.position.y = 0.0
 		return
-	if z.get("state") == "idle" or z.get("navIdle"):
-		animate_robot_idle(z, r, dt)
+	var on_scr := mesh != null and mesh.visible and Rig.on_screen(mesh.position, 18.0)
+	if not on_scr:
+		if z.get("moving") == false:
+			z._gaitLean = 0.0
+			z._gaitTwist = 0.0
+			z._gaitHeadX = 0.0
+			z.phase += dt * 1.5
+		else:
+			if z.get("gaitVar") == null:
+				z.gaitVar = 0.88 + Kit.rnd() * 0.26
+			var mass_o: float = Kit.or_(z.get("scl"), 1.0)
+			z.phase += dt * (7.5 + z.get("speed") * 7.0) * z.get("gaitVar") / mass_o
+			if z.get("phase", NAN) > TAU_R:
+				z.phase -= TAU_R
+			var beat_o = Kit.band(floorf((z.get("phase") + PI / 2.0) / PI), 1.0)
+			if z.get("_stepBeat") != beat_o:
+				z._stepBeat = beat_o
+				z.stepPulse = 1.0
+		if z.get("stepPulse", NAN) > 0.0:
+			z.stepPulse = maxf(0.0, z.get("stepPulse") - dt * 5.0)
+		if z.get("ranged"):
+			z.aimT = Kit.or_(z.get("aimT"), 0.0) + ((1.0 if z.get("aiming") else 0.0) - Kit.or_(z.get("aimT"), 0.0)) * minf(1.0, dt * 8.0)
+			if z.get("recoilT", NAN) > 0.0:
+				z.recoilT -= dt
+		if not (z.get("windT", NAN) > 0.0) and z.get("clawT", NAN) > 0.0:
+			z.clawT -= dt
 		return
 	if z.has("_k8"):
 		idle_pose(z, r)
@@ -178,15 +223,8 @@ static func animate_robot_rig(z, dt):
 		var sw = (0.68 + 0.2 * run_k) * z.get("gaitVar")
 		var kn_swing = 0.8 + 0.18 * run_k
 		var kn_stance = 0.34 + 0.2 * run_k
-		var leg = func(th, hip, knee, ankle):
-			var sw2 = sin(th)
-			hip.rotation.x = -signf(sw2) * pow(absf(sw2), 0.8) * sw
-			var k = kn_swing * ang_bump_r(th, 0.15, 0.8) + kn_stance * ang_bump_r(th, PI, 0.75)
-			knee.rotation.x = k
-			if ankle:
-				ankle.rotation.x = -0.28 * k + 0.26 * ang_bump_r(th, 4.55, 0.55) - 0.15 * ang_bump_r(th, 1.62, 0.5)
-		leg.call(ph, r.get("thighL"), r.get("shinL"), r.get("ankleL"))
-		leg.call(ph + PI, r.get("thighR"), r.get("shinR"), r.get("ankleR"))
+		_pose_leg(ph, r.get("thighL"), r.get("shinL"), r.get("ankleL"), sw, kn_swing, kn_stance)
+		_pose_leg(ph + PI, r.get("thighR"), r.get("shinR"), r.get("ankleR"), sw, kn_swing, kn_stance)
 		var k_stance = kn_stance * (ang_bump_r(ph, PI, 0.75) + ang_bump_r(ph + PI, PI, 0.75))
 		var bob = -2.7 * (1.0 - cos(k_stance))
 		r.inner.position.y = bob
@@ -324,6 +362,7 @@ static func animate_robot_rig(z, dt):
 ## Di luar layar pose ditunda: peredamannya dikumpulkan di _k8/_k6 lalu ditulis sekaligus
 ## saat robot terlihat atau berhenti diam, jadi hasilnya sama dengan menulis tiap frame.
 static func animate_robot_idle(z, r, dt):
+	var mesh: Node3D = z.mesh
 	if z.get("idleInit") == null:
 		z.idleInit = 1.0
 		z.scanA = 0.0
@@ -334,6 +373,8 @@ static func animate_robot_idle(z, r, dt):
 		z.gestActive = false
 		z.gestSide = 1.0
 		z.gestT = 1.5 + Kit.rnd() * 3.0
+	if not mesh.visible:
+		return
 	z.phase += dt * z.idleTempo
 	z.scanHold -= dt
 	if z.scanHold <= 0.0:
@@ -355,7 +396,7 @@ static func animate_robot_idle(z, r, dt):
 			z.gestT = 2.0 + Kit.rnd() * 3.5
 	z._k8 = z.get("_k8", 1.0) * (1.0 - minf(1.0, dt * 8.0))
 	z._k6 = z.get("_k6", 1.0) * (1.0 - minf(1.0, dt * 6.0))
-	if Rig.on_screen(z.mesh.position, 16.0):
+	if Rig.on_screen(mesh.position, 16.0):
 		idle_pose(z, r)
 
 
@@ -746,15 +787,19 @@ static func update_enemy_bullets(dt, step_):
 
 static func update_robots(dt, step_):
 	Nav.nav_frame()
+	var sc = SceneMan.active_scene
+	var dying_or_cel: bool = Game.is_player_dying() or (sc.has_hook("robots_celebrate") and sc.robots_celebrate())
 	for i in range(St.robots.size() - 1, -1, -1):
-		var z = St.robots[i]
-		if Game.is_player_dying() or SceneMan.active_scene.has_hook("robots_celebrate") and SceneMan.active_scene.robots_celebrate():
-			if z.get("state") != "idle":
+		var z: Dictionary = St.robots[i]
+		if dying_or_cel:
+			if z.state != "idle":
 				celebrate_robot(z, dt)
 		else:
-			var res = Kit.or_(SceneMan.active_scene.robot_ai(z, dt, step_), {})
-			if Kit.truthy(res.get("skip")):
+			var res = sc.robot_ai(z, dt, step_)
+			if res is Dictionary and res.get("skip"):
 				continue
+			if res == null:
+				res = {}
 			if z.get("windT", NAN) > 0.0:
 				z.windT -= dt
 				if z.get("windT", NAN) <= 0.0:
@@ -860,83 +905,154 @@ static func separate_robots():
 		return
 	var base: float = Kit.or_(Cfg.data.robot.get("separationRadius"), 5.5)
 	var relax: float = Kit.nn(Cfg.data.robot.get("separationRelax"), 0.5)
-	var xs := PackedFloat64Array()
-	var zs := PackedFloat64Array()
-	var rad := PackedFloat64Array()
-	var mode := PackedByteArray()
-	xs.resize(n)
-	zs.resize(n)
-	rad.resize(n)
-	mode.resize(n)
+	if _sep_xs.size() < n:
+		_sep_xs.resize(n)
+		_sep_zs.resize(n)
+		_sep_rad.resize(n)
+		_sep_mode.resize(n)
+	_sep_awake.clear()
+	var max_rad := base
 	for i in n:
 		var z: Dictionary = list[i]
 		var p: Vector3 = z.mesh.position
-		xs[i] = p.x
-		zs[i] = p.z
+		_sep_xs[i] = p.x
+		_sep_zs[i] = p.z
 		z._sepOX = float(p.x)
 		z._sepOZ = float(p.z)
 		var scl = z.get("scl")
-		rad[i] = base * (scl if scl else 1.0)
-		mode[i] = 2 if z.state == "jumping" or z.get("mounted") else (1 if z.state == "idle" else 0)
+		var r: float = base * (float(scl) if scl else 1.0)
+		_sep_rad[i] = r
+		if r > max_rad:
+			max_rad = r
+		var st: String = z.state
+		var m := 2 if st == "jumping" or z.get("mounted") else (1 if st == "idle" else 0)
+		_sep_mode[i] = m
+		if m == 0:
+			_sep_awake.append(i)
+	if _sep_awake.is_empty():
+		return
 	var touched := {}
-	# sesama robot diam tidak pernah saling dorong, jadi cukup sapu yang bergerak
-	var awake := PackedInt32Array()
-	for i in n:
-		if mode[i] == 0:
-			awake.append(i)
-	var from := 0
-	for i in n:
-		if mode[i] == 2:
-			continue
-		while from < awake.size() and awake[from] <= i:
-			from += 1
-		var a_fixed := mode[i] == 1
-		var ax := xs[i]
-		var az := zs[i]
-		var ra := rad[i]
-		for q in range(from if a_fixed else i + 1, awake.size() if a_fixed else n):
-			var j := awake[q] if a_fixed else q
-			var dx := xs[j] - ax
-			var min_d := ra + rad[j]
-			if dx >= min_d or dx <= -min_d:
+	if n <= 24:
+		var from := 0
+		var awn := _sep_awake.size()
+		for i in n:
+			if _sep_mode[i] == 2:
 				continue
-			var dz := zs[j] - az
-			var d2 := dx * dx + dz * dz
-			if d2 >= min_d * min_d or mode[j] == 2 or (a_fixed and mode[j] == 1):
+			while from < awn and _sep_awake[from] <= i:
+				from += 1
+			var a_fixed := _sep_mode[i] == 1
+			var ax := _sep_xs[i]
+			var az := _sep_zs[i]
+			var ra := _sep_rad[i]
+			for q in range(from if a_fixed else i + 1, awn if a_fixed else n):
+				var j := _sep_awake[q] if a_fixed else q
+				if _sep_mode[j] == 2 or (a_fixed and _sep_mode[j] == 1):
+					continue
+				var dx := _sep_xs[j] - ax
+				var min_d := ra + _sep_rad[j]
+				if dx >= min_d or dx <= -min_d:
+					continue
+				var dz := _sep_zs[j] - az
+				var d2 := dx * dx + dz * dz
+				if d2 >= min_d * min_d:
+					continue
+				var d := sqrt(d2)
+				if d < 0.0001:
+					var ang: float = Kit.rnd() * PI * 2.0
+					dx = cos(ang)
+					dz = sin(ang)
+					d = 1.0
+				var push := (min_d - d) * relax
+				var nx := dx / d
+				var nz := dz / d
+				if a_fixed:
+					_sep_xs[j] += nx * push
+					_sep_zs[j] += nz * push
+					touched[j] = true
+				elif _sep_mode[j] == 1:
+					ax -= nx * push
+					az -= nz * push
+					touched[i] = true
+				else:
+					var h := push * 0.5
+					ax -= nx * h
+					az -= nz * h
+					_sep_xs[j] += nx * h
+					_sep_zs[j] += nz * h
+					touched[i] = true
+					touched[j] = true
+			_sep_xs[i] = ax
+			_sep_zs[i] = az
+	else:
+		# Grid hash spasial: menghindari sapuan O(N^2) saat 100-200 robot aktif di Stage 7/9.
+		var inv_cell := 1.0 / maxf(24.0, max_rad * 2.0 + 1.0)
+		var grid := {}
+		for i in n:
+			if _sep_mode[i] == 2:
 				continue
-			var d := sqrt(d2)
-			if d < 0.0001:
-				var ang: float = Kit.rnd() * PI * 2.0
-				dx = cos(ang)
-				dz = sin(ang)
-				d = 1.0
-			var push := (min_d - d) * relax
-			var nx := dx / d
-			var nz := dz / d
-			if a_fixed:
-				xs[j] += nx * push
-				zs[j] += nz * push
-				touched[j] = true
-			elif mode[j] == 1:
-				ax -= nx * push
-				az -= nz * push
-				touched[i] = true
+			var cx := floori(_sep_xs[i] * inv_cell)
+			var cz := floori(_sep_zs[i] * inv_cell)
+			var key := (cx + 100000) * 200001 + (cz + 100000)
+			var bucket = grid.get(key)
+			if bucket == null:
+				grid[key] = [i]
 			else:
-				var h := push * 0.5
-				ax -= nx * h
-				az -= nz * h
-				xs[j] += nx * h
-				zs[j] += nz * h
-				touched[i] = true
-				touched[j] = true
-		xs[i] = ax
-		zs[i] = az
+				bucket.append(i)
+		for i in _sep_awake:
+			var ax := _sep_xs[i]
+			var az := _sep_zs[i]
+			var ra := _sep_rad[i]
+			var cx := floori(ax * inv_cell)
+			var cz := floori(az * inv_cell)
+			for ox in range(-1, 2):
+				var row_k := (cx + ox + 100000) * 200001
+				for oz in range(-1, 2):
+					var bucket = grid.get(row_k + (cz + oz + 100000))
+					if bucket == null:
+						continue
+					for j: int in bucket:
+						var mj := _sep_mode[j]
+						if mj == 0 and j <= i:
+							continue
+						var dx := _sep_xs[j] - ax
+						var min_d := ra + _sep_rad[j]
+						if dx >= min_d or dx <= -min_d:
+							continue
+						var dz := _sep_zs[j] - az
+						var d2 := dx * dx + dz * dz
+						if d2 >= min_d * min_d:
+							continue
+						var d := sqrt(d2)
+						if d < 0.0001:
+							var ang: float = Kit.rnd() * PI * 2.0
+							dx = cos(ang)
+							dz = sin(ang)
+							d = 1.0
+						var push := (min_d - d) * relax
+						var nx := dx / d
+						var nz := dz / d
+						if mj == 1:
+							ax -= nx * push
+							az -= nz * push
+							touched[i] = true
+						else:
+							var h := push * 0.5
+							ax -= nx * h
+							az -= nz * h
+							_sep_xs[j] += nx * h
+							_sep_zs[j] += nz * h
+							touched[i] = true
+							touched[j] = true
+			_sep_xs[i] = ax
+			_sep_zs[i] = az
+	if touched.is_empty():
+		return
 	var clamp_ok: bool = SceneMan.active_scene.has_hook("clamp_robot")
 	var ids := touched.keys()
 	ids.sort()
 	for i in ids:
 		var z: Dictionary = list[i]
-		z.mesh.position.x = xs[i]
-		z.mesh.position.z = zs[i]
-		if clamp_ok and mode[i] == 0:
+		z.mesh.position.x = _sep_xs[i]
+		z.mesh.position.z = _sep_zs[i]
+		if clamp_ok and _sep_mode[i] == 0:
 			SceneMan.active_scene.clamp_robot(z, z._sepOX, z._sepOZ)

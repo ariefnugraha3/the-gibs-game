@@ -194,19 +194,37 @@ static func update_player_movement(dt, step_):
 					move_stuck_t += dt
 					if move_stuck_t > 1.2:
 						clear_move_target()
-	var zbody_r = Cfg.data.robot.bodyBlockRadius
+	var zbody_r: float = Cfg.data.robot.bodyBlockRadius
+	var cp := Rig.camera.position
+	var cx := cp.x
+	var cz := cp.z
+	var max_br := zbody_r * 2.5
 	for zi in St.robots.size():
-		var zb = St.robots[zi]
-		if zb.get("state") != "chasing" and zb.get("state") != "idle":
+		var zb: Dictionary = St.robots[zi]
+		var st: String = zb.state
+		if st != "chasing" and st != "idle":
 			continue
-		var zdx = Rig.camera.position.x - zb.get("mesh").position.x
-		var zdz = Rig.camera.position.z - zb.get("mesh").position.z
-		var zd = Kit.hypot(zdx, zdz)
-		var br = zbody_r * Kit.or_(zb.get("scl"), 1.0)
-		if zd < br and zd > 0.001:
-			var push = (br - zd) / zd
-			Rig.camera.position.x += zdx * push
-			Rig.camera.position.z += zdz * push
+		var zm: Node3D = zb.mesh
+		if not zm.visible:
+			continue
+		var zp := zm.position
+		var zdx := cx - zp.x
+		if zdx >= max_br or zdx <= -max_br:
+			continue
+		var zdz := cz - zp.z
+		if zdz >= max_br or zdz <= -max_br:
+			continue
+		var scl = zb.get("scl")
+		var br: float = zbody_r * (float(scl) if scl else 1.0)
+		var d2 := zdx * zdx + zdz * zdz
+		if d2 < br * br and d2 > 1e-6:
+			var zd := sqrt(d2)
+			var push := (br - zd) / zd
+			cx += zdx * push
+			cz += zdz * push
+	if cx != cp.x or cz != cp.z:
+		Rig.camera.position.x = cx
+		Rig.camera.position.z = cz
 	var feet_now = Rig.camera.position.y - eye_h_cur
 	var _p1 := V3.of(Rig.camera.position)
 	SceneMan.active_scene.player_collide(_p1, old_x, old_z, feet_now)

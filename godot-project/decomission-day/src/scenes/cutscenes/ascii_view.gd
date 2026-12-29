@@ -61,15 +61,19 @@ void fragment() {
 	int best = 0;
 	if (low > top * 0.52) {
 		// bidang rata: arsiran klasik, digoyang sedikit per sel supaya tidak berpola
-		float lv = pow(avg, 0.9) * 17.6 + (hash(cell * 1.31 + 9.0) - 0.5) * 1.1;
+		float lv = (avg > 0.0 ? pow(max(avg, 1e-5), 0.9) : 0.0) * 17.6 + (hash(cell * 1.31 + 9.0) - 0.5) * 1.1;
 		best = ramp[clamp(int(lv + 0.5), 0, 17)];
 	} else if (top > 0.03) {
 		// tepi: huruf dengan bentuk paling mirip, kontrasnya dipertegas
 		for (int i = 0; i < 8; i++) {
-			lum[i] = pow(lum[i] / top, 1.6) * top;
+			float r = lum[i] / top;
+			lum[i] = (r > 0.0 ? pow(max(r, 1e-5), 1.6) : 0.0) * top;
 		}
 		float cost = 1e9;
-		for (int g = 0; g < count; g++) {
+		for (int g = 0; g < 80; g++) {
+			if (g >= count) {
+				break;
+			}
 			vec4 da = texelFetch(shapes, ivec2(g, 0), 0) - vec4(lum[0], lum[1], lum[2], lum[3]);
 			vec4 db = texelFetch(shapes, ivec2(g, 1), 0) - vec4(lum[4], lum[5], lum[6], lum[7]);
 			float d = dot(da, da) + dot(db, db);
@@ -241,7 +245,7 @@ func fit() -> void:
 	if size.x < 8.0 or size.y < 8.0:
 		return
 	var k := maxf(0.1, get_viewport().get_screen_transform().get_scale().y)
-	var ch := maxi(6, roundi(size.y * k / rows))
+	var ch := clampi(roundi(size.y * k / rows), 6, 36)
 	var cw := maxi(4, roundi(ch * 0.575))
 	_grid = Vector2(floorf(size.x * k / cw), floorf(size.y * k / ch))
 	_cells.size = Vector2i(_grid)

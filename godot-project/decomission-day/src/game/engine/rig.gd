@@ -82,6 +82,7 @@ static var _vk_off := Vector3.INF
 static var _vk_focus := Vector3.INF
 static var _vk_piv := Vector3.INF
 static var _vk_lens := Vector2.INF
+static var _vk_frame := -1
 static var _ve := Vector3.ZERO
 static var _vf := Vector3.ZERO
 static var _vr := Vector3.ZERO
@@ -93,7 +94,11 @@ static var _vt := Vector2.ONE
 static func _view_basis(off):
 	var o := Vector3(off.x, off.y, off.z)
 	var piv := camera.position
+	var pf := Engine.get_process_frames()
+	if o == _vk_off and _focus == _vk_focus and piv == _vk_piv and pf == _vk_frame and view_cam.fov == _vk_lens.x:
+		return
 	var lens := Vector2(view_cam.fov, view_cam.lens_aspect())
+	_vk_frame = pf
 	if o == _vk_off and _focus == _vk_focus and piv == _vk_piv and lens == _vk_lens:
 		return
 	_vk_off = o

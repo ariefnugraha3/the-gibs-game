@@ -26,7 +26,7 @@ void fragment() {
 	if (k > 0.86 - wear * 0.46) {
 		discard;
 	}
-	float edge = smoothstep(0.86 - wear * 0.46, 0.7 - wear * 0.46, k);
+	float edge = 1.0 - smoothstep(0.7 - wear * 0.46, 0.86 - wear * 0.46, k);
 	ALBEDO = paint * mix(0.42, 0.95, edge) * (0.82 + b * 0.3);
 	ROUGHNESS = 0.55;
 	SPECULAR = 0.35;

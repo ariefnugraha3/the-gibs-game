@@ -424,37 +424,42 @@ func _process(dt: float) -> void:
 			_aim_reticle.set_cursor(Inp.cursor)
 
 
+func _set_lbl(lbl: Label, txt: String) -> void:
+	if lbl.text != txt:
+		lbl.text = txt
+
+
 func sync_player(air: bool) -> void:
 	var p: Dictionary = St.player
-	_money_lbl.text = Kit.s(St.score)
+	_set_lbl(_money_lbl, Kit.s(St.score))
 	var hp := float(p.hp)
 	var mhp := maxf(1.0, float(Kit.or_(p.get("maxHp"), Cfg.data.player.maxHp)))
 	_hp_bar.value = maxf(0.0, hp / mhp) * 100.0
 	(_hp_bar as _SkewBar).low = 25.0
-	_hp_num.text = "" if air else str(maxi(0, ceili(hp)))
-	_hp_lbl.text = "AIRFRAME INTEGRITY" if air else "HEALTH"
+	_set_lbl(_hp_num, "" if air else str(maxi(0, ceili(hp))))
+	_set_lbl(_hp_lbl, "AIRFRAME INTEGRITY" if air else "HEALTH")
 
 	var wearing: bool = Kit.or_(p.get("armorLvl"), 0.0) > 0 and p.armorMax > 0
 	_armor_row.visible = wearing and not air
 	if wearing:
 		_armor_bar.value = maxf(0.0, p.armor / p.armorMax) * 100.0
-		_armor_num.text = str(maxi(0, ceili(p.armor)))
+		_set_lbl(_armor_num, str(maxi(0, ceili(p.armor))))
 
 	var cur_w: String = Weapons.current_weapon
 	var med: bool = Kit.truthy(Weapons.medkit_mode)
 	if med:
-		_ammo_name_lbl.text = "Medkit"
-		_ammo_cnt_lbl.text = Kit.s(p.medkits)
+		_set_lbl(_ammo_name_lbl, "Medkit")
+		_set_lbl(_ammo_cnt_lbl, Kit.s(p.medkits))
 		_ammo_cnt_lbl.modulate = Color.WHITE
-		_ammo_max_lbl.text = "Hold LEFT CLICK to use"
+		_set_lbl(_ammo_max_lbl, "Hold LEFT CLICK to use")
 	else:
 		var tier = St.upgrade_tier(Kit.nn(p.weaponLvl.get(cur_w), 0.0))
-		_ammo_name_lbl.text = str(Weapons.WEAPON_DEF[cur_w].name) + (" " + str(tier.name) if tier else "")
+		_set_lbl(_ammo_name_lbl, str(Weapons.WEAPON_DEF[cur_w].name) + (" " + str(tier.name) if tier else ""))
 		var ammo := int(p[cur_w].ammo)
 		var amx := int(St.max_ammo_for(cur_w))
-		_ammo_cnt_lbl.text = str(ammo)
+		_set_lbl(_ammo_cnt_lbl, str(ammo))
 		_ammo_cnt_lbl.modulate = Color("#ff7a5c") if ammo * 5 <= amx else Color.WHITE
-		_ammo_max_lbl.text = "/ %d" % amx
+		_set_lbl(_ammo_max_lbl, "/ %d" % amx)
 	_ammo_panel.visible = not air
 	_inv_row.visible = not air
 	_sta_row.visible = not air
@@ -470,7 +475,7 @@ func sync_player(air: bool) -> void:
 
 
 func set_bombs(n: int, hint: String) -> void:
-	_bomb_lbl.text = "BOMB ×%d   %s" % [n, hint]
+	_set_lbl(_bomb_lbl, "BOMB ×%d   %s" % [n, hint])
 
 
 func set_radar(marks: Array, dir: Vector3) -> void:
@@ -488,12 +493,12 @@ func set_medkit_bar(k: float) -> void:
 
 
 func set_objective(text: String) -> void:
-	_wave_lbl.text = text
+	_set_lbl(_wave_lbl, text)
 
 
 func show_boss_hud(title: String, cur_hp: float, max_hp: float) -> void:
 	_boss_box.visible = true
-	_boss_name.text = title
+	_set_lbl(_boss_name, title)
 	_boss_bar.value = (cur_hp / maxf(1.0, max_hp)) * 100.0
 
 
@@ -503,7 +508,7 @@ func hide_boss_hud() -> void:
 
 func show_progress_bar(label: String, pct: float) -> void:
 	_progress_box.visible = true
-	_progress_lbl.text = "%s — %d%%" % [label, roundi(clampf(pct, 0.0, 1.0) * 100.0)]
+	_set_lbl(_progress_lbl, "%s — %d%%" % [label, roundi(clampf(pct, 0.0, 1.0) * 100.0)])
 	_progress_bar.value = clampf(pct, 0.0, 1.0) * 100.0
 
 

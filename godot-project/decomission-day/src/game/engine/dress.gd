@@ -14,7 +14,7 @@ static var _bots := {}
 static var _hero: AvatarModel = null
 
 
-static func put(host: Node3D, key: String, build: Callable, mat: SkinMat, pos := Vector3.ZERO, shift := Vector3.ZERO) -> DressPart:
+static func put(host: Node3D, key: String, build: Callable, mat: SkinMat, pos := Vector3.ZERO, shift := Vector3.ZERO, shadow := true) -> DressPart:
 	var s := DressPart.new()
 	s.position = pos
 	s.material = mat
@@ -30,6 +30,8 @@ static func put(host: Node3D, key: String, build: Callable, mat: SkinMat, pos :=
 		mat.solid_parts.append(sm)
 		if mat.base_mat != null:
 			sm.material_override = mat.base_mat
+		if not shadow:
+			sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	host.add_child(s)
 	return s
 
@@ -69,9 +71,9 @@ static func robot(cls: String) -> Dictionary:
 		var hip := _joint(inner, Vector3(sx, 5.7, 0))
 		put(hip, k + "thigh", b._part_thigh, mat, Vector3(sx * 0.05, 0, 0))
 		var knee := _joint(hip, Vector3(0, -3.0, 0))
-		put(knee, k + "shin", b._part_shin, mat, Vector3(sx * 0.05, 0, 0))
+		put(knee, k + "shin", b._part_shin, mat, Vector3(sx * 0.05, 0, 0), Vector3.ZERO, false)
 		var ankle := _joint(knee, Vector3(0, -2.5, 0))
-		put(ankle, k + "foot", b._part_foot, mat, Vector3(sx * 0.05, 0, 0))
+		put(ankle, k + "foot", b._part_foot, mat, Vector3(sx * 0.05, 0, 0), Vector3.ZERO, false)
 		legs.append([hip, knee, ankle])
 	var arms: Array = []
 	for sx: float in [-1.0, 1.0]:
@@ -83,7 +85,7 @@ static func robot(cls: String) -> Dictionary:
 		if armed:
 			gun = _joint(sh, Vector3(0, -3.9, 0.1))
 			gun.rotation.x = PI / 2.0
-			put(gun, k + "gun", b._part_gun, mat, Vector3(sx * 0.1, 0.12, -0.95), Vector3(0, 3.78, 0))
+			put(gun, k + "gun", b._part_gun, mat, Vector3(sx * 0.1, 0.12, -0.95), Vector3(0, 3.78, 0), false)
 			mz = _joint(gun, Vector3(0, 0.12, 3.7))
 		arms.append([sh, gun, mz])
 	mat.contact = ProceduralBuilder.add_contact(group, 9.0, 8.0, 0.6, 0.9)

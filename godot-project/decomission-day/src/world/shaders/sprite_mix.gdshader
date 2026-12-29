@@ -25,7 +25,7 @@ void fragment() {
 		float n = t.r;
 		float a = t.a * smoothstep(age * 0.75 - 0.2, age * 0.75 + 0.3, n) * COLOR.a;
 		float lit = clamp(0.5 + dot(lq, vec2(-0.26, 0.42)) + (n - 0.5) * 0.9, 0.0, 1.3);
-		float hot = clamp(extra - 1.0, 0.0, 1.0) * smoothstep(0.55, 0.0, age);
+		float hot = clamp(extra - 1.0, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.55, age));
 		vec3 c = COLOR.rgb * (0.3 + 1.05 * lit) + vec3(1.5, 0.42, 0.07) * hot * smoothstep(0.35, 0.9, n) * (1.0 - r2);
 		ALBEDO = c * a;
 		ALPHA = a;

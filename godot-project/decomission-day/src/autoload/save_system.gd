@@ -21,11 +21,14 @@ func set_save_path_for_test(path: String) -> void:
 
 func load_from_disk() -> void:
 	_data = ConfigFile.new()
-	if FileAccess.file_exists(save_path):
-		_data.load(save_path)
+	if not save_path.is_empty() and FileAccess.file_exists(save_path):
+		if _data.load(save_path) != OK:
+			_data = ConfigFile.new()
 
 
 func flush() -> bool:
+	if save_path.is_empty():
+		return false
 	var err := _data.save(save_path)
 	return err == OK
 

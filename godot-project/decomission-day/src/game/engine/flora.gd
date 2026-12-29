@@ -6,7 +6,7 @@ extends "res://src/game/engine/grp.gd"
 
 const Plants = preload("res://src/game/engine/plants.gd")
 
-const CELL := 280.0
+const CELL := 480.0
 
 static var _wait: Array = []
 

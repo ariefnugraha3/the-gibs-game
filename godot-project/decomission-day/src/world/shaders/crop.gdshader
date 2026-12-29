@@ -34,7 +34,7 @@ void fragment() {
 	vec3 c = tint * (0.62 + 0.3 * seed) * (0.6 + a.r * 0.5 + b.g * 0.35);
 	float grow = smoothstep(0.25, 0.75, line * 0.6 + b.r * 0.55);
 	c = mix(c, c * mix(0.42, 1.18, grow), rows);
-	float wet = flood * smoothstep(0.62, 0.4, line * 0.35 + b.g * 0.6);
+	float wet = flood * (1.0 - smoothstep(0.4, 0.62, line * 0.35 + b.g * 0.6));
 	vec3 pond = mix(vec3(0.035, 0.055, 0.06), vec3(0.09, 0.12, 0.115), a.g);
 	ALBEDO = mix(c, pond, wet) * mix(0.5, 1.0, clamp(up, 0.0, 1.0));
 	ROUGHNESS = mix(0.86, 0.14, wet);

@@ -676,6 +676,13 @@ func grenade_collide(g = null, old_x = null, old_z = null):
 	g.mesh.position = _p1.v()
 
 
+var _ai_cfg: Dictionary = {}
+
+
+static func _s12_activate(z = null, _a1 = null):
+	return z.get("viewportAwake")
+
+
 func robot_ai(bot = null, dt = null, step_ = null):
 	if boss_allowed() or phase == "ending" or phase == "complete":
 		return {skip = true}
@@ -694,10 +701,12 @@ func robot_ai(bot = null, dt = null, step_ = null):
 				census.activated = true
 	elif bot.get("state") == "idle":
 		bot.state = "chasing"
-	return CampCommon.campaign_robot_ai(bot, dt, step_, {
-		walkable = Stage12World.stage12_walk, resolve = Stage12World.resolve_stage12_world,
-		activate = func(z = null, _a1 = null): return z.get("viewportAwake"),
-	})
+	if _ai_cfg.is_empty():
+		_ai_cfg = {
+			walkable = Stage12World.stage12_walk, resolve = Stage12World.resolve_stage12_world,
+			activate = _s12_activate,
+		}
+	return CampCommon.campaign_robot_ai(bot, dt, step_, _ai_cfg)
 
 
 func clamp_robot(bot = null, old_x = null, old_z = null):

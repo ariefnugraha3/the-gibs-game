@@ -37,11 +37,12 @@ void fragment() {
 	float lod = 0.5 * log2(max(max(dot(dux, dux), dot(duy, duy)), 1e-6));
 	ALPHA = clamp(t.a * (1.0 + max(lod, 0.0) * 0.28), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
-	// msaa mengekstrapolasi warna simpul di tepi kartu; nilai negatif di pow = nan
-	vec3 c = pow(clamp(COLOR.rgb, 0.0, 1.0), vec3(2.2)) * (t.rgb * t.rgb * 1.7);
+	// msaa mengekstrapolasi warna simpul di tepi kartu; nilai negatif/nol di pow = nan pada GLSL ES 3.00
+	vec3 vc = clamp(COLOR.rgb, 0.0, 1.0);
+	vec3 c = mix(vec3(0.0), pow(max(vc, vec3(1e-5)), vec3(2.2)), greaterThan(vc, vec3(0.0))) * (t.rgb * t.rgb * 1.7);
 	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
 	if (OUTPUT_IS_SRGB) {
-		c = pow(c, vec3(1.0 / 2.2));
+		c = mix(vec3(0.0), pow(max(c, vec3(1e-5)), vec3(1.0 / 2.2)), greaterThan(c, vec3(0.0)));
 	}
 	ALBEDO = c;
 	NORMAL = normalize(vn + vec3(0.0, 0.0, 1e-4));

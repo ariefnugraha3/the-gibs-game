@@ -2318,28 +2318,39 @@ func grenade_collide(g = null, old_x = null, old_z = null):
 	g.mesh.position = _p1.v()
 
 
+var _ai_cfg: Dictionary = {}
+var _clamp_cfg: Dictionary = {}
+
+
+static func _s7_los(x0 = null, z0 = null, x1 = null, z1 = null):
+	return not stage7_seg_hits_wall(x0, z0, x1, z1, 8.0)
+
+
 func robot_ai(z = null, dt = null, step_ = null):
 	if z.get("machineBirth"):
 		z.state = "idle"
 		z.moving = false
 		z.aiming = false
 		return {}
-	sync_robot_to_road(z)
+	if z.state != "idle" or z.get("_road") == null:
+		sync_robot_to_road(z)
 	if phase == "opening":
 		z.state = "idle"
 		z.moving = false
 		z.aiming = false
 		return {}
-	var result = CampCommon.campaign_robot_ai(z, dt, step_, {
-		walkable = stage7_walk, resolve = resolve, nav = nav_grid, activate = stage7_robot_in_view,
-		los = func(x0 = null, z0 = null, x1 = null, z1 = null): return not stage7_seg_hits_wall(x0, z0, x1, z1, 8.0),
-	})
-	sync_robot_to_road(z)
+	if _ai_cfg.is_empty() or _ai_cfg.get("nav") != nav_grid:
+		_ai_cfg = {walkable = stage7_walk, resolve = resolve, nav = nav_grid, activate = stage7_robot_in_view, los = _s7_los}
+	var result = CampCommon.campaign_robot_ai(z, dt, step_, _ai_cfg)
+	if z.state != "idle":
+		sync_robot_to_road(z)
 	return result
 
 
 func clamp_robot(z = null, old_x = null, old_z = null):
-	CampCommon.campaign_clamp_robot(z, old_x, old_z, {walkable = stage7_walk, resolve = resolve})
+	if _clamp_cfg.is_empty():
+		_clamp_cfg = {walkable = stage7_walk, resolve = resolve}
+	CampCommon.campaign_clamp_robot(z, old_x, old_z, _clamp_cfg)
 	sync_robot_to_road(z)
 
 

@@ -32,6 +32,7 @@ class Occ:
 	var off_z := 0.0
 	var f := 1.0
 	var occ := false
+	var in_active := false
 	var stamp := 0
 	var on_fade: Callable
 	var parts = null
@@ -41,6 +42,7 @@ class Set_:
 	extends RefCounted
 	var list: Array[Occ] = []
 	var dyn: Array[Occ] = []
+	var active: Array[Occ] = []
 	var grid := {}
 	var cell := 0.0
 	var max_top := 0.0
@@ -206,11 +208,13 @@ static func set_stage_occluders_hold(key, on) -> bool:
 		return false
 	s.hold = Kit.truthy(on)
 	if s.hold:
-		for o in s.list:
+		for o in s.active:
 			o.occ = false
+			o.in_active = false
 			if o.f != 1.0:
 				o.f = 1.0
 				_apply(o)
+		s.active.clear()
 	return s.hold
 
 
@@ -224,15 +228,21 @@ static func update_stage_occluders(key, dt):
 	s.tick += 1
 	if s.tick % SWEEP_EVERY == 1:
 		_sweep_all(s, c)
+	if s.active.is_empty():
+		return
 	var target := occlusion_opacity()
 	var k := minf(1.0, maxf(0.0, dt) * float(Kit.nn(c.get("fadeRate"), 9.0)))
-	for o in s.list:
+	for i in range(s.active.size() - 1, -1, -1):
+		var o: Occ = s.active[i]
 		var want := target if o.occ else 1.0
 		if o.f != want:
 			o.f += (want - o.f) * k
 			if absf(o.f - want) < 0.004:
 				o.f = want
 			_apply(o)
+		if not o.occ and o.f == 1.0:
+			o.in_active = false
+			s.active.remove_at(i)
 	_flush()
 
 
@@ -261,7 +271,7 @@ static func _sweep_all(s: Set_, c: Dictionary) -> void:
 		l = 1.0
 	var slope: float = off.y / l
 	var dir := Vector2(-Rig.SCREEN_UP.x, -Rig.SCREEN_UP.z)
-	for o in s.list:
+	for o in s.active:
 		o.occ = false
 	for o in s.dyn:
 		if o.obj:
@@ -272,8 +282,8 @@ static func _sweep_all(s: Set_, c: Dictionary) -> void:
 	var cam: Vector3 = Rig.camera.position
 	_sweep(s, cam.x, cam.y - eye_h, cam.z, dir.x, dir.y, l, slope, pad, need)
 	for z: Dictionary in St.robots:
-		var m = z.get("mesh")
-		if m == null:
+		var m: Node3D = z.get("mesh")
+		if m == null or not m.visible:
 			continue
 		var p: Vector3 = m.position
 		if absf(p.x - cam.x) > range_ or absf(p.z - cam.z) > range_:
@@ -282,10 +292,17 @@ static func _sweep_all(s: Set_, c: Dictionary) -> void:
 		_sweep(s, p.x, p.y, p.z, dir.x, dir.y, l, slope, pad, need * (sy if sy else 1.0))
 
 
+static func _mark_occ(s: Set_, o: Occ) -> void:
+	o.occ = true
+	if not o.in_active:
+		o.in_active = true
+		s.active.append(o)
+
+
 static func _sweep(s: Set_, ex: float, ey: float, ez: float, ux: float, uz: float, l: float, slope: float, pad: float, need: float) -> void:
 	for o in s.dyn:
 		if not o.occ and _cover(o, ex, ey, ez, ux, uz, l, slope, pad) >= need:
-			o.occ = true
+			_mark_occ(s, o)
 	var reach := minf(l, (s.max_top - ey - need) / slope + s.max_radius)
 	if not reach > 0.0:
 		return
@@ -310,7 +327,7 @@ static func _sweep(s: Set_, ex: float, ey: float, ez: float, ux: float, uz: floa
 					continue
 				o.stamp = stamp
 				if _cover(o, ex, ey, ez, ux, uz, l, slope, pad) >= need:
-					o.occ = true
+					_mark_occ(s, o)
 		if t >= reach:
 			break
 		a += step
@@ -350,11 +367,13 @@ static func reset_stage_occluders(key):
 		return
 	s.hold = false
 	s.tick = 0
-	for o in s.list:
+	for o in s.active:
 		o.occ = false
+		o.in_active = false
 		if o.f != 1.0:
 			o.f = 1.0
 			_apply(o)
+	s.active.clear()
 	_flush()
 
 
@@ -364,6 +383,7 @@ static func clear_stage_occluders(key):
 		return
 	s.list.clear()
 	s.dyn.clear()
+	s.active.clear()
 	s.grid.clear()
 	s.cell = 0.0
 	s.max_top = 0.0

@@ -19,17 +19,19 @@ const QUALITY_TIERS := [
 	{"name": "Very Low", "scale": 0.65, "msaa": Viewport.MSAA_DISABLED, "ssaa": Viewport.SCREEN_SPACE_AA_DISABLED, "shadow_size": 0, "shadows": false, "bloom": false, "fx": 0.4, "fx_lights": false, "detail": 0.35, "low_spec": true, "ssao": false, "ssil": false, "ssr": 0, "vol": 0, "lamps": false},
 ]
 
-# Pengatur FPS: di bawah 34 FPS resolusi 3D diturunkan bertahap, lalu efek berat dimatikan.
+# Pengatur FPS: di bawah ~35 FPS turunkan resolusi 3D dan matikan efek berat bertahap
+# termasuk bloom, lampu dinamis, dan bayangan agar tetap >= 30 FPS di laptop kentang / WebGL 2.
 # Hanya visual dan tidak disimpan, jadi pilihan pemain tetap utuh.
-const GOV_SLOW_MS := 29.5
-const GOV_FAST_MS := 18.5
+const GOV_SLOW_MS := 28.5
+const GOV_FAST_MS := 17.0
+const GOV_WINDOW_SEC := 0.75
 const GOV_STEPS: Array[Dictionary] = [
-	{"scale": 1.0, "off": []},
-	{"scale": 0.86, "off": ["ssil"]},
-	{"scale": 0.78, "off": ["ssil", "ssr"]},
-	{"scale": 0.7, "off": ["ssil", "ssr", "vol"]},
-	{"scale": 0.62, "off": ["ssil", "ssr", "vol", "ssao"]},
-	{"scale": 0.54, "off": ["ssil", "ssr", "vol", "ssao", "bloom"]},
+	{"scale": 1.0, "fx_mul": 1.0, "off": []},
+	{"scale": 0.86, "fx_mul": 0.9, "off": ["ssil", "ssr"]},
+	{"scale": 0.76, "fx_mul": 0.8, "off": ["ssil", "ssr", "vol", "fx_lights"]},
+	{"scale": 0.68, "fx_mul": 0.65, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom"]},
+	{"scale": 0.60, "fx_mul": 0.5, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
+	{"scale": 0.52, "fx_mul": 0.35, "off": ["ssil", "ssr", "vol", "ssao", "fx_lights", "bloom", "shadows"]},
 ]
 
 var _gov_step := 0
@@ -57,15 +59,24 @@ const GPU_INTEGRATED := 1
 const GPU_DISCRETE := 2
 
 
-## Peluncuran pertama: pilih tier dari jenis GPU. Pilihan pemain selalu menang.
+## Peluncuran pertama: pilih tier dari jenis GPU & kemampuan renderer. Pilihan pemain selalu menang.
 func _detect_tier() -> int:
-	if OS.get_name() in ["Android", "iOS", "Web"]:
+	var adapter := RenderingServer.get_video_adapter_name().to_lower()
+	for sw in ["swiftshader", "llvmpipe", "softpipe", "software", "microsoft basic", "warp"]:
+		if adapter.contains(sw):
+			return 4
+	if OS.get_name() == "Web":
+		for weak in ["intel", "uhd", "hd graphics", "iris", "vega", "radeon(tm) graphics", "mali", "adreno", "powervr", "apple gpu"]:
+			if adapter.contains(weak):
+				return 3
 		return 2
+	if OS.get_name() in ["Android", "iOS"]:
+		return 3
 	match RenderingServer.get_video_adapter_type():
 		GPU_DISCRETE:
 			return 0
 		GPU_INTEGRATED:
-			return 2
+			return 3 if adapter.contains("hd graphics") or adapter.contains("uhd") else 2
 	return 3
 
 
@@ -131,14 +142,22 @@ func apply_quality_tier(tier: int) -> void:
 	Pal.set_low_spec(bool(q["low_spec"]))
 	var shadow_sz := int(q["shadow_size"])
 	if shadow_sz > 0:
+		if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+			shadow_sz = mini(shadow_sz, 1024)
 		RenderingServer.directional_shadow_atlas_set_size(shadow_sz, true)
 	world_quality_changed.emit(quality_tier)
 
 
 func quality(key: String) -> Variant:
-	if key in GOV_STEPS[_gov_step]["off"]:
+	var step: Dictionary = GOV_STEPS[_gov_step]
+	if key in step["off"]:
 		return 0 if key in ["ssr", "vol"] else false
-	return QUALITY_TIERS[quality_tier][key]
+	var val: Variant = QUALITY_TIERS[quality_tier][key]
+	if key == "fx":
+		return float(val) * float(step["fx_mul"])
+	if key == "fx_lights" and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return false
+	return val
 
 
 func _apply_viewport() -> void:
@@ -168,17 +187,18 @@ func _process(dt: float) -> void:
 		return
 	_gov_acc += dt
 	_gov_n += 1
-	if _gov_acc < 1.0:
+	if _gov_acc < GOV_WINDOW_SEC:
 		return
 	var ms := _gov_acc / float(_gov_n) * 1000.0
 	_gov_acc = 0.0
 	_gov_n = 0
 	if ms > GOV_SLOW_MS and _gov_step < GOV_STEPS.size() - 1:
 		_gov_fast_sec = 0.0
-		_set_gov_step(_gov_step + 1)
+		var jump := 2 if ms > 42.0 and _gov_step + 2 < GOV_STEPS.size() else 1
+		_set_gov_step(_gov_step + jump)
 	elif ms < GOV_FAST_MS and _gov_step > 0 and _gov_raises < 2:
-		_gov_fast_sec += 1.0
-		if _gov_fast_sec >= 12.0:
+		_gov_fast_sec += GOV_WINDOW_SEC
+		if _gov_fast_sec >= 14.0:
 			_gov_fast_sec = 0.0
 			_gov_raises += 1
 			_set_gov_step(_gov_step - 1)

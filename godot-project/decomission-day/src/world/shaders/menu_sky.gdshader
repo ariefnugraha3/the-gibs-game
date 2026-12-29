@@ -56,12 +56,13 @@ void fragment() {
 	c *= 1.0 + 0.20 * fire(p, FIRE_L, 0.0) + 0.24 * fire(p, FIRE_R, 4.0);
 
 	// kabut tipis yang bergeser di cakrawala
-	float hz = exp(-pow((p.y - HORIZON + 0.03) * 11.0, 2.0));
+	float hd = (p.y - HORIZON + 0.03) * 11.0;
+	float hz = exp(-(hd * hd));
 	float mist = texture(tex_macro, vec2(p.x * 1.3 - TIME * 0.006, p.y * 2.2)).r;
 	c += vec3(0.105, 0.062, 0.036) * hz * mist;
 
 	// kolom kiri diredam agar logo dan tombol terbaca
-	float left = smoothstep(0.60, 0.04, UV.x);
+	float left = 1.0 - smoothstep(0.04, 0.60, UV.x);
 	c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.80, 0.95, 1.18), left * 0.38);
 	c *= 1.0 - 0.52 * left;
 

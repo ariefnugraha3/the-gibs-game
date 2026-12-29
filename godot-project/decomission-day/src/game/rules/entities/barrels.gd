@@ -44,28 +44,25 @@ static func _boot():
 	beacon_t = 0.0
 
 
+static func _build_barrel_body(host: Node3D) -> void:
+	var add := func(geo, mat, y: float, sy := 1.0) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = geo.get_mesh(false)
+		mi.material_override = mat.gd
+		mi.position.y = y
+		mi.scale.y = sy
+		host.add_child(mi)
+	add.call(BG.get("body"), BM.get("body"), BH / 2.0)
+	add.call(BG.get("rim"), BM.get("rim"), BH - 0.4)
+	add.call(BG.get("rim"), BM.get("rim"), 0.5)
+	add.call(BG.get("band"), BM.get("hazard"), BH * 0.64)
+	add.call(BG.get("band"), BM.get("stripe"), BH * 0.4, 0.6)
+	add.call(BG.get("cap"), BM.get("cap"), BH + 0.1)
+
+
 static func build_barrel_mesh():
 	var g = Grp.new()
-	var body = Msh.new(BG.get("body"), BM.get("body"))
-	body.position.y = BH / 2.0
-	body.cast_shadow = true
-	g.add(body)
-	var top_rim = Msh.new(BG.get("rim"), BM.get("rim"))
-	top_rim.position.y = BH - 0.4
-	g.add(top_rim)
-	var bot_rim = Msh.new(BG.get("rim"), BM.get("rim"))
-	bot_rim.position.y = 0.5
-	g.add(bot_rim)
-	var hz = Msh.new(BG.get("band"), BM.get("hazard"))
-	hz.position.y = BH * 0.64
-	g.add(hz)
-	var wt = Msh.new(BG.get("band"), BM.get("stripe"))
-	wt.position.y = BH * 0.4
-	wt.scale.y = 0.6
-	g.add(wt)
-	var cap = Msh.new(BG.get("cap"), BM.get("cap"))
-	cap.position.y = BH + 0.1
-	g.add(cap)
+	MeshBaker.attach(g, "barrel_body_v1", _build_barrel_body, MeshBaker.SOLID_PROP)
 	var beacon = Msh.new(BG.get("beacon"), BEACON_MAT)
 	beacon.position.y = BH + 1.0
 	g.add(beacon)
@@ -137,16 +134,26 @@ static func barrel_bullet_hits():
 
 
 static func resolve_barrel_block(pos, r):
-	if not barrels.size():
+	if barrels.is_empty():
 		return
-	var rr = r + BR
-	for bar in barrels:
-		var dx = pos.x - bar.x
-		var dz = pos.z - bar.z
-		var d = Kit.hypot(dx, dz)
-		if d < rr and d > 0.0001:
-			pos.x = bar.x + dx / d * rr
-			pos.z = bar.z + dz / d * rr
+	var rr: float = float(r) + BR
+	var rr2 := rr * rr
+	var px: float = pos.x
+	var pz: float = pos.z
+	for bar: Dictionary in barrels:
+		var dx := px - float(bar.x)
+		if dx >= rr or dx <= -rr:
+			continue
+		var dz := pz - float(bar.z)
+		if dz >= rr or dz <= -rr:
+			continue
+		var d2 := dx * dx + dz * dz
+		if d2 < rr2 and d2 > 1e-8:
+			var d := sqrt(d2)
+			px = float(bar.x) + dx / d * rr
+			pz = float(bar.z) + dz / d * rr
+	pos.x = px
+	pos.z = pz
 
 
 static func reset_barrels():

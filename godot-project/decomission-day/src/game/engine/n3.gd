@@ -48,11 +48,13 @@ static func sweep(force: bool = false):
 		return
 	var t := Time.get_ticks_msec()
 	var keep: Array = []
+	var freed := 0
 	for e in _limbo:
 		if not is_instance_valid(e[1]) or e[1].get_parent() or _pinned.has(e[1].get_instance_id()):
 			continue
-		if force or t - int(e[0]) > 4000:
+		if force or (t - int(e[0]) > 4000 and freed < 4):
 			e[1].free()
+			freed += 1
 		else:
 			keep.append(e)
 	_limbo = keep

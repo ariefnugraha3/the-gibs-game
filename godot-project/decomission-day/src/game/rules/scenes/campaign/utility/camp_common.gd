@@ -229,29 +229,59 @@ static func spawn_alarm_horde(stage, o):
 	return n
 
 
+static var _RES_EMPTY := {}
+static var _RES_SKIP := {skip = true}
+static var _RES_BLOCKED := {pathBlocked = true}
+
+
 static func campaign_robot_ai(z, dt, step_, stage):
-	var d_cull = Kit.hypot(z.get("mesh").position.x - Rig.camera.position.x, z.get("mesh").position.z - Rig.camera.position.z)
-	z.mesh.visible = d_cull < Cfg.data.campaign.cullDistance
-	if z.get("state") == "idle":
+	var mesh: Node3D = z.mesh
+	var mp := mesh.position
+	var cp := Rig.camera.position
+	var dx := cp.x - mp.x
+	var dz := cp.z - mp.z
+	var d2 := dx * dx + dz * dz
+	var camp = Cfg.data.campaign
+	var cull: float = camp.cullDistance
+	var cull2 := cull * cull
+	var vis := d2 < cull2
+	if mesh.visible != vis:
+		mesh.visible = vis
+	if z.state == "idle":
 		z.moving = false
 		z.navIdle = false
-		var activate = stage.activate.call(z, d_cull) if stage.get("activate") else (Kit.or_lazy(Kit.or_lazy(not stage.get("los"), func(): return (stage.get("nav") if z.get("ranged") else false)), func(): return stage.los.call(z.get("mesh").position.x, z.get("mesh").position.z, Rig.camera.position.x, Rig.camera.position.z)) if d_cull < Cfg.data.campaign.activateMeters * Cfg.CAMP_M else false)
+		if not vis:
+			return _RES_SKIP
+		var activate = false
+		var act_fn = stage.get("activate")
+		if act_fn:
+			activate = act_fn.call(z, sqrt(d2))
+		else:
+			var act_d: float = camp.activateMeters * Cfg.CAMP_M
+			if d2 < act_d * act_d:
+				var los_fn = stage.get("los")
+				if not los_fn:
+					activate = true
+				elif z.get("ranged") and Kit.truthy(stage.get("nav")):
+					activate = true
+				else:
+					activate = los_fn.call(mp.x, mp.z, cp.x, cp.z)
 		if Kit.truthy(activate):
 			z.state = "chasing"
 			z.groundY = 0.0
-		elif d_cull > Cfg.data.campaign.cullDistance:
-			return {skip = true}
-	if z.get("state") == "idle":
-		return {}
-	var old_zx = z.get("mesh").position.x
-	var old_zz = z.get("mesh").position.z
-	var dx = Rig.camera.position.x - z.get("mesh").position.x
-	var dz = Rig.camera.position.z - z.get("mesh").position.z
-	var dist_to_eye = Kit.hypot(dx, dz)
-	var aim = Nav.nav_aim(z, stage.get("nav"), Rig.camera.position.x, Rig.camera.position.z, dt, step_, stage.get("pathWalkable"))
-	var shot_ok = aim.get("direct") if not z.get("ranged") else stage.los.call(z.get("mesh").position.x, z.get("mesh").position.z, Rig.camera.position.x, Rig.camera.position.z) if stage.get("los") else true
-	var stop_d = Kit.or_(z.get("range"), 70.0) * 0.95 if z.get("ranged") and shot_ok else St.player.get("radius") + Cfg.data.robot.stopRange * Kit.or_(z.get("reachMul"), 1.0)
-	var can_hold_shot = (dist_to_eye <= stop_d if z.get("ranged") and shot_ok else false)
+		else:
+			return _RES_EMPTY
+	if z.state == "idle":
+		return _RES_EMPTY
+	var old_zx := mp.x
+	var old_zz := mp.z
+	var dist_to_eye := sqrt(d2)
+	var aim = Nav.nav_aim(z, stage.get("nav"), cp.x, cp.z, dt, step_, stage.get("pathWalkable"))
+	var ranged := bool(z.get("ranged"))
+	var los_fn2 = stage.get("los")
+	var shot_ok = aim.get("direct") if not ranged else (los_fn2.call(mp.x, mp.z, cp.x, cp.z) if los_fn2 else true)
+	var stop_d: float = float(Kit.or_(z.get("range"), 70.0)) * 0.95 if ranged and shot_ok else float(St.player.get("radius")) + float(Cfg.data.robot.stopRange) * float(Kit.or_(z.get("reachMul"), 1.0))
+	var can_hold_shot := dist_to_eye <= stop_d if ranged and shot_ok else false
 	if not aim.get("reachable") and not can_hold_shot:
 		z.moving = false
 		z.aiming = false
@@ -259,55 +289,64 @@ static func campaign_robot_ai(z, dt, step_, stage):
 		z.losOK = shot_ok
 		z.windT = 0.0
 		z.clawT = 0.0
-		z.mesh.position.y = z.get("baseY")
-		return {pathBlocked = true}
+		mesh.position.y = z.get("baseY")
+		return _RES_BLOCKED
 	z.navIdle = false
-	z.moving = not shot_ok or dist_to_eye > stop_d
+	var moving: bool = not shot_ok or dist_to_eye > stop_d
+	z.moving = moving
 	z.losOK = shot_ok
-	if z.get("ranged"):
-		z.aiming = (shot_ok if not z.get("moving") else false)
-	if z.get("moving"):
-		var ang = Nav.turn_toward(z, atan2(aim.z - z.get("mesh").position.z, aim.x - z.get("mesh").position.x), dt)
-		z.mesh.position.x += cos(ang) * z.get("speed") * step_
-		z.mesh.position.z += sin(ang) * z.get("speed") * step_
-		z.get("mesh").look_to(z.get("mesh").position.x + cos(ang) * 10.0, z.get("mesh").position.y, z.get("mesh").position.z + sin(ang) * 10.0)
+	if ranged:
+		z.aiming = shot_ok and not moving
+	if moving:
+		var ang: float = Nav.turn_toward(z, atan2(aim.z - mp.z, aim.x - mp.x), dt)
+		var ca := cos(ang)
+		var sa := sin(ang)
+		var spd_step: float = float(z.get("speed")) * float(step_)
+		mp.x += ca * spd_step
+		mp.z += sa * spd_step
+		mesh.position = mp
+		mesh.look_to(mp.x + ca * 10.0, mp.y, mp.z + sa * 10.0)
 	else:
-		z.get("mesh").look_to(Rig.camera.position.x, z.get("mesh").position.y, Rig.camera.position.z)
-	var _p1 := V3.of(z.mesh.position)
+		mesh.look_to(cp.x, mp.y, cp.z)
+	var _p1 := V3.of(mesh.position)
 	stage.resolve.call(_p1, 3.5, 0.0)
-	z.mesh.position = _p1.v()
-	if stage.get("doorBlock"):
-		var _p2 := V3.of(z.mesh.position)
-		stage.doorBlock.call(_p2, 3.5)
-		z.mesh.position = _p2.v()
-	if not stage.walkable.call(z.get("mesh").position.x, z.get("mesh").position.z, 3.0):
-		if stage.walkable.call(z.get("mesh").position.x, old_zz, 3.0):
-			z.mesh.position.z = old_zz
-		elif stage.walkable.call(old_zx, z.get("mesh").position.z, 3.0):
-			z.mesh.position.x = old_zx
+	var door_block = stage.get("doorBlock")
+	if door_block:
+		door_block.call(_p1, 3.5)
+	var rx := _p1.x
+	var rz := _p1.z
+	var walk_fn = stage.walkable
+	if not walk_fn.call(rx, rz, 3.0):
+		if walk_fn.call(rx, old_zz, 3.0):
+			rz = old_zz
+		elif walk_fn.call(old_zx, rz, 3.0):
+			rx = old_zx
 		else:
-			z.mesh.position.x = old_zx
-			z.mesh.position.z = old_zz
-	z.mesh.position.y = z.get("baseY")
+			rx = old_zx
+			rz = old_zz
+	mesh.position = Vector3(rx, z.get("baseY"), rz)
 	return {chaseDist = dist_to_eye}
 
 
 static func campaign_clamp_robot(z, old_x, old_z, stage):
-	var _p1 := V3.of(z.get("mesh").position)
+	var mesh: Node3D = z.mesh
+	var _p1 := V3.of(mesh.position)
 	stage.resolve.call(_p1, 3.5, 0.0)
-	z.get("mesh").position = _p1.v()
-	if stage.get("doorBlock"):
-		var _p2 := V3.of(z.get("mesh").position)
-		stage.doorBlock.call(_p2, 3.5)
-		z.get("mesh").position = _p2.v()
-	if not stage.walkable.call(z.get("mesh").position.x, z.get("mesh").position.z, 3.0):
-		if stage.walkable.call(z.get("mesh").position.x, old_z, 3.0):
-			z.get("mesh").position.z = old_z
-		elif stage.walkable.call(old_x, z.get("mesh").position.z, 3.0):
-			z.get("mesh").position.x = old_x
+	var door_block = stage.get("doorBlock")
+	if door_block:
+		door_block.call(_p1, 3.5)
+	var rx := _p1.x
+	var rz := _p1.z
+	var walk_fn = stage.walkable
+	if not walk_fn.call(rx, rz, 3.0):
+		if walk_fn.call(rx, old_z, 3.0):
+			rz = old_z
+		elif walk_fn.call(old_x, rz, 3.0):
+			rx = old_x
 		else:
-			z.get("mesh").position.x = old_x
-			z.get("mesh").position.z = old_z
+			rx = old_x
+			rz = old_z
+	mesh.position = Vector3(rx, _p1.y, rz)
 
 
 static func count_stage_robots(stage):

@@ -187,6 +187,7 @@ var _loop_streams: Dictionary = {}
 var _own_loops: Array = []
 var _ambient_loops: Dictionary = {}
 var _ambient_vols: Dictionary = {}
+var _ambient_spare: Array[AudioStreamPlayer] = []
 var _wind: AudioStreamPlayer = null
 var _wind_k := 1.0
 
@@ -438,9 +439,15 @@ func set_ambient_loop(tag: String, key: String, vol: float, pitch: float = 1.0) 
 		return
 	var p: AudioStreamPlayer = _ambient_loops.get(tag)
 	if p == null or not is_instance_valid(p):
-		p = AudioStreamPlayer.new()
+		while not _ambient_spare.is_empty():
+			var cand: AudioStreamPlayer = _ambient_spare.pop_back()
+			if is_instance_valid(cand):
+				p = cand
+				break
+		if p == null:
+			p = AudioStreamPlayer.new()
+			add_child(p)
 		p.name = "Amb_%s" % tag
-		add_child(p)
 		_ambient_loops[tag] = p
 	if p.stream != s:
 		p.stream = s
@@ -457,7 +464,7 @@ func stop_ambient_loop(tag: String) -> void:
 	if p != null:
 		if is_instance_valid(p):
 			p.stop()
-			p.queue_free()
+			_ambient_spare.append(p)
 		_ambient_loops.erase(tag)
 		_ambient_vols.erase(tag)
 
@@ -470,6 +477,11 @@ func stop_ambient_loops() -> void:
 			p.queue_free()
 	_ambient_loops.clear()
 	_ambient_vols.clear()
+	for p in _ambient_spare:
+		if is_instance_valid(p):
+			p.stop()
+			p.queue_free()
+	_ambient_spare.clear()
 
 
 ## Angin sunyi epilog Stage 12.

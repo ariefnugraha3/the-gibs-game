@@ -36,8 +36,8 @@ void fragment() {
 			arc += 0.035 / (abs(u - path) + 0.03);
 		}
 		float core = 0.16 / (abs(u) + 0.09);
-		float edge = smoothstep(1.0, 0.55, abs(u));
-		float head = smoothstep(half_size.z, half_size.z * 0.86, abs(lp.z));
+		float edge = 1.0 - smoothstep(0.55, 1.0, abs(u));
+		float head = 1.0 - smoothstep(half_size.z * 0.86, half_size.z, abs(lp.z));
 		a = (arc * 0.55 + core * 0.7) * edge * head;
 	} else {
 		vec2 p = lp.zy * 0.34;

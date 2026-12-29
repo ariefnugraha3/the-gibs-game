@@ -27,7 +27,7 @@ void vertex() {
 	age = INSTANCE_CUSTOM.w;
 	extra = INSTANCE_CUSTOM.z;
 	// ditarik ke arah kamera agar tidak terpotong lantai, ukuran layar tetap
-	float dist = length(center);
+	float dist = max(length(center), 0.001);
 	float pull = min(size * 0.6, dist * 0.4);
 	center *= (dist - pull) / dist;
 	VERTEX = center + vec3(q * size * (dist - pull) / dist, 0.0);

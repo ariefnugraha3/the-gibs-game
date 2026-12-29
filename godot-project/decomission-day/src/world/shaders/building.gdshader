@@ -89,7 +89,7 @@ void fragment() {
 		vec3 wall = COLOR.rgb * (0.78 + mac * 0.45);
 		float streak = texture(tex_macro, vec2(u * 0.09 + seed, lp.y * 0.006)).g;
 		wall *= mix(0.72, 1.06, smoothstep(0.3, 0.62, streak));
-		wall *= mix(1.0, 0.7, smoothstep(1.4, 0.0, f.y));
+		wall *= mix(1.0, 0.7, 1.0 - smoothstep(0.0, 1.4, f.y));
 		wall *= mix(0.4, 1.0, smoothstep(0.0, 20.0, lp.y));
 		if (f.y > fh - 0.9) { wall *= 1.22; }
 
@@ -150,7 +150,7 @@ void fragment() {
 	}
 	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
 	if (OUTPUT_IS_SRGB) {
-		ALBEDO = pow(ALBEDO, vec3(1.0 / 2.2));
-		EMISSION = pow(EMISSION, vec3(1.0 / 2.2));
+		ALBEDO = mix(vec3(0.0), pow(max(ALBEDO, vec3(1e-5)), vec3(1.0 / 2.2)), greaterThan(ALBEDO, vec3(0.0)));
+		EMISSION = mix(vec3(0.0), pow(max(EMISSION, vec3(1e-5)), vec3(1.0 / 2.2)), greaterThan(EMISSION, vec3(0.0)));
 	}
 }

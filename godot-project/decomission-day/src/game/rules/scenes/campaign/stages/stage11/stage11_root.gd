@@ -739,21 +739,33 @@ func grenade_collide(g = null, old_x = null, old_z = null):
 	g.mesh.position = _p2.v()
 
 
+var _ai_cfg: Dictionary = {}
+var _clamp_cfg: Dictionary = {}
+
+
+static func _s11r_los(x0 = null, z0 = null, x1 = null, z1 = null):
+	return not Stage11RootWorld.stage11_root_seg_blocked(x0, z0, x1, z1)
+
+
 func robot_ai(bot = null, dt = null, step_ = null):
 	if bot.get("machineBirth") or reveal_playing or death_playing:
 		bot.state = "idle"
 		bot.moving = false
 		bot.aiming = false
 		return {}
-	return CampCommon.campaign_robot_ai(bot, dt, step_, {
-		walkable = Stage11RootWorld.stage11_root_walk, resolve = Stage11RootWorld.stage11_root_resolve,
-		nav = Stage11RootWorld.stage11_root_nav(),
-		los = func(x0 = null, z0 = null, x1 = null, z1 = null): return not Stage11RootWorld.stage11_root_seg_blocked(x0, z0, x1, z1),
-	})
+	var nav = Stage11RootWorld.stage11_root_nav()
+	if _ai_cfg.is_empty() or _ai_cfg.get("nav") != nav:
+		_ai_cfg = {
+			walkable = Stage11RootWorld.stage11_root_walk, resolve = Stage11RootWorld.stage11_root_resolve,
+			nav = nav, los = _s11r_los,
+		}
+	return CampCommon.campaign_robot_ai(bot, dt, step_, _ai_cfg)
 
 
 func clamp_robot(bot = null, old_x = null, old_z = null):
-	CampCommon.campaign_clamp_robot(bot, old_x, old_z, {walkable = Stage11RootWorld.stage11_root_walk, resolve = Stage11RootWorld.stage11_root_resolve})
+	if _clamp_cfg.is_empty():
+		_clamp_cfg = {walkable = Stage11RootWorld.stage11_root_walk, resolve = Stage11RootWorld.stage11_root_resolve}
+	CampCommon.campaign_clamp_robot(bot, old_x, old_z, _clamp_cfg)
 
 
 func clamp_drop_pos(x = null, z = null):

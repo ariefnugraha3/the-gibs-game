@@ -1219,12 +1219,20 @@ func grenade_collide(g = null, old_gx = null, old_gz = null):
 	g.mesh.position = _p1.v()
 
 
+var _ai_cfg: Dictionary = {}
+var _clamp_cfg: Dictionary = {}
+
+
 func robot_ai(z = null, dt = null, step_ = null):
-	return CampCommon.campaign_robot_ai(z, dt, step_, {walkable = stage4_walk, resolve = resolve, nav = nav_grid})
+	if _ai_cfg.is_empty() or _ai_cfg.get("nav") != nav_grid:
+		_ai_cfg = {walkable = stage4_walk, resolve = resolve, nav = nav_grid}
+	return CampCommon.campaign_robot_ai(z, dt, step_, _ai_cfg)
 
 
 func clamp_robot(z = null, old_x = null, old_z = null):
-	CampCommon.campaign_clamp_robot(z, old_x, old_z, {walkable = stage4_walk, resolve = resolve})
+	if _clamp_cfg.is_empty():
+		_clamp_cfg = {walkable = stage4_walk, resolve = resolve}
+	CampCommon.campaign_clamp_robot(z, old_x, old_z, _clamp_cfg)
 
 
 func clamp_drop_pos(x = null, z = null):

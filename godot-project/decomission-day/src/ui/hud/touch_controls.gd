@@ -95,6 +95,9 @@ func _mk_btn(txt: String, min_sz: Vector2, font: Font, cb: Callable) -> Button:
 
 
 func set_modes(aircraft: bool, cutscene: bool) -> void:
+	var want_on := SceneRouter.is_touch_active() and not GameState.is_paused and not GameState.is_game_over
+	if _aircraft_mode == aircraft and _cutscene_mode == cutscene and visible == want_on:
+		return
 	_aircraft_mode = aircraft
 	_cutscene_mode = cutscene
 	refresh_visibility()
@@ -102,9 +105,11 @@ func set_modes(aircraft: bool, cutscene: bool) -> void:
 
 func refresh_visibility() -> void:
 	var on := SceneRouter.is_touch_active() and not GameState.is_paused and not GameState.is_game_over
-	visible = on
+	if visible != on:
+		visible = on
 	if not on:
-		_reset_sticks()
+		if _left_idx != -1 or _right_idx != -1 or is_shooting or move_vec != Vector2.ZERO or aim_vec != Vector2.ZERO:
+			_reset_sticks()
 		return
 	_btn_pause.visible = not _cutscene_mode
 	_btn_skip.visible = _cutscene_mode

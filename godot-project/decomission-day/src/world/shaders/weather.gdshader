@@ -33,7 +33,7 @@ void vertex() {
 	float k = streak > 0.5 ? 1.0 : 0.5 + s;
 	vec3 w = p + right * VERTEX.x * size.x * k + up * VERTEX.y * size.y * k;
 	vec3 e = abs(p - mid) / (box * 0.5);
-	fade = smoothstep(1.0, 0.82, max(e.x, e.z)) * smoothstep(1.0, 0.85, e.y);
+	fade = (1.0 - smoothstep(0.82, 1.0, max(e.x, e.z))) * (1.0 - smoothstep(0.85, 1.0, e.y));
 	fade *= mix(1.0, 0.35 + 0.65 * abs(sin(TIME * (3.0 + s * 5.0) + s * 90.0)), flicker);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 }

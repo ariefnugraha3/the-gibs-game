@@ -125,18 +125,30 @@ func grenade_collide(g = null, old_x = null, old_z = null):
 	g.mesh.position = _p1.v()
 
 
+var _ai_cfg: Dictionary = {}
+var _clamp_cfg: Dictionary = {}
+
+
+static func _s9i_los(x0 = null, z0 = null, x1 = null, z1 = null):
+	return not Stage9World.stage9_seg_hits_wall(x0, z0, x1, z1, 8.0)
+
+
 func robot_ai(robot = null, dt = null, step_ = null):
 	if robot.get("stage") != 9.0:
 		return {skip = true}
-	return CampCommon.campaign_robot_ai(robot, dt, step_, {
-		walkable = Stage9World.stage9_interior_walkable, resolve = Stage9World.stage9_resolve,
-		nav = Stage9World.stage9_nav_grid("interior"), activate = Stage9Runtime.stage9_robot_in_view,
-		los = func(x0 = null, z0 = null, x1 = null, z1 = null): return not Stage9World.stage9_seg_hits_wall(x0, z0, x1, z1, 8.0),
-	})
+	var nav = Stage9World.stage9_nav_grid("interior")
+	if _ai_cfg.is_empty() or _ai_cfg.get("nav") != nav:
+		_ai_cfg = {
+			walkable = Stage9World.stage9_interior_walkable, resolve = Stage9World.stage9_resolve,
+			nav = nav, activate = Stage9Runtime.stage9_robot_in_view, los = _s9i_los,
+		}
+	return CampCommon.campaign_robot_ai(robot, dt, step_, _ai_cfg)
 
 
 func clamp_robot(robot = null, old_x = null, old_z = null):
-	CampCommon.campaign_clamp_robot(robot, old_x, old_z, {walkable = Stage9World.stage9_interior_walkable, resolve = Stage9World.stage9_resolve})
+	if _clamp_cfg.is_empty():
+		_clamp_cfg = {walkable = Stage9World.stage9_interior_walkable, resolve = Stage9World.stage9_resolve}
+	CampCommon.campaign_clamp_robot(robot, old_x, old_z, _clamp_cfg)
 
 
 func clamp_drop_pos(x = null, z = null):

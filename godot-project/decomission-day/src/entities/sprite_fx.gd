@@ -49,6 +49,11 @@ var _shown: Array[int] = [0, 0]
 func _ready() -> void:
 	rng.seed = 77
 	density = float(SceneRouter.quality("fx"))
+	SceneRouter.world_quality_changed.connect(_on_quality_changed)
+	tree_exiting.connect(func() -> void:
+		if SceneRouter.world_quality_changed.is_connected(_on_quality_changed):
+			SceneRouter.world_quality_changed.disconnect(_on_quality_changed)
+	)
 	for i in 2:
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE
@@ -87,6 +92,10 @@ func clear() -> void:
 
 func amount(n: int) -> int:
 	return maxi(1, roundi(float(n) * density))
+
+
+func _on_quality_changed(_tier: int) -> void:
+	density = float(SceneRouter.quality("fx"))
 
 
 func emit(additive: bool, frame: int, pos: Vector3, vel: Vector3, life: float, s0: float, s1: float, c0: Color, c1: Color, grav: float = 0.0, drag: float = 0.0, stretch: float = 1.0, fade_in: float = 0.0) -> void:

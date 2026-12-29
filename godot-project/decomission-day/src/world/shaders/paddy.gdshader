@@ -18,7 +18,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 c = pow(clamp(COLOR.rgb, 0.0, 1.0), vec3(2.2));
+	vec3 vc = clamp(COLOR.rgb, 0.0, 1.0);
+	vec3 c = mix(vec3(0.0), pow(max(vc, vec3(1e-5)), vec3(2.2)), greaterThan(vc, vec3(0.0)));
 	vec2 p = op.xz;
 	float dir = step(0.5, fract(COLOR.g * 57.0));
 	vec2 q = mix(p, p.yx, dir);
@@ -33,7 +34,7 @@ void fragment() {
 	ALBEDO = mix(soil, c * (0.7 + n2.g * 0.7) * (0.75 + 0.5 * n.r), clump) * mix(0.55, 1.0, clamp(up, 0.0, 1.0));
 	// renderer web menulis warna apa adanya, jadi hasil hitungan linear dikodekan di sini
 	if (OUTPUT_IS_SRGB) {
-		ALBEDO = pow(ALBEDO, vec3(1.0 / 2.2));
+		ALBEDO = mix(vec3(0.0), pow(max(ALBEDO, vec3(1e-5)), vec3(1.0 / 2.2)), greaterThan(ALBEDO, vec3(0.0)));
 	}
 	ROUGHNESS = mix(mix(0.8, 0.12, wet), 0.85, clump);
 	SPECULAR = 0.5;

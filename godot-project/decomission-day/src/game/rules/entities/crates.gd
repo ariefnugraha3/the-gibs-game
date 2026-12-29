@@ -51,25 +51,54 @@ static func _boot():
 	mark_t = 0.0
 
 
-static func build_crate_mesh():
-	var g = Grp.new()
-	var add = func(geo, mat, x, y, z, ry = 0.0, shadow = true):
-		var m = Msh.new(geo, mat)
-		m.position = Vector3(x, y, z)
-		m.rotation.y = ry
-		m.cast_shadow = Kit.truthy(shadow)
-		g.add(m)
-		return m
-	add.call(CG.get("core"), CM.get("core"), 0.0, CH / 2.0, 0.0, 0.0, false)
+static func _build_crate_body(host: Node3D) -> void:
+	var add := func(geo, mat, pos: Vector3, ry := 0.0) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = geo.get_mesh(false)
+		mi.material_override = mat
+		mi.position = pos
+		mi.rotation.y = ry
+		host.add_child(mi)
+	add.call(CG.get("core"), CM.get("core").gd, Vector3(0.0, CH / 2.0, 0.0))
 	for py in PLANK_Y:
-		add.call(CG.get("plank"), CM.get("body"), 0.0, py, 0.0)
-	add.call(CG.get("band"), CM.get("hazard"), 0.0, PLANK_Y[1], 0.0)
+		add.call(CG.get("plank"), CM.get("body").gd, Vector3(0.0, py, 0.0))
+	add.call(CG.get("band"), CM.get("hazard").gd, Vector3(0.0, PLANK_Y[1], 0.0))
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			add.call(CG.get("post"), CM.get("post"), sx * (CW / 2.0 - 0.4), CH / 2.0, sz * (CW / 2.0 - 0.4))
+			add.call(CG.get("post"), CM.get("post").gd, Vector3(sx * (CW / 2.0 - 0.4), CH / 2.0, sz * (CW / 2.0 - 0.4)))
+	var lbl := StandardMaterial3D.new()
+	var ac: Color = Kit.hex(Palette.PAL.amber)
+	lbl.albedo_color = ac
+	lbl.emission_enabled = true
+	lbl.emission = ac
+	lbl.emission_energy_multiplier = 0.65
+	for i in 4:
+		var a := i * PI / 2.0
+		add.call(CG.get("label"), lbl, Vector3(sin(a) * (CW / 2.0 + 0.15), PLANK_Y[2], cos(a) * (CW / 2.0 + 0.15)), a)
+
+
+static func _build_crate_lid(host: Node3D) -> void:
+	var add := func(geo, mat, y: float, ry := 0.0) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = geo.get_mesh(false)
+		mi.material_override = mat
+		mi.position.y = y
+		mi.rotation.y = ry
+		host.add_child(mi)
+	add.call(CG.lid, CM.frame.gd, 0.0)
+	add.call(CG.get("chevron"), CM.get("hazard").gd, 0.62, PI / 4.0)
+	add.call(CG.get("chevron"), CM.get("hazard").gd, 0.62, -PI / 4.0)
+
+
+static func build_crate_mesh():
+	var g = Grp.new()
+	MeshBaker.attach(g, "crate_body_v1", _build_crate_body, MeshBaker.SOLID_PROP)
 	var lid = Grp.new()
 	lid.position.y = CH + 0.4
 	g.add(lid)
+	var lid_solids := MeshBaker.attach(lid, "crate_lid_v1", _build_crate_lid, MeshBaker.SOLID_PROP)
+	for sm in lid_solids:
+		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var add_lid = func(geo, mat, y, ry = 0.0, rx = 0.0):
 		var m = Msh.new(geo, mat)
 		m.position.y = y
@@ -77,15 +106,11 @@ static func build_crate_mesh():
 		m.rotation.x = rx
 		lid.add(m)
 		return m
-	add_lid.call(CG.lid, CM.frame, 0.0).cast_shadow = true
-	add_lid.call(CG.get("chevron"), CM.get("hazard"), 0.62, PI / 4.0)
-	add_lid.call(CG.get("chevron"), CM.get("hazard"), 0.62, -PI / 4.0)
 	var ring = add_lid.call(CG.get("ring"), MARK_MAT, 0.95, 0.0, PI / 2.0)
 	add_lid.call(CG.get("pip"), MARK_MAT, 0.95)
-	for i in 4:
-		var a = i * PI / 2.0
-		add.call(CG.get("label"), CM.get("label"), sin(a) * (CW / 2.0 + 0.15), PLANK_Y[2], cos(a) * (CW / 2.0 + 0.15), a, false)
-	var beacon = add.call(CG.get("beacon"), MARK_MAT, 0.0, CH + 3.4, 0.0, 0.0, false)
+	var beacon = Msh.new(CG.get("beacon"), MARK_MAT)
+	beacon.position = Vector3(0.0, CH + 3.4, 0.0)
+	g.add(beacon)
 	g.user_data.lid = lid
 	g.user_data.ring = ring
 	g.user_data.beacon = beacon
@@ -238,16 +263,26 @@ static func crate_melee_hit(px, pz, dirx, dirz, range_, dmg):
 
 
 static func resolve_crate_block(pos, r):
-	if not crates.size():
+	if crates.is_empty():
 		return
-	var rr = r + CR
-	for cr in crates:
-		var dx = pos.x - cr.x
-		var dz = pos.z - cr.z
-		var d = Kit.hypot(dx, dz)
-		if d < rr and d > 0.0001:
-			pos.x = cr.x + dx / d * rr
-			pos.z = cr.z + dz / d * rr
+	var rr: float = float(r) + CR
+	var rr2 := rr * rr
+	var px: float = pos.x
+	var pz: float = pos.z
+	for cr: Dictionary in crates:
+		var dx := px - float(cr.x)
+		if dx >= rr or dx <= -rr:
+			continue
+		var dz := pz - float(cr.z)
+		if dz >= rr or dz <= -rr:
+			continue
+		var d2 := dx * dx + dz * dz
+		if d2 < rr2 and d2 > 1e-8:
+			var d := sqrt(d2)
+			px = float(cr.x) + dx / d * rr
+			pz = float(cr.z) + dz / d * rr
+	pos.x = px
+	pos.z = pz
 
 
 static func reset_crates():

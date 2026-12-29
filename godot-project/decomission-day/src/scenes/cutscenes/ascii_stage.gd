@@ -54,7 +54,7 @@ void fragment() {
 	}
 	vec3 v = CAMERA_POSITION_WORLD - wp;
 	float dist = length(v);
-	v /= dist;
+	v /= max(dist, 1e-4);
 	vec3 n = normalize(wn);
 	if (dot(n, v) < 0.0) {
 		n = -n;
@@ -62,9 +62,11 @@ void fragment() {
 	vec3 base = tint * gain * mix(vec3(1.0), COLOR.rgb, vcol);
 	vec3 l = lamp_pos - wp;
 	float ld = length(l);
-	float lamp = pow(clamp(1.0 - ld / lamp_r, 0.0, 1.0), 1.6) * (0.35 + 0.65 * max(0.0, dot(n, l / max(ld, 0.001))));
+	float lamp_k = clamp(1.0 - ld / max(lamp_r, 1e-4), 0.0, 1.0);
+	float lamp = (lamp_k > 0.0 ? pow(max(lamp_k, 1e-5), 1.6) : 0.0) * (0.35 + 0.65 * max(0.0, dot(n, l / max(ld, 0.001))));
 	vec3 c = base * (key_col * max(0.0, dot(n, key_dir)) + amb * (0.3 + 0.7 * max(0.0, dot(n, v))));
-	c += (0.35 + 0.65 * min(vec3(1.0), base)) * (rim_col * pow(1.0 - max(0.0, dot(n, v)), 2.2) + lamp_col * lamp);
+	float rim_k = clamp(1.0 - max(0.0, dot(n, v)), 0.0, 1.0);
+	c += (0.35 + 0.65 * min(vec3(1.0), base)) * (rim_col * (rim_k > 0.0 ? pow(max(rim_k, 1e-5), 2.2) : 0.0) + lamp_col * lamp);
 	if (win.x > 0.0 && abs(n.y) < 0.5) {
 		vec2 g = vec2(abs(n.x) > abs(n.z) ? wp.z : wp.x, wp.y) / win;
 		vec2 f = fract(g);
@@ -75,13 +77,15 @@ void fragment() {
 		c += mix(win_a, win_b, step(0.72, h1(floor(g) * 1.7 + 5.0))) * on;
 		c += vec3(1.0, 0.36, 0.08) * burn * exp(-wp.y * 0.035) * (0.35 + 0.65 * h1(floor(vec2(g.x, g.y - now * 1.3)))) * step(0.62, id);
 	}
-	c += win_b * 0.7 * smoothstep(7.0, 0.0, abs(length(wp.xz) - wave)) * step(1.0, win.x);
+	c += win_b * 0.7 * (1.0 - smoothstep(0.0, 7.0, abs(length(wp.xz) - wave))) * step(1.0, win.x);
 	c = mix(c, base, glow);
 	c *= 1.0 - smoothstep(fog.x, fog.y, dist);
 	if (pool > 0.0) {
-		c *= pow(clamp(1.0 - length(wp.xz) / pool, 0.0, 1.0), 1.5);
+		float pk = clamp(1.0 - length(wp.xz) / max(pool, 1e-4), 0.0, 1.0);
+		c *= pk > 0.0 ? pow(max(pk, 1e-5), 1.5) : 0.0;
 	}
-	ALBEDO = pow(clamp(c, vec3(0.0), vec3(1.0)), vec3(OUTPUT_IS_SRGB ? 1.0 : 2.2));
+	vec3 cc = clamp(c, vec3(0.0), vec3(1.0));
+	ALBEDO = OUTPUT_IS_SRGB ? cc : mix(vec3(0.0), pow(max(cc, vec3(1e-5)), vec3(2.2)), greaterThan(cc, vec3(0.0)));
 }
 "
 
@@ -107,7 +111,7 @@ void vertex() {
 	vec3 p = base + vel * now * (0.55 + 0.9 * s.x) + sway * sin(now * (0.5 + s.y) + s.z * 6.283);
 	p = mod(p + box * 0.5, box) - box * 0.5;
 	vec3 e = abs(p) / (box * 0.5 + 0.001);
-	a = smoothstep(1.0, 0.82, max(e.x, max(e.y, e.z)));
+	a = 1.0 - smoothstep(0.82, 1.0, max(e.x, max(e.y, e.z)));
 	a *= mix(1.0, 0.5 + 0.5 * sin(now * (1.0 + 4.0 * s.y) + s.z * 40.0), twinkle);
 	col = mix(tint, tint_b, step(0.6, s.w)) * power;
 	vec3 right = INV_VIEW_MATRIX[0].xyz;
@@ -122,7 +126,8 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = pow(clamp(col * a, vec3(0.0), vec3(1.0)), vec3(OUTPUT_IS_SRGB ? 1.0 : 2.2));
+	vec3 cc = clamp(col * a, vec3(0.0), vec3(1.0));
+	ALBEDO = OUTPUT_IS_SRGB ? cc : mix(vec3(0.0), pow(max(cc, vec3(1e-5)), vec3(2.2)), greaterThan(cc, vec3(0.0)));
 }
 "
 
@@ -135,8 +140,10 @@ uniform float power = 0.4;
 uniform float flow = 0.0;
 uniform float now = 0.0;
 void fragment() {
-	float k = flow > 0.0 ? 0.22 + smoothstep(0.7, 1.0, fract(UV.y * flow - now * 0.45)) : pow(1.0 - UV.y, 1.4);
-	ALBEDO = pow(clamp(tint * power * k, vec3(0.0), vec3(1.0)), vec3(OUTPUT_IS_SRGB ? 1.0 : 2.2));
+	float bk = clamp(1.0 - UV.y, 0.0, 1.0);
+	float k = flow > 0.0 ? 0.22 + smoothstep(0.7, 1.0, fract(UV.y * flow - now * 0.45)) : (bk > 0.0 ? pow(max(bk, 1e-5), 1.4) : 0.0);
+	vec3 cc = clamp(tint * power * k, vec3(0.0), vec3(1.0));
+	ALBEDO = OUTPUT_IS_SRGB ? cc : mix(vec3(0.0), pow(max(cc, vec3(1e-5)), vec3(2.2)), greaterThan(cc, vec3(0.0)));
 }
 "
 

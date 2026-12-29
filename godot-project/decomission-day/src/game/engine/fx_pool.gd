@@ -16,6 +16,9 @@ var _scorch_tex: ImageTexture
 const BOOM_LIGHTS := 3
 const RING_POOL := 20
 const SCORCH_POOL := 14
+const CASING_POOL := 24
+const GIB_POOL := 36
+const DECAL_POOL := 28
 
 var sprites: SpriteFx
 var _vr := RandomNumberGenerator.new()
@@ -25,6 +28,12 @@ var _rings: Array[MeshInstance3D] = []
 var _ring_i := 0
 var _scorches: Array[Dictionary] = []
 var _scorch_i := 0
+var _casing_pool: Array[Dictionary] = []
+var _casing_i := 0
+var _gib_pool: Array[Dictionary] = []
+var _gib_i := 0
+var _decal_pool: Array[Dictionary] = []
+var _decal_i := 0
 
 
 func _ready() -> void:
@@ -56,6 +65,28 @@ func _ready() -> void:
 		var p := ProceduralBuilder.add_plane(self, Vector2(1, 1), sm)
 		p.visible = false
 		_scorches.append({"node": p, "mat": sm, "life": 0.0})
+	for i in CASING_POOL:
+		var cm := ProceduralBuilder.add_box(self, Vector3(0.32, 0.32, 0.92), _m_casing, Vector3.ZERO, Vector3.ZERO, false)
+		cm.visible = false
+		_casing_pool.append({"node": cm, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "life": 0.0, "floor": 0.0, "bounced": false})
+	for i in GIB_POOL:
+		var gm := ProceduralBuilder.add_box(self, Vector3(1.1, 0.5, 1.6), _m_gib, Vector3.ZERO, Vector3.ZERO, false)
+		gm.visible = false
+		_gib_pool.append({"node": gm, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "life": 0.0, "gravity": 115.0, "floor": 0.0, "trail": false, "trail_t": 0.0})
+	for i in DECAL_POOL:
+		var dm := StandardMaterial3D.new()
+		dm.albedo_texture = _decal_tex
+		dm.albedo_color = Color(0.5, 0.5, 0.5, 0.0)
+		dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dm.roughness = 0.09
+		dm.metallic_specular = 0.7
+		dm.emission_enabled = true
+		dm.emission = Color.BLACK
+		dm.emission_energy_multiplier = 0.0
+		dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		var dp := ProceduralBuilder.add_plane(self, Vector2(1, 1), dm)
+		dp.visible = false
+		_decal_pool.append({"node": dp, "mat": dm, "life": 0.0})
 
 
 func _make_light(rng_m: float) -> OmniLight3D:
@@ -110,14 +141,13 @@ func _build_splat_texture() -> ImageTexture:
 
 
 func clear_all() -> void:
-	for arr in [explosions, particles, casings, decals]:
-		for item in arr:
-			for k in ["node"]:
-				var n: Variant = item.get(k)
-				if n is Node and is_instance_valid(n):
-					(n as Node).queue_free()
-		arr.clear()
+	explosions.clear()
+	particles.clear()
+	casings.clear()
+	decals.clear()
 	sprites.clear()
+	if _muzzle_light:
+		_muzzle_light.visible = false
 	for l in _boom_lights:
 		l.visible = false
 	for r in _rings:
@@ -125,6 +155,15 @@ func clear_all() -> void:
 	for sc in _scorches:
 		sc["life"] = 0.0
 		(sc["node"] as Node3D).visible = false
+	for cs in _casing_pool:
+		cs["life"] = 0.0
+		(cs["node"] as Node3D).visible = false
+	for gb in _gib_pool:
+		gb["life"] = 0.0
+		(gb["node"] as Node3D).visible = false
+	for dc in _decal_pool:
+		dc["life"] = 0.0
+		(dc["node"] as Node3D).visible = false
 
 
 func spawn_muzzle_flash(origin: Vector3, dir: Vector3, col: Color = Color("#ffde82"), scale_m: float = 1.0) -> void:
@@ -140,7 +179,7 @@ func spawn_muzzle_flash(origin: Vector3, dir: Vector3, col: Color = Color("#ffde
 			var sv := dir * _vr.randf_range(50.0, 110.0) + Vector3(_vr.randf_range(-22, 22), _vr.randf_range(-4, 26), _vr.randf_range(-22, 22))
 			sprites.emit(true, SpriteFx.STREAK, origin + dir * 2.0, sv, _vr.randf_range(0.08, 0.18), 0.6, 0.25, Color(1.7, 1.1, 0.5, 1.0), Color(1.0, 0.35, 0.08, 0.0), 60.0, 2.0, 3.2)
 		sprites.emit(false, SpriteFx.SMOKE, origin + dir * 2.6, dir * 9.0 + Vector3(0, 5, 0), 0.55, 1.6, 6.2, Color(0.42, 0.4, 0.38, 0.26), Color(0.36, 0.36, 0.36, 0.0), 0.0, 2.4)
-		if _muzzle_light:
+		if _muzzle_light and bool(SceneRouter.quality("fx_lights")):
 			_muzzle_light.position = origin + dir * 3.0 + Vector3(0, 2, 0)
 			_muzzle_light.light_color = col
 			_muzzle_light.light_energy = 2.6 * scale_m
@@ -148,43 +187,41 @@ func spawn_muzzle_flash(origin: Vector3, dir: Vector3, col: Color = Color("#ffde
 
 
 func spawn_casing(origin: Vector3, dir: Vector3, power: float, floor_y: float) -> void:
-	if casings.size() >= 24:
-		var old: Dictionary = casings.pop_front()
-		if is_instance_valid(old["node"]):
-			(old["node"] as Node).queue_free()
+	if _casing_pool.is_empty():
+		return
 	var right := dir.cross(Vector3.UP).normalized()
 	if right.length_squared() < 0.01:
 		right = Vector3.RIGHT
 	var eject_vel := (right * _vr.randf_range(10.0, 16.0) + Vector3(0, _vr.randf_range(12.0, 18.0), 0)) * power - dir * 3.0
-	var mesh := ProceduralBuilder.add_box(self, Vector3(0.32, 0.32, 0.92), _m_casing, origin - dir * 1.4, Vector3.ZERO, false)
-	casings.append({
-		"node": mesh,
-		"vel": eject_vel,
-		"spin": Vector3(_vr.randf_range(-18, 18), _vr.randf_range(-18, 18), _vr.randf_range(-18, 18)),
-		"life": 1.4,
-		"floor": floor_y,
-		"bounced": false,
-	})
+	var cs: Dictionary = _casing_pool[_casing_i]
+	_casing_i = (_casing_i + 1) % _casing_pool.size()
+	var mesh: MeshInstance3D = cs["node"]
+	mesh.position = origin - dir * 1.4
+	mesh.rotation = Vector3.ZERO
+	mesh.visible = true
+	cs["vel"] = eject_vel
+	cs["spin"] = Vector3(_vr.randf_range(-18, 18), _vr.randf_range(-18, 18), _vr.randf_range(-18, 18))
+	cs["life"] = 1.4
+	cs["floor"] = floor_y
+	cs["bounced"] = false
 
 
 func spawn_decal(pos: Vector3, is_blood: bool = false, radius: float = 6.5) -> void:
-	if decals.size() >= 36:
-		var old: Dictionary = decals.pop_front()
-		if is_instance_valid(old["node"]):
-			(old["node"] as Node).queue_free()
+	if _decal_pool.is_empty():
+		return
+	var dc: Dictionary = _decal_pool[_decal_i]
+	_decal_i = (_decal_i + 1) % _decal_pool.size()
 	var col := Color("#b81d1d") if is_blood else Color("#2fbf66")
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _decal_tex
+	var m: StandardMaterial3D = dc["mat"]
 	m.albedo_color = Color(col.r * 0.5, col.g * 0.5, col.b * 0.5, 0.88)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.09
-	m.metallic_specular = 0.7
-	m.emission_enabled = true
 	m.emission = col
 	m.emission_energy_multiplier = 0.03 if is_blood else 0.09
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var mi := ProceduralBuilder.add_plane(self, Vector2(radius, radius), m, Vector3(pos.x, maxf(0.06, pos.y + 0.06), pos.z), Vector3(0, _vr.randf_range(0, 360), 0))
-	decals.append({"node": mi, "mat": m, "life": 5.5})
+	var mi: MeshInstance3D = dc["node"]
+	mi.position = Vector3(pos.x, maxf(0.06, pos.y + 0.06), pos.z)
+	mi.rotation = Vector3(0, _vr.randf_range(0.0, TAU), 0)
+	mi.scale = Vector3(radius, 1.0, radius)
+	mi.visible = true
+	dc["life"] = 5.5
 
 
 func spawn_explosion(center: Vector3, radius: float, ground_y: float, color: Color = Color("#ff6a20")) -> void:
@@ -195,7 +232,7 @@ func spawn_explosion(center: Vector3, radius: float, ground_y: float, color: Col
 	if low:
 		_scorch(Vector3(center.x, ground_y + 0.08, center.z), r)
 
-	if not _boom_lights.is_empty():
+	if not _boom_lights.is_empty() and bool(SceneRouter.quality("fx_lights")):
 		var light: OmniLight3D = _boom_lights[0]
 		for l in _boom_lights:
 			if not l.visible:
@@ -208,20 +245,26 @@ func spawn_explosion(center: Vector3, radius: float, ground_y: float, color: Col
 		light.visible = true
 		explosions.append({"light_ref": light, "t": 0.0, "dur": 0.42})
 
-	# pecahan logam terpental
-	for i in sprites.amount(6):
-		var ang := _vr.randf() * TAU
-		var spd := _vr.randf_range(28.0, 78.0)
-		var bit := ProceduralBuilder.add_box(self, Vector3(1.1, 0.5, 1.6), _m_gib, center + Vector3(0, 2, 0), Vector3.ZERO, false)
-		particles.append({
-			"node": bit,
-			"vel": Vector3(cos(ang) * spd, _vr.randf_range(24.0, 58.0), sin(ang) * spd),
-			"spin": Vector3(_vr.randf_range(-10, 10), _vr.randf_range(-10, 10), _vr.randf_range(-10, 10)),
-			"life": _vr.randf_range(0.6, 1.1),
-			"gravity": 115.0,
-			"floor": ground_y,
-			"trail": i % 2 == 0 and color.s > 0.4 and color.h < 0.17,
-		})
+	# pecahan logam terpental (pool pre-alokasi, nol queue_free di tengah pertempuran)
+	var gib_n := sprites.amount(6)
+	if not _gib_pool.is_empty():
+		var hot_trail := color.s > 0.4 and color.h < 0.17
+		for i in gib_n:
+			var ang := _vr.randf() * TAU
+			var spd := _vr.randf_range(28.0, 78.0)
+			var gb: Dictionary = _gib_pool[_gib_i]
+			_gib_i = (_gib_i + 1) % _gib_pool.size()
+			var bit: MeshInstance3D = gb["node"]
+			bit.position = center + Vector3(0, 2, 0)
+			bit.rotation = Vector3.ZERO
+			bit.visible = true
+			gb["vel"] = Vector3(cos(ang) * spd, _vr.randf_range(24.0, 58.0), sin(ang) * spd)
+			gb["spin"] = Vector3(_vr.randf_range(-10, 10), _vr.randf_range(-10, 10), _vr.randf_range(-10, 10))
+			gb["life"] = _vr.randf_range(0.6, 1.1)
+			gb["gravity"] = 115.0
+			gb["floor"] = ground_y
+			gb["trail"] = (i % 2 == 0) and hot_trail
+			gb["trail_t"] = 0.0
 
 
 func _blast_sprites(center: Vector3, r: float, color: Color, low: bool) -> void:
@@ -332,45 +375,54 @@ func step(dt: float) -> void:
 			(sc["mat"] as StandardMaterial3D).albedo_color.a = clampf(float(sc["life"]) / 3.0, 0.0, 1.0) * 0.8
 			(sc["node"] as Node3D).visible = float(sc["life"]) > 0.0
 
-	# Partikel percikan & gibs
-	for i in range(particles.size() - 1, -1, -1):
-		var p: Dictionary = particles[i]
-		p["life"] = float(p["life"]) - dt
+	# Partikel percikan & gibs (pool pre-alokasi)
+	for p in _gib_pool:
+		var life: float = float(p["life"])
+		if life <= 0.0:
+			continue
+		life -= dt
+		p["life"] = life
+		var mi: MeshInstance3D = p["node"]
+		if life <= 0.0:
+			mi.visible = false
+			continue
 		var vel: Vector3 = p["vel"]
 		vel.y -= float(p["gravity"]) * dt
-		p["vel"] = vel
-		var mi: MeshInstance3D = p["node"]
-		mi.global_position += vel * dt
-		if p.has("spin"):
-			mi.rotation += (p["spin"] as Vector3) * dt
-		if bool(p.get("trail", false)) and dt > 0.0 and vel.length_squared() > 500.0:
-			p["trail_t"] = float(p.get("trail_t", 0.0)) - dt
-			sprites.immediate(true, SpriteFx.STREAK, mi.global_position - vel * 0.018, vel, 1.7, 4.0, Color(2.2, 0.85, 0.2, 0.9))
-			sprites.immediate(true, SpriteFx.GLOW, mi.global_position, Vector3.ZERO, 5.0, 1.0, Color(1.0, 0.45, 0.12, 0.6))
+		mi.position += vel * dt
+		mi.rotation += (p["spin"] as Vector3) * dt
+		if bool(p["trail"]) and dt > 0.0 and vel.length_squared() > 500.0:
+			p["trail_t"] = float(p["trail_t"]) - dt
+			sprites.immediate(true, SpriteFx.STREAK, mi.position - vel * 0.018, vel, 1.7, 4.0, Color(2.2, 0.85, 0.2, 0.9))
+			sprites.immediate(true, SpriteFx.GLOW, mi.position, Vector3.ZERO, 5.0, 1.0, Color(1.0, 0.45, 0.12, 0.6))
 			if float(p["trail_t"]) <= 0.0:
 				p["trail_t"] = 0.04
-				sprites.emit(false, SpriteFx.SMOKE, mi.global_position, Vector3(0, 4, 0), 0.6, 2.2, 5.0, Color(0.1, 0.092, 0.085, 0.62), Color(0.14, 0.14, 0.14, 0.0), 0.0, 1.0, 2.0)
-		if mi.global_position.y < float(p.get("floor", 0.0)) + 0.25:
-			mi.global_position.y = float(p.get("floor", 0.0)) + 0.25
+				sprites.emit(false, SpriteFx.SMOKE, mi.position, Vector3(0, 4, 0), 0.6, 2.2, 5.0, Color(0.1, 0.092, 0.085, 0.62), Color(0.14, 0.14, 0.14, 0.0), 0.0, 1.0, 2.0)
+		var fl: float = float(p["floor"]) + 0.25
+		if mi.position.y < fl:
+			mi.position.y = fl
 			vel.y *= -0.35
 			vel.x *= 0.65
 			vel.z *= 0.65
-			p["vel"] = vel
-		if float(p["life"]) <= 0.0:
-			mi.queue_free()
-			particles.remove_at(i)
+		p["vel"] = vel
 
-	# Selongsong peluru kuningan (effects.js casingPool)
-	for i in range(casings.size() - 1, -1, -1):
-		var cs: Dictionary = casings[i]
-		cs["life"] = float(cs["life"]) - dt
+	# Selongsong peluru kuningan (pool pre-alokasi)
+	for cs in _casing_pool:
+		var life: float = float(cs["life"])
+		if life <= 0.0:
+			continue
+		life -= dt
+		cs["life"] = life
 		var n: MeshInstance3D = cs["node"]
+		if life <= 0.0:
+			n.visible = false
+			continue
 		var vel: Vector3 = cs["vel"]
 		vel.y -= 150.0 * dt
-		n.global_position += vel * dt
+		n.position += vel * dt
 		n.rotation += (cs["spin"] as Vector3) * dt
-		if n.global_position.y <= float(cs["floor"]) + 0.22:
-			n.global_position.y = float(cs["floor"]) + 0.22
+		var fl: float = float(cs["floor"]) + 0.22
+		if n.position.y <= fl:
+			n.position.y = fl
 			if not bool(cs["bounced"]):
 				cs["bounced"] = true
 				vel = Vector3(vel.x * 0.45, absf(vel.y) * 0.32, vel.z * 0.45)
@@ -379,20 +431,19 @@ func step(dt: float) -> void:
 				vel = Vector3.ZERO
 				cs["spin"] = Vector3.ZERO
 		cs["vel"] = vel
-		if float(cs["life"]) <= 0.0:
-			n.queue_free()
-			casings.remove_at(i)
 
-	# Genangan coolant/darah di lantai (gore.js DECAL_POOL)
-	for i in range(decals.size() - 1, -1, -1):
-		var dc: Dictionary = decals[i]
-		dc["life"] = float(dc["life"]) - dt
-		var m: StandardMaterial3D = dc["mat"]
-		if float(dc["life"]) < 1.5:
-			m.albedo_color.a = clampf(float(dc["life"]) / 1.5, 0.0, 1.0) * 0.88
-		if float(dc["life"]) <= 0.0:
-			(dc["node"] as Node).queue_free()
-			decals.remove_at(i)
+	# Genangan coolant/darah di lantai (pool pre-alokasi)
+	for dc in _decal_pool:
+		var life: float = float(dc["life"])
+		if life <= 0.0:
+			continue
+		life -= dt
+		dc["life"] = life
+		if life <= 0.0:
+			(dc["node"] as Node3D).visible = false
+			continue
+		if life < 1.5:
+			(dc["mat"] as StandardMaterial3D).albedo_color.a = clampf(life / 1.5, 0.0, 1.0) * 0.88
 
 	sprites.flush()
 

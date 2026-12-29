@@ -92,7 +92,7 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
+<style>html,body,#canvas{overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;}#dd-gl-lost{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(14,17,22,0.92);color:#e6edf3;font:600 16px/1.5 system-ui,-apple-system,sans-serif;text-align:center;padding:24px;}#dd-gl-lost button{margin-top:14px;padding:10px 20px;border:1px solid #f0b232;background:#1c232e;color:#fff;font:700 14px system-ui,sans-serif;border-radius:4px;cursor:pointer;}</style><script>(function(){var keys={Space:1,ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,PageUp:1,PageDown:1};window.addEventListener('keydown',function(e){var t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable))return;if(keys[e.code])e.preventDefault();},{passive:false});function wire(){var c=document.getElementById('canvas');if(!c)return;c.addEventListener('contextmenu',function(e){e.preventDefault();});c.addEventListener('pointerdown',function(){try{c.focus();}catch(_){}});c.addEventListener('webglcontextlost',function(e){e.preventDefault();var b=document.getElementById('dd-gl-lost');if(!b){b=document.createElement('div');b.id='dd-gl-lost';var w=document.createElement('div');var m=document.createElement('div');m.textContent='Graphics context was interrupted by the browser or OS.';var btn=document.createElement('button');btn.type='button';btn.textContent='Reload Game';btn.addEventListener('click',function(){location.reload();});w.appendChild(m);w.appendChild(btn);b.appendChild(w);document.body.appendChild(b);}b.style.display='flex';},false);c.addEventListener('webglcontextrestored',function(){var b=document.getElementById('dd-gl-lost');if(b)b.style.display='none';},false);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',wire);}else{wire();}})();</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":17588216,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":17598760,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
