@@ -31,7 +31,7 @@
 // wastafel berkaca, urinoir bersekat, dan lorong tengah yang selalu bebas.
 
 import { registerStageLight } from '../../../../world/lighting.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, skin, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { addMergedStatic, addMergedStaticShadowAware } from '../../../../utils/meshBatch.js';
 import { resolveBlockers, blockersGroundHeight, makeBlockerIndex } from '../../../../utils/collision.js';
 import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.js';
@@ -928,11 +928,11 @@ function buildWorld() {
     worldRoot = new THREE.Group(); worldRoot.name = 'stage6-hq';
     const M = {
         concrete: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
-        floor: new THREE.MeshLambertMaterial({ color: PAL.panel }),
-        deck: new THREE.MeshLambertMaterial({ color: PAL.ink }),
-        tile: new THREE.MeshLambertMaterial({ color: PAL.steel }),
+        floor: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'terrazzo', [0.6, 0, 0, 0.5]),
+        deck: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'fabric', [0.14, 0, 0, 0.5]),
+        tile: skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), 'terrazzo', [0.7, 0, 0, 0.3]),
         body: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
-        panel: new THREE.MeshLambertMaterial({ color: PAL.panel }),
+        panel: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'plaster', [0.34, 0, 0.3, 0.5]),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
         ink: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         hazard: new THREE.MeshLambertMaterial({ color: PAL.hazard }),

@@ -2,7 +2,10 @@
 // pengisi InstancedMesh, dan sprite api gedung terbakar. Dipakai kota latar
 // survival (createCity) DAN deret gedung campaign stage 2 — resepnya identik.
 
+import { markScatter } from '../core/viewlist.js';
+import { gfxReady } from '../core/gfx.js';
 import { makeTexture } from '../utils/textures.js';
+import { skin } from './palette.js';
 import { fireSprites, setBurningMat } from './decor.js';
 
 export const CITY_PALETTE = [0x26262b, 0x2e2a26, 0x202428, 0x35302a, 0x1c1d22];
@@ -45,6 +48,7 @@ export function makeLitTex(scale = 1) {
 
 // Material gedung normal: jendela gelap + sebagian menyala oranye
 export function makeCityMat(facadeTex, litTex) {
+    if (gfxReady()) return skin(new THREE.MeshLambertMaterial({ color: 0xffffff }), 'facade', [0.3, 0, 0.22, 0.6]);
     return new THREE.MeshLambertMaterial({
         color: 0xffffff, map: facadeTex,
         emissive: 0xff9a4a, emissiveMap: litTex, emissiveIntensity: 0.55
@@ -54,10 +58,11 @@ export function makeCityMat(facadeTex, litTex) {
 // Material gedung TERBAKAR: seluruh fasad memijar (berkedip di decor.js).
 // Referensinya didaftarkan ke decor agar emissiveIntensity dianimasikan.
 export function makeBurningCityMat(facadeTex) {
-    const m = new THREE.MeshLambertMaterial({
-        color: 0xffffff, map: facadeTex,
-        emissive: 0xff5a14, emissiveMap: facadeTex, emissiveIntensity: 1.1
-    });
+    const m = gfxReady() ? skin(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xff5a14, emissiveIntensity: 1.1 }), 'facade', [0.2, 0, 0, 0.9])
+        : new THREE.MeshLambertMaterial({
+            color: 0xffffff, map: facadeTex,
+            emissive: 0xff5a14, emissiveMap: facadeTex, emissiveIntensity: 1.1
+        });
     setBurningMat(m);
     return m;
 }
@@ -77,7 +82,7 @@ export function fillBuildingInstances(scene, list, mat) {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.frustumCulled = false;   // bounds gabungan instance tak dihitung r128
     scene.add(mesh);
-    return mesh;
+    return markScatter(mesh);
 }
 
 // Pijar api billboard di tiap gedung terbakar (berkedip di decor.js).

@@ -188,9 +188,12 @@ export function buildSplitDoor(parent, material, x, y, z, sx, sy, sz, opts = {})
         leaf.add(bar);
     }
     dressLeaves(leaves, horizontal, leafSpan, sy, horizontal ? sz : sx, opts.plain);
-    batchRig(panel, { margin: 1.6 });
+    if (!opts.later) sealDoor(panel);
     return { panel, leaves, horizontal, span, leafSpan, travel: leafSpan * (1 - DOOR_OPEN_REVEAL) };
 }
+
+// satu draw call per pintu; dipanggil setelah semua hiasan daun terpasang
+export const sealDoor = (panel) => batchRig(panel, { margin: 1.6 });
 
 // Panel, rusuk, pita teal di sisi temu dan garis bahaya di kaki daun. Semua anak
 // daun (ikut bergeser) dan tak lebih dari 0.35 unit keluar dari muka pintu.
@@ -310,7 +313,7 @@ export function buildStageDoors(doorList, cellFn, CELL, H, parent = null) {
 
         // --- DUA DAUN 50:50: bergeser sejajar dinding ke arah berlawanan. ---
         const rig = buildSplitDoor(parent || scene, bodyMat, cx, H / 2, cz,
-            ew ? thick : w, H, ew ? w : thick);
+            ew ? thick : w, H, ew ? w : thick, { later: true });
         const panel = rig.panel;
         for (let i = 0; i < rig.leaves.length; i++) {
             const leaf = rig.leaves[i], sign = i ? 1 : -1;
@@ -328,6 +331,8 @@ export function buildStageDoors(doorList, cellFn, CELL, H, parent = null) {
                 leaf.add(acc);
             }
         }
+
+        sealDoor(panel);
 
         // --- LAMPU KECIL di MUKA tembok = penanda status pintu. HIJAU = bisa
         //     dibuka; MERAH (d.locked, mis. ruang komputer stage 1) = TERKUNCI

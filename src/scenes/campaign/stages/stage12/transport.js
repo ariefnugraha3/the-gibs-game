@@ -30,7 +30,7 @@
 // Nacelle turbofan menghadap +z lokalnya sendiri, jadi ia dibungkus grup
 // ber-`rotation.y = -PI/2` agar dorongannya searah hidung (-x).
 
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { buildTurbofan } from '../../utility/turbofan.js';
 import { clamp } from '../../../../utils/math.js';
@@ -277,7 +277,7 @@ function buildHull(rig, M) {
     // mesh yang dipatok tes adalah kerumitan yang DITULIS, bukan digambar.)
     measureLowBody(rig, g);
     auditMirror(rig, g);
-    const welded = mergeObjectInPlace(g);
+    const welded = mergeObjectInPlace(g, { pack: false });
     if (welded !== g) { rig.group.remove(g); rig.group.add(welded); }
     rig.hull = welded;
 }
@@ -380,7 +380,7 @@ function buildLights(rig, M) {
  * di dunia yang kebetulan memakai token PAL yang sama.
  */
 export function buildStage12TransportMesh() {
-    const M = {
+    const M = dress({
         body: mat(PAL.gunmetal), deck: mat(PAL.steel), trim: mat(PAL.ink),
         dark: mat(PAL.rubber), steel: mat(PAL.steel), tyre: mat(PAL.rubber),
         glass: new THREE.MeshLambertMaterial({ color: PAL.screenBg,
@@ -391,7 +391,7 @@ export function buildStage12TransportMesh() {
         strip: glow(PAL.techDim, EMISSIVE_MAX * 0.3),
         navA: glow(PAL.hazard, EMISSIVE_MAX * 0.55),
         navB: glow(PAL.white, EMISSIVE_MAX * 0.55),
-    };
+    });
     const rig = {
         group: new THREE.Group(), mats: M, nacelles: [], gear: [],
         landing: [], beacons: [], hull: null, ramp: null,

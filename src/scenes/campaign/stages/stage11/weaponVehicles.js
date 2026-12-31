@@ -33,7 +33,7 @@ import {
     playSFX, hum, startBattleMusic, engPickup,
     sfxTurretShot, sfxMissile, sfxRocketExplode, sfxVehicleExplode, sfxAirPop,
 } from '../../../../utils/sfx.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
 
 export const STAGE11_DOUBLE_CABIN_METERS = STAGE7_ROAD_VEHICLE_SPECS.pickup;
 // The two named groups. A group is only a namespace over the shared rig list,
@@ -428,7 +428,7 @@ function updateVehicleWreck(rig, dt) {
     p.group.rotation.z = (rig.id % 2 ? 1 : -1) * W.tiltZ;
 }
 function addDoubleCabAndWeapon(g, type, index, bodyColor) {
-    const M = {
+    const M = dress({
         armor: new THREE.MeshLambertMaterial({ color: bodyColor }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
@@ -436,7 +436,7 @@ function addDoubleCabAndWeapon(g, type, index, bodyColor) {
             color: PAL.screenBg, emissive: PAL.techDim,
             emissiveIntensity: .08,
         }),
-    };
+    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
     // Second seating row extends the original angular cab rearward; the bed
     // remains open behind it for one mounted robot and the weapon pedestal.
     mk(g, new THREE.BoxGeometry(1.15, .88, 1.98), M.armor,

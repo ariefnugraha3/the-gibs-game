@@ -7,6 +7,7 @@
 // panggil renderer.compile(), lalu render beberapa frame nyata; setelah hangat,
 // semuanya dikembalikan persis seperti semula. Teks UI English (aturan permanen).
 
+import { prelinkDone } from './prelink.js';
 import { GEO, MAT, makeEnemyBulletMesh } from './state.js';
 import { scene, viewCam, renderer, composer, postFxOn } from './renderer.js';
 import { buildGrenadeMesh, buildRocketMesh } from '../entities/grenades.js';
@@ -65,6 +66,7 @@ export function hideLoading() {
 //    (Avatar player + dunia ikut hangat; rig FPS tersembunyi permanen dan tak
 //    pernah dirender, jadi tak perlu dipanaskan.)
 export async function warmupAll() {
+    await prelinkDone();
     // Grup warmup jadi ANAK viewCam (kamera render top-down) di z -60 —
     // pasti masuk frustum apa pun posisi/sudut dunianya. Avatar player &
     // dunia ikut hangat karena frame render nyata di bawah.

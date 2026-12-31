@@ -6,14 +6,14 @@
 // recompile & murah). Model lokal: sebaran ~1.6×1.6, tinggi ~1.0, batu
 // terendah menapak y≈0. Warna: panduan gaya "GIBS 2045" (world/palette.js).
 
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
 
 export class Rubble {
     constructor() {
         this.group = new THREE.Group();
         this.group.userData.name = "Rubble";
-        const concA = new THREE.MeshLambertMaterial({ color: PAL.concrete });
-        const concB = new THREE.MeshLambertMaterial({ color: PAL.panel });
+        const concA = skin(new THREE.MeshLambertMaterial({ color: PAL.concrete }), 'concrete', [0.2, 0, 0.8, 0.8]);
+        const concB = skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'plaster', [0.2, 0, 0.8, 0.8]);
         const rebarMat = new THREE.MeshLambertMaterial({ color: PAL.ink });
 
         // 4 bongkahan beton acak (2 rona beton bergantian)

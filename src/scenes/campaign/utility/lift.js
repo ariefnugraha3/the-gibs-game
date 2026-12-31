@@ -9,6 +9,7 @@
 // `buildLiftBank` = SEPASANG unit ber-offset tegak lurus arah hadap (kiri-kanan).
 // Semua Lambert/Basic (warm, tanpa recompile). GIBS-2045: gunmetal/steel + teal.
 
+import { weldOccluder } from './occlusion.js';
 import { PAL } from '../../../world/palette.js';
 
 // UKURAN KANONIK (dipakai SEMUA lift → konsisten). CARW = lebar bukaan pintu,
@@ -128,6 +129,19 @@ export function buildLiftBank({ facing = 'east', H = 22, open = true, gap = LIFT
         parent.add(unit);
     }
     return parent;
+}
+
+// Pasang sepasang lift (facing east) ke dunia stage. Tiap kabin satu simpul las yang
+// memudar sendiri saat atap atau dindingnya menutupi pemain.
+export function placeLiftBank(key, parent, bank, x, z, H) {
+    const f = liftBankFootprint('east', 0);
+    for (const unit of [...bank.children]) {
+        bank.remove(unit);
+        unit.position.x += x; unit.position.z += z;
+        weldOccluder(key, parent, unit, {
+            x: unit.position.x + f.cx, z: unit.position.z + f.cz, hx: f.hx, hz: f.hz, top: H,
+        });
+    }
 }
 
 // Footprint blocker SEPASANG lift (utk stage yg solid, mis. stage 1) relatif origin

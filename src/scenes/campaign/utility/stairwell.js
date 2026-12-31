@@ -21,7 +21,8 @@
 // warm oleh preload) → tanpa recompile; TANPA PointLight (jumlah lampu tetap).
 
 import { scene } from '../../../core/renderer.js';
-import { PAL } from '../../../world/palette.js';
+import { mergeObjectInPlace } from '../../../utils/meshBatch.js';
+import { PAL, skin } from '../../../world/palette.js';
 import { buildInteriorFloorMat } from './interior.js';
 
 // Dimensi (unit dunia; 1 m ≈ 7 unit). Flight 11 lebar + celah 2 = total 24 —
@@ -40,9 +41,9 @@ let M = null;
 function mats() {
     if (M) return M;
     M = {
-        tread: new THREE.MeshLambertMaterial({ color: 0x4f7263 }),
-        body: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
-        rail: new THREE.MeshLambertMaterial({ color: PAL.ink }),
+        tread: skin(new THREE.MeshLambertMaterial({ color: 0x5d665f }), 'concrete', [0.3, 0, 0.9, 0.7]),
+        body: skin(new THREE.MeshLambertMaterial({ color: PAL.concrete }), 'plaster', [0.3, 0, 0.6, 0.7]),
+        rail: skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), -1, [0.6, 0.6, 0.5, 0.4]),
         dark: new THREE.MeshBasicMaterial({ color: 0x0b0a08 }),   // poros gelap (ilusi kedalaman, spt portal lama 0x020202)
         deep: new THREE.MeshBasicMaterial({ color: 0x050505 }),   // dasar poros
     };
@@ -135,7 +136,7 @@ export function buildStairwellUp(wallX, wallZ, H = 22, { destroyed = false } = {
         [x1b - 1.3, RISE + 1.5, zr], [(x1a + x1b) / 2, RISE * 3.5 + 1.5, zr], [x1a + 1.3, LAND_TOP + 1.5, zr],
         [xr, LAND_TOP + 1.5, z2a + 1.3], [xr, LAND_TOP + RISE2 * 3.5 + 1.5, (z2a + z2b) / 2], [xr, LAND_TOP + RISE2 * N + 1.5, z2b - 1.3],
     ]) box(g, m.rail, 0.5, 3, 0.5, px, py, pz, 0, true);
-    scene.add(g);
+    scene.add(mergeObjectInPlace(g));
     DBG.ups.set(`${Math.round(wallX)}|${Math.round(wallZ)}`, { x: wallX, z: wallZ });
     return g;
 }
@@ -207,7 +208,7 @@ function buildCollapsedStairwell(wallX, wallZ, H) {
     railRun(g, m.rail, 9.5, H * 0.65 + 2, 29, 9.5, H * 0.65, 25);
     railRun(g, m.rail, 9.5, H * 0.65, 25, 9.5, H * 0.65 - 3, 23.5);
 
-    scene.add(g);
+    scene.add(mergeObjectInPlace(g));
     DBG.ups.set(`${Math.round(wallX)}|${Math.round(wallZ)}`, { x: wallX, z: wallZ, destroyed: true });
     return g;
 }

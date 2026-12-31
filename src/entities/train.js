@@ -3,7 +3,7 @@
 // bergerak ke belakang. Dengan begitu peluru, loot, nav, dan collision bersama
 // tidak perlu mengenal platform bergerak. Seluruh visual procedural, PAL-only.
 
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../world/palette.js';
 import { mergeObjectInPlace, materialKey } from '../utils/meshBatch.js';
 
 // ROMBAK SKALA 2026-08-07 (permintaan user): LEBAR badan kereta = 4 METER
@@ -48,13 +48,13 @@ export const TRAIN_DOOR_T = 0.7;
 export const JOURNEY_TRACK_DZ = -42;
 
 const mats = () => ({
-    body: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
-    panel: new THREE.MeshLambertMaterial({ color: PAL.panel }),
+    body: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'panel', [0.46, 0.35, 0.5, 0.8]),
+    panel: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'panel', [0.46, 0.35, 0.5, 0.8]),
     steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
     ink: new THREE.MeshLambertMaterial({ color: PAL.ink }),
     rubber: new THREE.MeshLambertMaterial({ color: PAL.rubber }),
-    hazard: new THREE.MeshLambertMaterial({ color: PAL.hazard }),
-    white: new THREE.MeshLambertMaterial({ color: PAL.white }),
+    hazard: skin(new THREE.MeshLambertMaterial({ color: PAL.hazard }), 'paint', [0.46, 0.35, 0.5, 0.8]),
+    white: skin(new THREE.MeshLambertMaterial({ color: PAL.white }), 'paint', [0.46, 0.35, 0.5, 0.8]),
     tech: new THREE.MeshLambertMaterial({
         color: PAL.techDim, emissive: PAL.tech, emissiveIntensity: EMISSIVE_MAX * 0.72,
     }),
@@ -62,10 +62,10 @@ const mats = () => ({
     glass: new THREE.MeshLambertMaterial({
         color: PAL.screenBg, transparent: true, opacity: 0.72,
     }),
-    ballast: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
+    ballast: skin(new THREE.MeshLambertMaterial({ color: PAL.concrete }), 'soil'),
     concrete: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
     leaf: new THREE.MeshLambertMaterial({ color: PAL.leaf }),
-    earth: new THREE.MeshLambertMaterial({ color: PAL.wood }),
+    earth: skin(new THREE.MeshLambertMaterial({ color: PAL.wood }), 'soil'),
     // TANAH PERJALANAN (2026-08-09, permintaan user: "warna tanahnya jangan biru
     // muda seperti itu. pakai kombinasi warna hijau rumput dan coklat tanah").
     // Yang dulu terlihat biru muda BUKAN material apa pun: sepanjang perjalanan
@@ -73,13 +73,13 @@ const mats = () => ({
     // lanskap adalah `scene.background` haze kota (0x2b3742). Dua nada di bawah
     // ini yang menutupnya — rumput sengaja lebih tua daripada PAL.leaf supaya
     // kanopi pohon tidak melebur ke dalam tanah.
-    grass: new THREE.MeshLambertMaterial({ color: shade(PAL.leaf, 0.72) }),
+    grass: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.leaf, 0.72) }), 'grass'),
     // Nada dinding gedung latar (2026-08-09): tiga tone HANGAT turunan token PAL
     // supaya siluet kota tidak lagi hanya dua warna. Sengaja bukan nada dingin —
     // aturan gaya melarang biru-hitam.
-    wallTan: new THREE.MeshLambertMaterial({ color: shade(PAL.wood, 1.24) }),
-    wallBrick: new THREE.MeshLambertMaterial({ color: shade(PAL.hazard, 0.82) }),
-    wallPale: new THREE.MeshLambertMaterial({ color: shade(PAL.concrete, 1.16) }),
+    wallTan: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.wood, 1.24) }), 'facade'),
+    wallBrick: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.hazard, 0.82) }), 'facade'),
+    wallPale: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.concrete, 1.16) }), 'facade'),
 });
 
 // Nada turunan dari token PAL (bukan warna baru): jaga aturan palet.
@@ -436,7 +436,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
     // kamera hanya pagar batas milik PITA DEPAN, jauh di luar ketiganya.
     const LS_FAR = CUT_FAR - 2, LS_NEAR = FG0 - 2;
     // Batas pita tanah = tapak pandang kamera oblique (lihat catatan di atas).
-    const FIELD_FAR = -232, FIELD_NEAR = 118;
+    const FIELD_FAR = -260, FIELD_NEAR = 190;
 
     // Acak DETERMINISTIK dari indeks modul. Sengaja BUKAN Math.random(): pool ini
     // dibangun saat loading bersama seluruh dunia campaign, dan menggeser urutan

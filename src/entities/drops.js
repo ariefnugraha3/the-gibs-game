@@ -16,6 +16,7 @@ import { playSFX, sfxPickup, sfxAmmo, sfxMedkit } from '../utils/sfx.js';
 import { showPickup } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
 import { PAL } from '../world/palette.js';
+import { stamp } from '../utils/meshBatch.js';
 import { buildAmmoMesh, AMMO_KINDS, AMMO_WEAPONS } from './ammoPickups.js';
 
 // ----- Medkit (hanya ditaruh manual oleh stage, bukan drop robot) -----
@@ -37,7 +38,8 @@ export const MEDKIT_MAT = {
 // `buildDropSlot` + `flight.dropVisualScale`); jangan pernah menyetel ukuran
 // item satu stage dari sini. MEDKIT_MAT dipakai bersama prop medkit rig FPS
 // (weapons.js) yang permanen tersembunyi.
-export function buildMedkitMesh() {
+export const buildMedkitMesh = () => stamp('medkit', medkitMesh);
+function medkitMesh() {
     const grp = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, 5), MEDKIT_MAT.box);
     base.position.y = 0;            // alas di y lokal -1,3 (0 - 2,6/2)
@@ -106,7 +108,8 @@ export const LOOT_BOB = 0.4;
 // ayunannya. Mengubah radius chip otomatis membetulkan tinggi melayangnya.
 export const LOOT_HOVER = LOOT_COIN_R + LOOT_BOB;
 
-export function buildLootMesh() {
+export const buildLootMesh = () => stamp('loot', lootMesh);
+function lootMesh() {
     const g = new THREE.Group();
     const coin = new THREE.Mesh(LOOT_GEO.coin, LOOT_MAT.coin);
     coin.rotation.x = Math.PI / 2;   // hadap kamera top-down (pipih di bidang xz)

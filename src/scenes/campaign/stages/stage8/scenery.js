@@ -56,7 +56,9 @@
 // Lanskap ini MURNI DEKOR: tanpa blocker, tanpa sel nav, tanpa PointLight.
 // Tanpa papan nama tempat/toko/arah — aturan "Stage 5-13 tanpa location sign".
 
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
+import { gfxReady } from '../../../../core/gfx.js';
+import { putCar } from '../../../../utils/carKit.js';
 import { mergeObjectInPlace, materialKey } from '../../../../utils/meshBatch.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
 
@@ -145,20 +147,23 @@ export function stage8SceneryMaterials() {
     const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
     return {
         // tanah
-        earth: lam(PAL.wood),                       // tanah/pematang/batang pohon
-        earthDark: lam(shade(PAL.wood, 0.62)),      // slab dasar & parit
-        grass: lam(shade(PAL.leaf, 0.72)),          // rumput tua (kanopi tetap terbaca di atasnya)
+        earth: skin(lam(PAL.wood), 'soil'),                       // tanah/pematang/batang pohon
+        earthDark: skin(lam(shade(PAL.wood, 0.62)), 'soil'),      // slab dasar & parit
+        grass: skin(lam(shade(PAL.leaf, 0.72)), 'grass'),          // rumput tua (kanopi tetap terbaca di atasnya)
         leaf: lam(PAL.leaf),                        // daun & padi muda
-        water: lam(PAL.techDim),                    // air sawah/saluran irigasi
+        water: skin(lam(PAL.techDim), 'water'),                    // air sawah/saluran irigasi
         // kota
         asphalt: lam(PAL.rubber),
-        concrete: lam(PAL.concrete),
-        panel: lam(PAL.panel),
-        wallTan: lam(shade(PAL.wood, 1.26)),
-        genteng: lam(PAL.hazard),                   // atap tanah liat khas Indonesia
-        deck: lam(PAL.gunmetal),                    // atap dak / rangka
+        concrete: skin(lam(PAL.concrete), 'facade', [0.3, 0, 0.4, 0.6]),
+        panel: skin(lam(PAL.panel), 'facade', [0.3, 0, 0.4, 0.6]),
+        wallTan: skin(lam(shade(PAL.wood, 1.26)), 'facade', [0.3, 0, 0.4, 0.6]),
+        genteng: skin(lam(PAL.hazard), 'roof'),                   // atap tanah liat khas Indonesia
+        deck: skin(lam(PAL.gunmetal), 'concrete'),                    // atap dak / rangka
         metal: lam(PAL.steel),
         lit: lam(PAL.screenBg, { emissive: PAL.amber, emissiveIntensity: EMISSIVE_MAX * 0.58 }),
+        pane: skin(lam(PAL.screenBg), -1, [0.95, 0.1, 0, 0.2]),
+        cars: [PAL.gunmetal, PAL.steel, PAL.panel, PAL.leaf, PAL.hazard]
+            .map(c => skin(lam(c), -1, [0.72, 0.25, 0.3, 0.85])),
         lamp: lam(PAL.amber, { emissive: PAL.amber, emissiveIntensity: EMISSIVE_MAX * 0.86 }),
     };
 }
@@ -259,6 +264,7 @@ function bush(put, M, x, gy, z, r) {
 // Deret jendela menyala menghadap jalan (+z). Satu-satunya emissive lingkungan
 // di lanskap ini selain kepala lampu jalan.
 function litBand(put, M, x, y, z, w) {
+    if (gfxReady()) return;   // jendela sudah datang dari fasad
     bx(put, M.lit, w, 2.2, 1.1, x, y, z + 0.7);
 }
 // Rumah kampung / saung: badan + atap limasan. Bedanya cuma material.
@@ -315,12 +321,8 @@ function mosque(put, M, x, gy, z, s) {
 }
 // Kendaraan parkir. Angkot hijau ikut palet — ia ikon jalanan Bandung.
 function parkedCar(put, M, x, gy, z, seed, k) {
-    const body = pick(seed, k, [M.deck, M.metal, M.panel, M.leaf, M.genteng]);
-    const van = rnd(seed, k + 1) < 0.34;
-    const len = van ? 22 : 18;
-    bx(put, body, len, 5, 8, x, gy + 3, z);
-    bx(put, van ? body : M.lit, len * 0.48, 4, 7.4, x + 1, gy + 7.4, z);
-    bx(put, M.asphalt, len * 0.94, 1.6, 8.6, x, gy + 1, z);
+    const kind = pick(seed, k + 1, ['van', 'hatch', 'sedan', 'hatch', 'suv']);
+    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt }, kind, x, gy, z, 0, 4.4);
 }
 // Tiang lampu jalan (TANPA PointLight — jumlah light per stage harus tetap).
 function streetLamp(put, M, x, gy, z, arm) {

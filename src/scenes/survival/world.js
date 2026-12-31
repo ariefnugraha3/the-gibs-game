@@ -2,15 +2,18 @@
 // Jalan Silang, pagar beton keliling (batas keras player), properti taman
 // (air mancur pejal + kolam + pohon pejal), Monas, dan kota latar (instanced).
 
+import { markScatter } from '../../core/viewlist.js';
 import { scene, addCamShake } from '../../core/renderer.js';
 import { CFG, CAMP_M } from '../../core/config.js';
 import { spawnGroundPuff } from '../../entities/effects.js';
-import { makeTexture, speckle, makeNormalMap, noiseHeight } from '../../utils/textures.js';
+import { makeTexture } from '../../utils/textures.js';
 import { rand, clamp } from '../../utils/math.js';
 import { resolveCylinders } from '../../utils/collision.js';
 import { makeNavGrid } from '../../utils/pathfind.js';
 import { crownGeometry } from '../../utils/foliage.js';
-import { waterJets, setWaterTex, setFlameLight, setFlameGlow } from '../../world/decor.js';
+import { hull, lathe, slab } from '../../utils/meshKit.js';
+import { skin } from '../../world/palette.js';
+import { waterJets, setFlameLight, setFlameGlow } from '../../world/decor.js';
 import { registerStageLight } from '../../world/lighting.js';
 import {
     CITY_PALETTE, makeFacadeTex, makeLitTex, makeCityMat, makeBurningCityMat,
@@ -160,32 +163,9 @@ export function driftFogCanopy(dt) {
 
 function createMonas() {
     const monas = new THREE.Group();
-    // Marmer bergaris halus untuk obelisk & pelataran
-    const marbleTex = makeTexture(128, 256, (g, w, h) => {
-        g.fillStyle = '#cfc9bd'; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 60; i++) {
-            g.strokeStyle = `rgba(${150 + Math.random() * 60 | 0},${145 + Math.random() * 55 | 0},${135 + Math.random() * 50 | 0},${0.25 + Math.random() * 0.3})`;
-            g.lineWidth = 1 + Math.random() * 2;
-            const x = Math.random() * w;
-            g.beginPath(); g.moveTo(x, 0);
-            g.bezierCurveTo(x + rand(-8, 8), h * 0.33, x + rand(-8, 8), h * 0.66, x + rand(-10, 10), h);
-            g.stroke();
-        }
-    }, 2, 2);
-    // Relief halus marmer via normal map (heightmap garis vertikal + noise)
-    const marbleNrm = makeNormalMap(128, 256, (g, w, h) => {
-        g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 40; i++) {
-            const v = 110 + Math.random() * 40 | 0;
-            g.strokeStyle = `rgb(${v},${v},${v})`;
-            g.lineWidth = 1 + Math.random() * 2.5;
-            const x = Math.random() * w;
-            g.beginPath(); g.moveTo(x, 0); g.lineTo(x + rand(-10, 10), h); g.stroke();
-        }
-        noiseHeight(128, 26, 160, 1, 4)(g, w, h);
-    }, 1.1);
-    const marble = new THREE.MeshPhongMaterial({ map: marbleTex, normalMap: marbleNrm, shininess: 18, specular: 0x2f2b26 });
-    const stone = new THREE.MeshPhongMaterial({ color: 0x8f8a80, shininess: 8, specular: 0x1c1a17 });
+    const marble = skin(new THREE.MeshLambertMaterial({ color: 0xcfc9bd }), 'terrazzo', [0.58, 0, 0.3, 0.6]);
+    const stone = skin(new THREE.MeshLambertMaterial({ color: 0x8f8a80 }), 'concrete', [0.34, 0, 0.4, 0.8]);
+    const gold = skin(new THREE.MeshLambertMaterial({ color: 0xc89a3c }), 'steel', [0.8, 0.8, 0.3, 0.4]);
     monasMarbleMat = marble; monasStoneMat = stone;
 
     // Bagian atas yang bisa tumbang hidup di grup engsel `top` (origin =
@@ -196,35 +176,35 @@ function createMonas() {
     monas.add(top);
     monasTop = top;
 
-    // add() -> undakan dasar (tetap); addTop() -> menara (ikut engsel, y relatif engsel)
-    const add = (geo, mat, y, extra) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.y = y;
-        m.castShadow = true; m.receiveShadow = true;
-        if (extra) extra(m);
-        monas.add(m);
-    };
-    const addTop = (geo, mat, y, extra) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(-MONAS_HINGE.x, y - MONAS_HINGE.y, 0);
-        m.castShadow = true; m.receiveShadow = true;
-        if (extra) extra(m);
-        top.add(m);
-        return m;
-    };
-    add(new THREE.BoxGeometry(44, 2, 44), stone, 1);                                                      // undakan bawah
-    add(new THREE.BoxGeometry(40, 3, 40), stone, 3.5);                                                    // teras
-    add(new THREE.BoxGeometry(30, 3, 30), marble, 6.5);                                                   // pelataran atas (dasar, tetap)
-    addTop(new THREE.CylinderGeometry(5.6, 7.4, 6, 4, 1), marble, 11, m => m.rotation.y = Math.PI / 4);   // kaki obelisk (menara mulai di sini, patah di engsel)
-    addTop(new THREE.CylinderGeometry(3.4, 5.6, 50, 4, 1), marble, 39, m => m.rotation.y = Math.PI / 4);  // obelisk meruncing
-    addTop(new THREE.CylinderGeometry(10, 4, 6, 8, 1, false), marble, 66, m => m.rotation.y = Math.PI / 8); // cawan
+    const base = (mat, s, h, y) => { const m = slab(monas, mat, s, h, s, 0, y, 0, 0.5, 0.12); m.castShadow = m.receiveShadow = true; };
+    base(stone, 44, 2, 1);        // undakan bawah
+    base(stone, 40, 3, 3.5);      // teras
+    base(marble, 30, 3, 6.5);     // pelataran atas (dasar, tetap)
+    const tower = new THREE.Group();
+    tower.position.set(-MONAS_HINGE.x, -MONAS_HINGE.y, 0);
+    top.add(tower);
+    const k = Math.SQRT1_2, ring = (y, r, c) => [y, r * k, r * k, c];
+    // kaki, tiang meruncing bersudut tumpul, lalu cawan bertingkat berbibir emas
+    hull(tower, marble, [ring(8, 7.4, 0.5), ring(10.6, 6.6, 0.5), ring(14, 5.6, 0.5)]);
+    hull(tower, marble, [ring(14, 5.6, 0.5), ring(64, 3.4, 0.4)]);
+    for (const s of [-1, 1]) for (const a of [0, 1]) {
+        const g = hull(tower, stone, [[15, 0.5, 0.16, 0], [63, 0.36, 0.16, 0]], [0, 0, 0]);
+        const lean = Math.atan(2.2 * k / 50);
+        g.rotation.set(a ? -s * lean : 0, 0, a ? 0 : s * lean);
+        g.position.set(a ? 0 : s * 4.42, 0, a ? s * 4.42 : 0);
+        if (!a) g.scale.set(0.32, 1, 3.1);
+    }
+    lathe(tower, marble, [[3.4, 62.6], [4.2, 63.2], [6.2, 64.6], [8.6, 66.2], [9.8, 67.6], [10, 68.4]], 28);
+    lathe(tower, gold, [[10, 68.3], [10.25, 68.6], [10.25, 69], [9.4, 69.05], [3.2, 69.1], [0, 69.1]], 28);
+    tower.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
     // Lidah api emas: emissive kuat (ditangkap bloom) + cahaya hangat yang menerangi
     // pelataran + sprite glow yang berdenyut (decor.js). Ikut menara saat tumbang.
     const flame = new THREE.Mesh(
-        new THREE.ConeGeometry(4, 15, 8),
+        lathe(tower, null, [[2.4, -7.5], [3.7, -4.6], [3.9, -2.4], [3.2, 0.8], [1.9, 3.6], [0.9, 5.8], [0, 7.5]], 14).geometry,
         new THREE.MeshPhongMaterial({ color: 0xffd700, emissive: 0xffa028, emissiveIntensity: 1.35, shininess: 90, specular: 0xfff2c0 })
     );
     flame.position.set(-MONAS_HINGE.x, 76.5 - MONAS_HINGE.y, 0);
+    tower.remove(tower.children[tower.children.length - 1]);
     top.add(flame);
     monasFlame = flame;
     const flameLight = new THREE.PointLight(0xffc36b, 1.1, 420, 2);
@@ -396,176 +376,83 @@ export function resetMonasCollapse() {
     if (monasFlameLight) { monasFlameLight.intensity = 1.1; setFlameLight(monasFlameLight); }
 }
 
+const lam = (color, tex, surf) => skin(new THREE.MeshLambertMaterial({ color }), tex, surf);
+
+// petak datar tipis (marka, garis nat) dalam satu geometri: [x, z, panjang, lebar, yaw]
+function flats(list, mat, y) {
+    const p = [], n = [], uv = [];
+    for (const [x, z, w, d, a] of list) {
+        const c = Math.cos(a) / 2, s = Math.sin(a) / 2;
+        const v = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([i, j]) => [x + i * w * c + j * d * s, z - i * w * s + j * d * c, i * w / 2, j * d / 2]);
+        for (const k of [0, 1, 2, 0, 2, 3]) { p.push(v[k][0], y, v[k][1]); n.push(0, 1, 0); uv.push(v[k][2] / w + 0.5, v[k][3] / d + 0.5); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    parkRoot.add(m);
+}
+const dashes = (out, x, z, len, a) => {
+    for (let t = -len / 2 + 16; t < len / 2 - 8; t += 32) out.push([x + Math.cos(a) * t, z - Math.sin(a) * t, 17, 1.5, a]);
+};
+const ground = (geo, mat, x, y, z, yaw = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.set(-Math.PI / 2, 0, yaw);
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    parkRoot.add(m);
+};
+
 function createGround() {
-    // Tanah dasar luas: aspal/abu kota yang kusam, bertekstur noise
-    const baseTex = makeTexture(256, 256, (g, w, h) => {
-        g.fillStyle = '#17150f'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, ['#0e0d0a', '#211d14', '#2a241a', '#0a0908'], 260, 2, 9);
-    }, 26, 26);
-    const base = new THREE.Mesh(
-        new THREE.PlaneGeometry(5000, 5000),
-        new THREE.MeshPhongMaterial({ map: baseTex, shininess: 4, specular: 0x0c0b09 })
-    );
-    base.rotation.x = -Math.PI / 2;
-    base.position.y = -0.5;
-    base.receiveShadow = true;
-    parkRoot.add(base);
+    ground(new THREE.PlaneGeometry(5000, 5000), lam(0x211f1a, 'asphalt', [0.2, 0, 0, 0.8]), 0, -0.5, 0);
+    ground(new THREE.PlaneGeometry(PARK.hx * 2, PARK.hz * 2), lam(0x37662a, 'grass'), 0, 0, 0);
 
-    // Rumput taman: gumpalan besar lembut (anti-tiling) + goresan helai rumput
-    const grassTex = makeTexture(256, 256, (g, w, h) => {
-        g.fillStyle = '#2c5f22'; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 14; i++) {
-            const x = Math.random() * w, y = Math.random() * h, r = 30 + Math.random() * 60;
-            const rg = g.createRadialGradient(x, y, 2, x, y, r);
-            const col = Math.random() < 0.5 ? '43,77,27' : '58,110,40';
-            rg.addColorStop(0, `rgba(${col},0.35)`);
-            rg.addColorStop(1, `rgba(${col},0)`);
-            g.fillStyle = rg;
-            g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-        }
-        const blades = ['#234d1b', '#357029', '#1d3f16', '#3f7a2e', '#2a5a20', '#4a8a36'];
-        for (let i = 0; i < 900; i++) {
-            g.strokeStyle = blades[(Math.random() * blades.length) | 0];
-            g.globalAlpha = 0.3 + Math.random() * 0.45;
-            g.lineWidth = 1;
-            const x = Math.random() * w, y = Math.random() * h, a = (Math.random() - 0.5) * 0.9;
-            g.beginPath(); g.moveTo(x, y);
-            g.lineTo(x + Math.sin(a) * 4, y - 3 - Math.random() * 3);
-            g.stroke();
-        }
-        g.globalAlpha = 1;
-    }, PARK.hx / 32, PARK.hz / 32);
-    const grassNrm = makeNormalMap(128, 128, noiseHeight(128, 46, 700, 1, 4), 1.3);
-    const grass = new THREE.Mesh(
-        new THREE.PlaneGeometry(PARK.hx * 2, PARK.hz * 2),
-        new THREE.MeshPhongMaterial({ map: grassTex, normalMap: grassNrm, shininess: 2, specular: 0x0a0f08 })
-    );
-    grass.rotation.x = -Math.PI / 2;
-    grass.receiveShadow = true;
-    parkRoot.add(grass);
-
-    // Jalan Medan Merdeka: aspal retak + noda oli + marka putus-putus + relief normal map
-    const asphaltNrm = makeNormalMap(128, 128, (g, w, h) => {
-        noiseHeight(128, 34, 420, 1, 4)(g, w, h);
-        g.strokeStyle = 'rgb(70,70,70)';   // retakan = alur dalam
-        for (let i = 0; i < 5; i++) {
-            g.lineWidth = 1 + Math.random();
-            let x = Math.random() * w, y = Math.random() * h;
-            g.beginPath(); g.moveTo(x, y);
-            for (let s = 0; s < 4; s++) { x += rand(-16, 16); y += rand(-16, 16); g.lineTo(x, y); }
-            g.stroke();
-        }
-    }, 1.6);
-    const asphaltDraw = (vertical) => (g, w, h) => {
-        g.fillStyle = '#26262a'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, ['#1e1e22', '#2e2e33', '#232327', '#333338'], 300, 1, 5);
-        for (let i = 0; i < 6; i++) {                                // noda oli
-            g.globalAlpha = 0.12 + Math.random() * 0.12;
-            g.fillStyle = '#0c0c0e';
-            g.beginPath();
-            g.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 22, 5 + Math.random() * 12, Math.random() * 3, 0, Math.PI * 2);
-            g.fill();
-        }
-        g.globalAlpha = 1;
-        g.strokeStyle = 'rgba(10,10,12,0.65)';                       // retakan
-        for (let i = 0; i < 5; i++) {
-            g.lineWidth = 0.8 + Math.random();
-            let x = Math.random() * w, y = Math.random() * h;
-            g.beginPath(); g.moveTo(x, y);
-            for (let s = 0; s < 4; s++) { x += rand(-18, 18); y += rand(-18, 18); g.lineTo(x, y); }
-            g.stroke();
-        }
-        g.fillStyle = 'rgba(206,200,180,0.55)';                      // marka jalan
-        if (vertical) { for (let y = 0; y < h; y += 64) g.fillRect(w / 2 - 2, y, 4, 34); }
-        else { for (let x = 0; x < w; x += 64) g.fillRect(x, h / 2 - 2, 34, 4); }
-    };
+    // Jalan Medan Merdeka: aspal + marka putus-putus + trotoar luar
+    const road = lam(0x2f2f34, 'asphalt', [0.34, 0, 0, 0.8]), curb = lam(0x6a675f, 'concrete', [0.3, 0, 0.3, 0.7]);
     const ox = PARK.hx + ROAD_W / 2, oz = PARK.hz + ROAD_W / 2;
-    const lenX = PARK.hx * 2 + ROAD_W * 2, lenZ = PARK.hz * 2 + ROAD_W * 2;
-    const mkRoad = (w, d, x, z) => {
-        const along = w > d;   // marka mengikuti sisi panjang
-        const tex = makeTexture(256, 256, asphaltDraw(!along), along ? w / 128 : 1, along ? 1 : d / 128);
-        const r = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
-            new THREE.MeshPhongMaterial({ map: tex, normalMap: asphaltNrm, shininess: 6, specular: 0x101014 }));
-        r.rotation.x = -Math.PI / 2;
-        r.position.set(x, 0.02, z);
-        r.receiveShadow = true;
-        parkRoot.add(r);
-    };
-    mkRoad(lenX, ROAD_W, 0, -oz);   // utara
-    mkRoad(lenX, ROAD_W, 0, oz);    // selatan
-    mkRoad(ROAD_W, lenZ, -ox, 0);   // barat
-    mkRoad(ROAD_W, lenZ, ox, 0);    // timur
-
-    // Trotoar/curb batu di tepi luar ring road (kosmetik, di luar pagar)
-    const curbMat = new THREE.MeshPhongMaterial({ color: 0x55534e, shininess: 6 });
-    const mkCurb = (w, d, x, z) => {
-        const cB = new THREE.Mesh(new THREE.BoxGeometry(w, 1.4, d), curbMat);
-        cB.position.set(x, 0.7, z);
-        cB.receiveShadow = true;
-        parkRoot.add(cB);
-    };
+    const lenX = PARK.hx * 2 + ROAD_W * 2, lenZ = PARK.hz * 2 + ROAD_W * 2, marks = [];
+    for (const s of [-1, 1]) {
+        ground(new THREE.PlaneGeometry(lenX, ROAD_W), road, 0, 0.02, s * oz);
+        ground(new THREE.PlaneGeometry(ROAD_W, lenZ), road, s * ox, 0.02, 0);
+        dashes(marks, 0, s * oz, PARK.hx * 2, 0); dashes(marks, s * ox, 0, PARK.hz * 2, Math.PI / 2);
+    }
+    flats(marks, lam(0xb9b29e, 'paint', [0.3, 0, 0, 0.9]), 0.1);
     const co = ROAD_W + 1.5;
-    mkCurb(lenX + 6, 3, 0, -(PARK.hz + co)); mkCurb(lenX + 6, 3, 0, PARK.hz + co);
-    mkCurb(3, lenZ + 6, -(PARK.hx + co), 0); mkCurb(3, lenZ + 6, PARK.hx + co, 0);
+    for (const s of [-1, 1]) {
+        slab(parkRoot, curb, lenX + 6, 1.4, 3, 0, 0.7, s * (PARK.hz + co), 0.3, 0.1).receiveShadow = true;
+        slab(parkRoot, curb, 3, 1.4, lenZ + 6, s * (PARK.hx + co), 0.7, 0, 0.3, 0.1).receiveShadow = true;
+    }
 }
 
 function createParkRoads() {
     // Pelataran tengah: pola radial (cincin konsentris + jari-jari) khas pelataran Monas
-    const pavingTex = makeTexture(512, 512, (g, w, h) => {
-        g.fillStyle = '#8a7a4a'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, ['#7d6f43', '#968551', '#6f6340', '#a08e57'], 500, 2, 6);
-        const cx = w / 2, cy = h / 2;
-        g.strokeStyle = 'rgba(52,45,26,0.6)';
-        for (let r = 28; r < w / 2; r += 28) {                      // cincin konsentris
-            g.lineWidth = r % 84 < 28 ? 3 : 1.6;
-            g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
-        }
-        g.lineWidth = 1.6;
-        for (let i = 0; i < 36; i++) {                              // jari-jari radial
-            const a = i / 36 * Math.PI * 2;
-            g.beginPath(); g.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20);
-            g.lineTo(cx + Math.cos(a) * w / 2, cy + Math.sin(a) * w / 2); g.stroke();
-        }
-        g.strokeStyle = 'rgba(160,130,60,0.8)'; g.lineWidth = 5;    // aksen emas pusat
-        g.beginPath(); g.arc(cx, cy, 56, 0, Math.PI * 2); g.stroke();
-    }, 1, 1);   // repeat 1: pola sejajar pusat lingkaran
-    const plaza = new THREE.Mesh(
-        new THREE.CircleGeometry(95, 48),
-        new THREE.MeshPhongMaterial({ map: pavingTex, shininess: 10, specular: 0x14120c })
-    );
-    plaza.rotation.x = -Math.PI / 2;
-    plaza.position.y = 0.05;
-    plaza.receiveShadow = true;
-    parkRoot.add(plaza);
+    ground(new THREE.CircleGeometry(95, 64), lam(0x9c8c5e, 'paver', [0.36, 0, 0, 0.7]), 0, 0.05, 0);
+    const lines = [], seg = 48;
+    for (let r = 10.4; r < 94; r += 10.4) {
+        const step = Math.PI * 2 / seg, wd = Math.round(r / 10.4) % 3 === 0 ? 1.3 : 0.6;
+        for (let i = 0; i < seg; i++) { const a = i * step; lines.push([Math.cos(a) * r, Math.sin(a) * r, 2 * (r + wd / 2) * Math.tan(step / 2), wd, -a - Math.PI / 2]); }
+    }
+    for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; lines.push([Math.cos(a) * 58, Math.sin(a) * 58, 72, 0.5, -a]); }
+    flats(lines, lam(0x5d5236, 'concrete', [0.24, 0, 0, 0.6]), 0.1);
+    const rim = [];
+    for (let i = 0; i < 64; i++) { const a = (i + 0.5) / 64 * Math.PI * 2; rim.push([Math.cos(a) * 94, Math.sin(a) * 94, 9.4, 2.6, -a - Math.PI / 2]); }
+    flats(rim, lam(0xb4aa92, 'concrete', [0.34, 0, 0, 0.6]), 0.12);
 
     // Jalan Silang Monas: dua pita diagonal menyilang membentuk X + marka tengah
-    const diagLen = 2 * Math.hypot(PARK.hx, PARK.hz);
-    const ang = Math.atan2(PARK.hz, PARK.hx);
-    for (const a of [ang, -ang]) {
-        const tex = makeTexture(256, 256, (g, w, h) => {
-            g.fillStyle = '#35353a'; g.fillRect(0, 0, w, h);
-            speckle(g, w, h, ['#2c2c31', '#3e3e44', '#303036'], 260, 1, 5);
-            g.strokeStyle = 'rgba(12,12,14,0.6)';                   // retakan
-            for (let i = 0; i < 4; i++) {
-                g.lineWidth = 0.8 + Math.random();
-                let x = Math.random() * w, y = Math.random() * h;
-                g.beginPath(); g.moveTo(x, y);
-                for (let s = 0; s < 4; s++) { x += rand(-16, 16); y += rand(-16, 16); g.lineTo(x, y); }
-                g.stroke();
-            }
-            g.fillStyle = 'rgba(206,200,180,0.5)';
-            for (let x = 0; x < w; x += 64) g.fillRect(x, h / 2 - 2, 34, 4);
-        }, diagLen / 128, 1);
-        const grp = new THREE.Group();
-        grp.rotation.y = a;                 // putar di sumbu tegak -> diagonal di tanah
-        const road = new THREE.Mesh(new THREE.PlaneGeometry(diagLen, 40),
-            new THREE.MeshPhongMaterial({ map: tex, shininess: 6, specular: 0x101014 }));
-        road.rotation.x = -Math.PI / 2;
-        road.position.y = 0.03;
-        road.receiveShadow = true;
-        grp.add(road);
-        parkRoot.add(grp);
-    }
+    const diagLen = 2 * Math.hypot(PARK.hx, PARK.hz), ang = Math.atan2(PARK.hz, PARK.hx);
+    const road = lam(0x3c3c42, 'asphalt', [0.32, 0, 0, 0.8]), marks = [], edge = [];
+    [ang, -ang].forEach((a, i) => {
+        ground(new THREE.PlaneGeometry(diagLen, 40), road, 0, 0.03 + i * 0.004, 0, a);
+        const c = Math.cos(a), s = Math.sin(a), half = (diagLen / 2 - 92) / 2, mid = 92 + half;
+        for (const e of [-1, 1]) {
+            dashes(marks, c * mid * e, -s * mid * e, half * 2, a);
+            for (const k of [-19.4, 19.4]) edge.push([c * mid * e + s * k, -s * mid * e + c * k, half * 2, 1.6, a]);
+        }
+    });
+    flats(marks, lam(0xb9b29e, 'paint', [0.3, 0, 0, 0.9]), 0.1);
+    flats(edge, lam(0x8b877c, 'concrete', [0.3, 0, 0, 0.7]), 0.08);
 }
 
 function createFence() {
@@ -575,29 +462,7 @@ function createFence() {
     const hx = PARK.hx, hz = PARK.hz, H = FENCE_H;
     const WH = H * 0.78;   // tinggi dinding panel (pilar sedikit lebih tinggi)
 
-    // Tekstur beton kusam: noise + rembesan air dari atas + garis sambungan panel
-    const concreteDraw = (g, w, h) => {
-        g.fillStyle = '#8d8a83'; g.fillRect(0, 0, w, h);
-        speckle(g, w, h, ['#7e7b74', '#98958d', '#6f6c66', '#a3a098'], 380, 1, 5);
-        for (let i = 0; i < 12; i++) {
-            const x = Math.random() * w, len = 30 + Math.random() * 70, sw = 2 + Math.random() * 5;
-            const grd = g.createLinearGradient(0, 0, 0, len);
-            grd.addColorStop(0, 'rgba(45,42,38,0.35)');
-            grd.addColorStop(1, 'rgba(45,42,38,0)');
-            g.fillStyle = grd;
-            g.fillRect(x - sw / 2, 0, sw, len);
-        }
-        g.strokeStyle = 'rgba(50,48,44,0.55)'; g.lineWidth = 2;
-        for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-    };
-    const concreteNrm = makeNormalMap(128, 128, noiseHeight(128, 22, 300, 1, 4), 1.2);
-    const mkConcrete = (repX) => new THREE.MeshPhongMaterial({
-        map: makeTexture(256, 128, concreteDraw, repX, 1),
-        normalMap: concreteNrm, shininess: 6, specular: 0x151412
-    });
-    const wallMatX = mkConcrete(hx * 2 / 38);   // sambungan panel segaris dgn pilar (~38 unit)
-    const wallMatZ = mkConcrete(hz * 2 / 38);
-    const capMat = new THREE.MeshPhongMaterial({ color: 0x96938b, shininess: 8, specular: 0x161513 });
+    const wallMat = lam(0x96928a, 'concrete', [0.3, 0, 0.4, 0.9]), capMat = lam(0xa5a198, 'concrete', [0.34, 0, 0.5, 0.7]);
 
     // Dinding panel per sisi + coping (ambang atas)
     const mkWall = (w, d, x, z, mat) => {
@@ -610,9 +475,9 @@ function createFence() {
         cop.castShadow = true;
         grp.add(cop);
     };
-    mkWall(hx * 2, 2.4, 0, -hz, wallMatX);
-    mkWall(hx * 2, 2.4, 0, hz, wallMatX);
-    mkWall(2.4, hz * 2, hx, 0, wallMatZ);
+    mkWall(hx * 2, 2.4, 0, -hz, wallMat);
+    mkWall(hx * 2, 2.4, 0, hz, wallMat);
+    mkWall(2.4, hz * 2, hx, 0, wallMat);
     // Pagar BARAT terbelah oleh gerbang taman: dua ruas, satu bukaan. Ini satu-
     // satunya jalan masuk arena boss Campaign Stage 12, dan di Survival ia
     // terbaca sebagai pintu masuk taman — batas keras Survival tetap clamp
@@ -621,7 +486,7 @@ function createFence() {
     const gh = PARK_GATE.halfSpan;
     for (const sign of [-1, 1]) {
         const outer = sign * hz, inner = sign * gh;
-        mkWall(2.4, Math.abs(outer - inner), -hx, (outer + inner) / 2, wallMatZ);
+        mkWall(2.4, Math.abs(outer - inner), -hx, (outer + inner) / 2, wallMat);
     }
     // Pilar gerbang: lebih tinggi dari pagar, menandai bukaannya dari jauh.
     for (const sign of [-1, 1]) {
@@ -640,11 +505,7 @@ function createFence() {
         if (Math.abs(z) > gh + 8) posts.push([-hx, z]);
         posts.push([hx, z]);
     }
-    const pillarMat = new THREE.MeshPhongMaterial({
-        map: makeTexture(64, 128, concreteDraw),
-        normalMap: concreteNrm, shininess: 6, specular: 0x151412
-    });
-    const pillarMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(4, H, 4), pillarMat, posts.length);
+    const pillarMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(4, H, 4), capMat, posts.length);
     const capMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(5.2, 1.1, 5.2), capMat, posts.length);
     const _m = new THREE.Matrix4();
     posts.forEach(([x, z], i) => {
@@ -656,46 +517,27 @@ function createFence() {
     pillarMesh.castShadow = capMesh.castShadow = true;
     pillarMesh.frustumCulled = capMesh.frustumCulled = false;   // bounds instance tak dihitung r128
     grp.add(pillarMesh); grp.add(capMesh);
+    markScatter(pillarMesh); markScatter(capMesh);
     parkRoot.add(grp);
 }
 
 function createParkProps() {
     // Air mancur & kolam kosmetik; bak air mancur + pohon PEJAL (lihat kolisi scene).
-    const stoneRim = new THREE.MeshPhongMaterial({ color: 0x6f6a5e, shininess: 10, specular: 0x1a1815 });
-    // Air dengan riak bergaris yang mengalir (offset tekstur dianimasikan di decor.js)
-    const waterTex = makeTexture(128, 128, (g, w, h) => {
-        g.fillStyle = '#27506b'; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 40; i++) {
-            g.strokeStyle = `rgba(159,198,224,${0.08 + Math.random() * 0.14})`;
-            g.lineWidth = 1 + Math.random() * 2;
-            const y = Math.random() * h;
-            g.beginPath(); g.moveTo(0, y);
-            g.bezierCurveTo(w * 0.33, y + rand(-6, 6), w * 0.66, y + rand(-6, 6), w, y);
-            g.stroke();
-        }
-    }, 3, 3);
-    setWaterTex(waterTex);
-    const water = new THREE.MeshPhongMaterial({
-        map: waterTex, shininess: 150, specular: 0xbfe2f5,
-        transparent: true, opacity: 0.9
-    });
+    const stoneRim = lam(0x8d877a, 'concrete', [0.4, 0, 0.4, 0.7]);
+    const water = skin(new THREE.MeshLambertMaterial({ color: 0x2b6078, transparent: true, opacity: 0.92 }), 'water', [0.9, 0, 0, 0.1]);
     // Air Mancur Menari (barat): bak batu + air + semburan berdenyut (decor.js).
     // Bak = penghalang pejal (resolveObstacles) dan puncaknya bisa dinaiki (groundHeightAt).
     const fountainX = FOUNTAIN.x;
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(46, 48, 3, 28), stoneRim);
-    basin.position.set(fountainX, 1.5, 0);
+    const basin = lathe(parkRoot, stoneRim, [[48.4, 0], [48.4, 0.8], [47.2, 1.2], [46.8, 2.6], [47.6, 2.8], [47.6, 3.3], [43.6, 3.3], [43.4, 2.2]], 40);
+    basin.position.set(fountainX, 0, 0);
     basin.castShadow = true; basin.receiveShadow = true;
-    parkRoot.add(basin);
-    const fountain = new THREE.Mesh(new THREE.CylinderGeometry(42, 44, 2.6, 28), water);
+    const fountain = new THREE.Mesh(new THREE.CylinderGeometry(43.6, 43.6, 2.6, 40), water);
     fountain.position.set(fountainX, 1.9, 0);
     parkRoot.add(fountain);
     for (let i = 0; i < 3; i++) {
         const jet = new THREE.Mesh(
             new THREE.ConeGeometry(3 - i * 0.7, 20 - i * 4, 10),
-            new THREE.MeshPhongMaterial({
-                color: 0x9fd2ee, transparent: true, opacity: 0.5 - i * 0.1,
-                shininess: 120, specular: 0xffffff, depthWrite: false
-            })
+            new THREE.MeshLambertMaterial({ color: 0x9fd2ee, transparent: true, opacity: 0.5 - i * 0.1, depthWrite: false })
         );
         jet.position.set(fountainX + (i - 1) * 14, 11 - i * 2, (i - 1) * 8);
         parkRoot.add(jet);
@@ -703,10 +545,9 @@ function createParkProps() {
     }
 
     // Kolam Pantul (utara) + bibir kolam
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(156, 2.4, 66), stoneRim);
+    const rim = slab(parkRoot, stoneRim, 156, 2.4, 66, 0, 0, 0, 0.6, 0.14);
     rim.position.set(0, 1.0, -PARK.hz * 0.55);
     rim.receiveShadow = true;
-    parkRoot.add(rim);
     const pool = new THREE.Mesh(new THREE.BoxGeometry(150, 1.5, 60), water);
     pool.position.set(0, 1.4, -PARK.hz * 0.55);
     parkRoot.add(pool);
@@ -717,9 +558,9 @@ function createParkProps() {
     const leafGeo = crownGeometry(12.5, 21, 1, 2);
     const trunkMesh = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(1.6, 2.6, 16, 7),
-        new THREE.MeshLambertMaterial({ color: 0xffffff }), N_TREE);
+        lam(0xffffff, 'bark'), N_TREE);
     const leafMesh = new THREE.InstancedMesh(
-        leafGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N_TREE * 3);
+        leafGeo, lam(0xffffff, 'leaf'), N_TREE * 3);
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _qt = new THREE.Quaternion(),
         _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
@@ -793,6 +634,7 @@ function createParkProps() {
     trunkMesh.castShadow = leafMesh.castShadow = true;
     trunkMesh.frustumCulled = leafMesh.frustumCulled = false;   // bounds instance tak dihitung r128
     parkRoot.add(trunkMesh); parkRoot.add(leafMesh);
+    markScatter(trunkMesh); markScatter(leafMesh);
 }
 
 function createCity() {
@@ -847,7 +689,7 @@ function createCity() {
 
     fillBuildingInstances(scene, normal, makeCityMat(facadeTex, litTex));
     fillBuildingInstances(scene, burn, makeBurningCityMat(facadeTex));   // berkedip via decor.js
-    fillBuildingInstances(scene, rubble, new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    fillBuildingInstances(scene, rubble, lam(0xffffff, 'concrete'));
     addFireSprites(scene, burn);
 }
 

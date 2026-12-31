@@ -11,7 +11,8 @@
 // Model lokal: panjang di sumbu X (depan = +X), dasar roda di y=0.
 // Warna mengikuti panduan gaya "GIBS 2045" (world/palette.js) — aksen teal, tanpa neon.
 
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
+import { carParts } from '../utils/carKit.js';
 
 export class FuturisticSUV {
     /**
@@ -39,11 +40,8 @@ export class FuturisticSUV {
         const glow = o.enableLights ? 1 : 0;
 
         // --- Material (Lambert semua = 1 program shader, murah) ---
-        const bodyMat = new THREE.MeshLambertMaterial({ color: o.bodyColor });
-        const glassMat = new THREE.MeshLambertMaterial({
-            color: PAL.screenBg, transparent: true, opacity: 0.65,
-            emissive: PAL.techDim, emissiveIntensity: 0.25 * glow
-        });
+        const bodyMat = skin(new THREE.MeshLambertMaterial({ color: o.bodyColor }), -1, [0.72, 0.25, 0.3, 0.85]);
+        const glassMat = skin(new THREE.MeshLambertMaterial({ color: PAL.screenBg }), -1, [0.95, 0.1, 0, 0.2]);
         const trimMat = new THREE.MeshLambertMaterial({ color: PAL.ink });
         const tireMat = new THREE.MeshLambertMaterial({ color: PAL.rubber });
         const hubMat = new THREE.MeshLambertMaterial({ color: PAL.steel });
@@ -60,31 +58,31 @@ export class FuturisticSUV {
             return m;
         };
 
-        // --- Bodi "2 kotak" SUV (tinggi, ground clearance jelas) ---
-        mk(new THREE.BoxGeometry(4.4, 1.0, 1.84), bodyMat, 0, 1.0, 0);          // bodi utama (y 0.5..1.5)
-        mk(new THREE.BoxGeometry(2.55, 0.55, 1.70), glassMat, -0.35, 1.775, 0); // greenhouse kaca (y 1.5..2.05)
-        mk(new THREE.BoxGeometry(2.4, 0.10, 1.60), bodyMat, -0.35, 2.10, 0);    // pelat atap
-        mk(new THREE.BoxGeometry(2.4, 0.07, 0.08), trimMat, -0.35, 2.19, 0.62); // rel atap kiri
-        mk(new THREE.BoxGeometry(2.4, 0.07, 0.08), trimMat, -0.35, 2.19, -0.62);// rel atap kanan
-        // KACA DEPAN REBAH (2026-07-28): greenhouse lama berdinding tegak lurus —
-        // siluetnya kotak sabun. Panel miring ini yang membuatnya terbaca modern.
-        mk(new THREE.BoxGeometry(0.84, 0.06, 1.52), glassMat, 1.15, 1.775, 0, -0.742);
-        // Spoiler atap belakang + POD SENSOR (mengemudi otonom) di tepi depan atap
-        mk(new THREE.BoxGeometry(0.22, 0.10, 1.55), bodyMat, -1.60, 2.16, 0);
-        mk(new THREE.BoxGeometry(0.32, 0.12, 0.36), trimMat, 0.55, 2.21, 0);
+        // bodi berlekuk roda, kabin kaca rebah dan atap (utils/carKit.js)
+        const car = carParts('suv');
+        mk(car.body, bodyMat, 0, 0, 0);
+        mk(car.glass, glassMat, 0, 0, 0);
+        mk(car.roof, bodyMat, 0, 0, 0);
+        for (const p of car.posts) mk(p, bodyMat, 0, 0, 0);
+        mk(new THREE.BoxGeometry(4.1, 0.2, 1.6), trimMat, 0, 0.48, 0);          // kolong
+        mk(new THREE.BoxGeometry(1.9, 0.07, 0.07), trimMat, -0.55, 2.2, 0.6);   // rel atap
+        mk(new THREE.BoxGeometry(1.9, 0.07, 0.07), trimMat, -0.55, 2.2, -0.6);
+        mk(new THREE.BoxGeometry(0.28, 0.1, 0.32), trimMat, 0.2, 2.2, 0);       // pod sensor
+        for (const s of [1, -1]) mk(new THREE.BoxGeometry(0.18, 0.13, 0.22), bodyMat, 0.95, 1.5, s * 1.02);   // spion
+        this.group.userData.carShape = car.spec;
 
         // --- Bumper + lampu + aksen (depan = +X) ---
         // Dua headlight terpisah DIGANTI satu BATANG LAMPU selebar bodi (bahasa
         // desain EV yang sudah umum); bar teal tetap satu-satunya aksen tech.
-        mk(new THREE.BoxGeometry(0.25, 0.40, 1.90), trimMat, 2.28, 0.55, 0);    // bumper depan
-        mk(new THREE.BoxGeometry(0.25, 0.40, 1.90), trimMat, -2.28, 0.55, 0);   // bumper belakang
-        mk(new THREE.BoxGeometry(0.05, 0.10, 1.30), accentMat, 2.33, 1.10, 0);  // bar grille teal (satu-satunya aksen)
-        mk(new THREE.BoxGeometry(0.06, 0.13, 1.72), headMat, 2.32, 1.32, 0);    // batang lampu depan
-        mk(new THREE.BoxGeometry(0.06, 0.14, 1.72), tailMat, -2.32, 1.32, 0);   // batang lampu belakang
+        mk(new THREE.BoxGeometry(0.2, 0.34, 1.78), trimMat, 2.22, 0.62, 0);    // bumper depan
+        mk(new THREE.BoxGeometry(0.2, 0.34, 1.78), trimMat, -2.22, 0.62, 0);   // bumper belakang
+        mk(new THREE.BoxGeometry(0.05, 0.10, 1.30), accentMat, 2.21, 0.92, 0);  // bar grille teal (satu-satunya aksen)
+        mk(new THREE.BoxGeometry(0.06, 0.13, 1.72), headMat, 2.19, 1.1, 0);    // batang lampu depan
+        mk(new THREE.BoxGeometry(0.06, 0.14, 1.72), tailMat, -2.17, 1.26, 0);   // batang lampu belakang
 
         // --- Cladding bawah pintu (di ANTARA roda supaya tak menembus ban) ---
-        mk(new THREE.BoxGeometry(2.0, 0.16, 0.07), trimMat, -0.05, 0.62, 0.94);
-        mk(new THREE.BoxGeometry(2.0, 0.16, 0.07), trimMat, -0.05, 0.62, -0.94);
+        mk(new THREE.BoxGeometry(2.0, 0.16, 0.07), trimMat, 0, 0.56, 0.95);
+        mk(new THREE.BoxGeometry(2.0, 0.16, 0.07), trimMat, 0, 0.56, -0.95);
 
         // --- Roda: poros Z (tegak), menapak y=0, menonjol keluar sisi bodi ---
         // Bodi setengah-lebar 0.92; roda di z ±0.98 (span 0.81..1.15) -> terlihat.
@@ -93,7 +91,7 @@ export class FuturisticSUV {
         wheelGeo.rotateX(Math.PI / 2);                                           // poros Y -> Z
         const hubGeo = new THREE.CylinderGeometry(0.30, 0.30, 0.36, 10);
         hubGeo.rotateX(Math.PI / 2);
-        for (const x of [1.5, -1.5]) for (const z of [0.98, -0.98]) {
+        for (const x of [1.5, -1.5]) for (const z of [0.88, -0.88]) {
             this.wheels.push(mk(wheelGeo, tireMat, x, 0.45, z));                 // r 0.45 -> menapak y=0
             mk(hubGeo, hubMat, x, 0.45, z);
         }

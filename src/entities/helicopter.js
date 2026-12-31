@@ -23,7 +23,7 @@
 //   disposeHelicopter(heli)   — bersihkan mesh + material per-instance.
 
 import { scene } from '../core/renderer.js';
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { spawnGroundPuff, explodeAt } from './effects.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
 import { playSFX, hum, sfxVehicleExplode, engHeli, engFire } from '../utils/sfx.js';
@@ -82,6 +82,7 @@ export function buildHelicopterMesh() {
     const blade = new THREE.MeshLambertMaterial({ color: PAL.ink });       // bilah rotor
     
     // --- MATERIAL FUTURISTIK (Tambahan aman, tidak recompile) ---
+    dress([body, bodyDk, stripe, steel, dark, blade], 'panel', [0.62, 0.3, 0.3, 0.45]);
     const tech = new THREE.MeshBasicMaterial({ color: PAL.tech || 0x00ffff, toneMapped: false }); // Neon cyan/teal
     const darkPanelMat = new THREE.MeshLambertMaterial({ color: 0x050508 }); // Panel gelap dimensi dalam
     

@@ -20,6 +20,7 @@ import {
 import { crosshair, showPickup, medkitBar, medkitBarFill } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
 import { registerFxLight } from '../world/lighting.js';
+import { gfxReady } from '../core/gfx.js';
 import { stamina, staExhausted, drainStamina, dodgeActive, eyeHCur } from './player.js';
 import { killRobot } from './robots.js';
 import { spawnBloodBurst, spawnGroundPuff, spawnShellCasing } from './effects.js';   // muncratan coolant + kilat benturan melee + selongsong
@@ -679,7 +680,9 @@ export function initWeapons() {
     // (top-down; rig FPS tersembunyi). Lampu menerangi dunia sekitar player.
     muzzleFlash = new THREE.PointLight(0xffaa33, 0, 60, 2);
     muzzleFlash.position.set(0, 0, 0.3);
-    avatarGunTip.add(muzzleFlash);
+    // lampu ikut `scene`, bukan avatar: bila avatar disembunyikan jumlah lampu di
+    // shader tetap sama, jadi tidak ada program kedua yang perlu dikompilasi
+    if (gfxReady()) scene.add(muzzleFlash); else avatarGunTip.add(muzzleFlash);
     registerFxLight(muzzleFlash);
 
     const flashTex = makeTexture(64, 64, (g) => {
@@ -1367,6 +1370,9 @@ function fireBurstFx(wcfg, isLauncher, delayMs) {
 // Arah tembak/granat tetap dari pusat kamera -> tidak mengubah mekanik.
 // Berjalan tiap frame BAHKAN saat pause (kontrak lama updateDecor).
 export function updateWeaponVisuals(dt) {
+    if (muzzleFlash && muzzleFlash.parent === scene) {
+        muzzleFlash.position.set(0, 0, 0.3).applyMatrix4(avatarGunTip.matrixWorld);
+    }
     // Kilat moncong: opasitas mengikuti intensitas lampu, TAPI besarnya MENGEMBANG
     // lalu mengecil (letusan yang "meledak" keluar, bukan gambar statis yang
     // sekadar memudar) — dan kerucut semburan memanjang cepat lalu padam duluan.

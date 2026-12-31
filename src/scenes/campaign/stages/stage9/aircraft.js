@@ -1,4 +1,4 @@
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { buildTurbofan } from '../../utility/turbofan.js';
 import { batchRig } from '../../../../utils/rigBatch.js';
@@ -147,7 +147,7 @@ function buildNoseCannon(parent, materials, side) {
  * stable muzzle anchors are retained for the planned Stage 10 sky combat.
  */
 export function buildArmedHeavyAircraft() {
-    const materials = {
+    const materials = dress({
         body: new THREE.MeshStandardMaterial({ color: PAL.concrete, roughness: 0.72, metalness: 0.2 }),
         lower: new THREE.MeshStandardMaterial({ color: PAL.gunmetal, roughness: 0.78, metalness: 0.25 }),
         dark: new THREE.MeshStandardMaterial({ color: PAL.ink, roughness: 0.55, metalness: 0.55 }),
@@ -159,7 +159,7 @@ export function buildArmedHeavyAircraft() {
         red: new THREE.MeshStandardMaterial({ color: PAL.hazard, roughness: 0.58, metalness: 0.15 }),
         tire: new THREE.MeshStandardMaterial({ color: PAL.rubber, roughness: 0.94 }),
         exhaust: new THREE.MeshStandardMaterial({ color: PAL.amber, roughness: 0.2, transparent: true, opacity: 0.05, emissive: PAL.amberDim, emissiveIntensity: 0.1 }),
-    };
+    });
 
     const group = new THREE.Group();
     group.name = 'stage9-armed-heavy-aircraft';
@@ -199,7 +199,7 @@ export function buildArmedHeavyAircraft() {
         box(fuselage, materials.metal, 0.16, 5.3, 0.18, x, 8.0, -4.1);
         box(fuselage, materials.metal, 0.16, 5.3, 0.18, x, 8.0, 4.1);
     }
-    fuselage = mergeObjectInPlace(fuselage);
+    fuselage = mergeObjectInPlace(fuselage, { pack: false });
     fuselage.name = 'welded-armored-fuselage-shell';
     rig.add(fuselage);
 

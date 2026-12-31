@@ -17,7 +17,8 @@ import { CFG, CAMP_M } from '../core/config.js';
 import { scene } from '../core/renderer.js';
 import { bullets } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
+import { lathe } from '../utils/meshKit.js';
 import { batchRig, releaseRigs } from '../utils/rigBatch.js';
 import { playSFX, sfxBarrelExplode, sfxHitMetal } from '../utils/sfx.js';
 import { queueBoom } from './robots.js';          // call-time (circular aman)
@@ -34,18 +35,20 @@ export const BARREL_HEIGHT = BH;
 
 // Geometri & material BERSAMA antar instance (JANGAN dispose).
 const BG = {
-    body: new THREE.CylinderGeometry(BR, BR, BH, 12),
-    rim: new THREE.CylinderGeometry(BR + 0.35, BR + 0.35, 1.1, 12),
-    band: new THREE.CylinderGeometry(BR + 0.12, BR + 0.12, 2.4, 12),
-    cap: new THREE.CylinderGeometry(BR - 0.5, BR - 0.5, 0.6, 12),
+    body: lathe(new THREE.Group(), null, [[0, -BH / 2], [BR - 0.25, -BH / 2], [BR - 0.1, -BH / 2 + 0.4],
+        [BR - 0.1, -2.3], [BR + 0.18, -1.9], [BR - 0.1, -1.5], [BR - 0.1, 1.5], [BR + 0.18, 1.9], [BR - 0.1, 2.3],
+        [BR - 0.1, BH / 2 - 0.4], [BR - 0.25, BH / 2], [0, BH / 2]], 16).geometry,
+    rim: new THREE.CylinderGeometry(BR + 0.3, BR + 0.3, 0.8, 16),
+    band: new THREE.CylinderGeometry(BR + 0.02, BR + 0.02, 2.4, 16),
+    cap: new THREE.CylinderGeometry(BR - 0.5, BR - 0.5, 0.6, 16),
     beacon: new THREE.SphereGeometry(0.9, 8, 6),
 };
 const BM = {
-    body: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-    rim: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
-    hazard: new THREE.MeshLambertMaterial({ color: PAL.hazard }),
-    stripe: new THREE.MeshLambertMaterial({ color: PAL.white }),
-    cap: new THREE.MeshLambertMaterial({ color: PAL.amberDim }),
+    body: skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), 'paint', [0.5, 0.45, 0.6, 0.7]),
+    rim: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'paint', [0.55, 0.5, 0.6, 0.5]),
+    hazard: skin(new THREE.MeshLambertMaterial({ color: PAL.hazard }), 'paint', [0.48, 0.1, 0.5, 0.6]),
+    stripe: skin(new THREE.MeshLambertMaterial({ color: PAL.white }), 'paint', [0.48, 0.1, 0.5, 0.6]),
+    cap: skin(new THREE.MeshLambertMaterial({ color: PAL.amberDim }), 'paint', [0.45, 0.2, 0.5, 0.6]),
 };
 // Beacon amber (aksen bahaya manusia) — Basic toneMapped:false = ikut bloom,
 // denyut opasitasnya dianimasikan updateBarrels (BERSAMA semua barel = murah).

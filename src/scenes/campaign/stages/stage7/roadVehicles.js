@@ -2,7 +2,8 @@
 // low-poly, panjang lokal di sumbu +X, dasar ban di y=0, dan ukuran meter nyata
 // yang juga menjadi sumber footprint collision di index.js.
 
-import { PAL } from '../../../../world/palette.js';
+import { PAL, skin } from '../../../../world/palette.js';
+import { hull, prism } from '../../../../utils/meshKit.js';
 
 export const STAGE7_ROAD_VEHICLE_SPECS = Object.freeze({
     sedan: Object.freeze({ length: 4.8, width: 2.0, height: 1.55 }),
@@ -20,12 +21,13 @@ export const STAGE7_EXTRA_VEHICLE_TYPES = Object.freeze([
 
 function materials(bodyColor) {
     return {
-        body: new THREE.MeshLambertMaterial({ color: bodyColor }),
-        body2: new THREE.MeshLambertMaterial({ color: PAL.panel }),
+        body: skin(new THREE.MeshLambertMaterial({ color: bodyColor }), -1, [0.72, 0.25, 0.3, 0.85]),
+        body2: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'paint', [0.5, 0.15, 0.5, 0.8]),
+        ribbed: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'corrugated', [0.44, 0.2, 0.4, 0.85]),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         tire: new THREE.MeshLambertMaterial({ color: PAL.rubber }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-        glass: new THREE.MeshLambertMaterial({ color: PAL.screenBg }),
+        glass: skin(new THREE.MeshLambertMaterial({ color: PAL.screenBg }), -1, [0.95, 0.1, 0, 0.2]),
         pale: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
         lamp: new THREE.MeshLambertMaterial({
             color: PAL.white, emissive: PAL.white, emissiveIntensity: 0.32,
@@ -63,12 +65,22 @@ function wreckLoose(object, role) {
     return object;
 }
 
+// kabin: siluet samping diekstrusi, kaca depan rebah mengikuti lerengnya
+function cabShape(group, M, x, width, h, back, nose, belt) {
+    const P = (x0, y0) => ({ x: x0, y: y0 });
+    const shell = prism(group, M.body, [P(back, 0.72), P(nose - 0.06, 0.72), P(nose, 1.0), P(nose - 0.05, belt),
+        P(nose - 0.62, h - 0.14), P(nose - 0.8, h), P(back + 0.1, h), P(back, h - 0.12)], width, null, null, 0.09);
+    shell.position.x = x;
+    const len = Math.hypot(0.5, h - 0.3 - belt), rake = Math.atan2(0.5, h - 0.3 - belt);
+    box(group, M.glass, 0.05, len, width * 0.84, x + nose - 0.3, (belt + h - 0.16) / 2, 0, rake);
+    for (const z of [-1, 1]) prism(group, M.glass, [P(back + 0.5, belt + 0.06), P(nose - 0.24, belt + 0.06),
+        P(nose - 0.66, h - 0.28), P(back + 0.5, h - 0.28)], 0.05, new THREE.Vector3(x, 0, z * (width / 2)), null, 0.01);
+    return shell;
+}
+
 function truckCab(group, M, x, width = 2.34, height = 2.45) {
-    box(group, M.body, 2.55, 0.72, width, x, 1.08, 0);
-    box(group, M.body, 1.95, height - 0.72, width * 0.94,
-        x - 0.12, 1.44 + (height - 0.72) / 2, 0);
-    box(group, M.glass, 0.08, 0.68, width * 0.72,
-        x + 0.88, height - 0.46, 0, -0.08);
+    cabShape(group, M, x, width, height + 0.72, -1.2, 1.28, 1.62);
+    for (const z of [-1, 1]) box(group, M.dark, 0.1, 0.42, 0.18, x + 1.1, 2.25, z * (width / 2 + 0.12));
     box(group, M.dark, 0.18, 0.48, width + 0.08, x + 1.31, 0.82, 0);
     for (const z of [-width * 0.3, width * 0.3])
         box(group, M.lamp, 0.06, 0.18, 0.34, x + 1.42, 1.18, z);
@@ -77,8 +89,9 @@ function truckCab(group, M, x, width = 2.34, height = 2.45) {
 function buildPickup(group, M) {
     box(group, M.dark, 5.15, 0.36, 2.04, 0, 0.62, 0);
     wreckLoose(box(group, M.body, 2.2, 0.72, 2.08, 1.35, 1.05, 0), 'hood');
-    box(group, M.body, 1.55, 0.88, 1.98, 0.92, 1.78, 0);
-    box(group, M.glass, 0.07, 0.55, 1.65, 1.74, 1.88, 0, -0.38);
+    hull(group, M.glass, [[1.36, 0.98, 0.98, 0.1, 0.78], [1.98, 0.6, 0.78, 0.16, 0.62]], null, null, 'y', 20);
+    hull(group, M.body, [[1.94, 0.66, 0.8, 0.16, 0.62], [2.05, 0.52, 0.68, 0.2, 0.62]], null, null, 'y', 40);
+    box(group, M.body, 0.14, 0.66, 1.9, -0.06, 1.66, 0);
     box(group, M.steel, 2.42, 0.14, 1.86, -1.35, 1.02, 0);
     for (const z of [-1.01, 1.01])
         wreckLoose(box(group, M.body, 2.48, 0.72, 0.12,
@@ -94,7 +107,7 @@ function buildPickup(group, M) {
 function buildContainerTruck(group, M) {
     box(group, M.dark, 11.7, 0.42, 2.35, 0, 0.72, 0);
     truckCab(group, M, 4.38);
-    box(group, M.body2, 7.75, 2.62, 2.42, -1.72, 2.48, 0);
+    box(group, M.ribbed, 7.75, 2.62, 2.42, -1.72, 2.48, 0);
     for (const x of [-4.7, -3.25, -1.8, -0.35, 1.75])
         box(group, M.steel, 0.10, 2.68, 2.48, x, 2.48, 0);
     box(group, M.dark, 0.10, 2.28, 2.12, -5.62, 2.46, 0);
@@ -119,7 +132,8 @@ function buildDumpTruck(group, M) {
 function buildBus(group, M) {
     box(group, M.dark, 11.85, 0.38, 2.42, 0, 0.64, 0);
     box(group, M.body, 11.65, 1.35, 2.38, 0, 1.38, 0);
-    box(group, M.body2, 11.35, 1.35, 2.28, -0.1, 2.68, 0);
+    hull(group, M.body2, [[2.05, 5.72, 1.17, 0.08, -0.05], [3.1, 5.5, 1.12, 0.16, -0.12], [3.36, 5.3, 0.94, 0.3, -0.12]], null, null, 'y', 30);
+    for (const x of [-3.2, 1.8]) box(group, M.dark, 1.7, 0.16, 1.2, x, 3.42, 0);
     for (const z of [-1.17, 1.17])
         box(group, M.glass, 8.7, 0.62, 0.05, 0.15, 2.72, z);
     box(group, M.glass, 0.06, 0.78, 1.82, 5.72, 2.62, 0, -0.08);

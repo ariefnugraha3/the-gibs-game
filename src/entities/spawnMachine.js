@@ -17,7 +17,7 @@ import { addCamShake, camera } from '../core/renderer.js';
 import { explodeAt } from './effects.js';
 import { hum, sfxVehicleExplode, engFabricator } from '../utils/sfx.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
-import { PAL } from '../world/palette.js';
+import { PAL, dress } from '../world/palette.js';
 import { batchRig } from '../utils/rigBatch.js';
 
 // HP tunggal untuk SEMUA mesin di semua stage (config-driven, permintaan user
@@ -43,6 +43,7 @@ export function buildSpawnMachineMesh(W = 26, H = 17, D = 26) {
     const steel = new THREE.MeshLambertMaterial({ color: PAL.steel });
     const panel = new THREE.MeshLambertMaterial({ color: PAL.panel });
     const ink = new THREE.MeshLambertMaterial({ color: PAL.ink });
+    dress([gun, steel, panel, ink], 'armor', [0.52, 0.5, 0.5, 0.55]);
     const coreMat = new THREE.MeshLambertMaterial({ color: PAL.techDim,
         emissive: PAL.tech, emissiveIntensity: 0.16 });
     const glass = new THREE.MeshLambertMaterial({ color: PAL.screenBg,

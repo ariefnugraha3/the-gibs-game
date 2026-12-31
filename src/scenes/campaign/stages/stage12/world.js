@@ -32,7 +32,9 @@
 // nothing can stand on a surface the player walks on.
 
 import { scene } from '../../../../core/renderer.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
+import { carParts, putCar } from '../../../../utils/carKit.js';
+import { buildStage7RoadVehicle, STAGE7_ROAD_VEHICLE_SPECS } from '../stage7/roadVehicles.js';
 import { addMergedStatic, mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { slideWalk, resolveBlockers } from '../../../../utils/collision.js';
 import { segPointDist2, clamp } from '../../../../utils/math.js';
@@ -175,6 +177,8 @@ function materialSet() {
         pale: new THREE.MeshLambertMaterial({ color: PAL.panel }),
         white: new THREE.MeshLambertMaterial({ color: PAL.white }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
+        car: skin(new THREE.MeshLambertMaterial({ color: 0x7a3b32 }), -1, [0.6, 0.25, 0.4, 0.9]),
+        carB: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), -1, [0.6, 0.25, 0.4, 0.9]),
         gunmetal: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         leaf: new THREE.MeshLambertMaterial({ color: PAL.leaf }),
@@ -333,15 +337,16 @@ function vehicle(M, x, z, kind, yaw, damaged = false) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw;
     const long = kind === 'bus' ? 36 : kind === 'truck' ? 31 : 22;
     const wide = kind === 'bus' ? 11 : 10;
-    box(g, damaged ? M.dark : M.gunmetal, long, 5, wide, 0, 5, 0);
-    box(g, kind === 'bus' ? M.concrete : M.pale, long * 0.62, 5.5,
-        wide * 0.86, -long * 0.06, 9, 0, 0, 0, damaged ? 0.06 : 0);
-    for (const side of [-1, 1]) for (const ax of [-long * 0.3, long * 0.28])
-        addMesh(g, new THREE.CylinderGeometry(2.4, 2.4, 1.6, 10), M.dark,
-            ax, 2.5, side * wide * 0.48, Math.PI / 2);
-    for (const side of [-1, 1]) box(g, M.glass, long * 0.45, 2.4, 0.6,
-        -long * 0.03, 9.8, side * (wide / 2 + 0.2));
-    box(g, M.hazard, 2, 1.1, wide + 0.4, -long / 2 - 0.2, 5.5, 0);
+    if (kind === 'car') {
+        const type = ['sedan', 'suv', 'hatch', 'van'][inertVehicleCount % 4];
+        putCar(m => g.add(m), { body: damaged ? M.dark : [M.car, M.carB, M.gunmetal][inertVehicleCount % 3], glass: M.glass, trim: M.dark },
+            type, 0, 0, 0, 0, long / carParts(type).spec.L);
+    } else {
+        const type = kind === 'bus' ? 'bus' : 'dump-truck', d = STAGE7_ROAD_VEHICLE_SPECS[type];
+        const v = buildStage7RoadVehicle(type, damaged ? PAL.ink : PAL.gunmetal);
+        v.scale.set(long / d.length, 12.5 / d.height, wide / d.width);
+        g.add(v);
+    }
     // Berdiri sendiri (dilas ke dalam dirinya) supaya bisa MEMUDAR saat menutupi
     // player/robot di boulevard, tapi tetap segelintir draw call.
     const node = mergeObjectInPlace(g);

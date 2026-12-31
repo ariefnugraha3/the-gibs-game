@@ -5,6 +5,8 @@
 import { setQualityLightRef, renderer, viewCam } from '../core/renderer.js';
 import { gfxReady } from '../core/gfx.js';
 import { activeLook } from './looks.js';
+import { prelinkDone } from '../core/prelink.js';
+import { setViewSun } from '../core/viewlist.js';
 
 export let ambLight = null, hemiLight = null, dirLight = null, rimLight = null;
 
@@ -25,6 +27,7 @@ export function createBaseLights(scene) {
     dirLight.shadow.normalBias = 1.5;
     scene.add(dirLight);
     scene.add(dirLight.target);   // target ikut scene agar bayangan bisa mengikuti player
+    setViewSun(dirLight);
     setQualityLightRef(dirLight); // applyQuality (renderer.js) mengatur shadow map dirLight
 
     // Rim biru dingin dari arah berlawanan: memisahkan siluet robot dari tanah
@@ -185,6 +188,7 @@ export function precompileStageLightSets(scene) {
 const noopLightYield = async () => { };
 
 export async function precompileStageLightSetsProgressive(scene, afterStep = noopLightYield) {
+    await prelinkDone();
     if (!renderer || !viewCam || !stageLights.length) return 0;
     if (pool.length) { renderer.compile(scene, viewCam); return 1; }
     const restore = activeLightKey;
@@ -213,24 +217,53 @@ export const stageLightsDebug = () => ({
 
 export const activeStageLightsKey = () => activeLightKey;
 
-// Kamera bayangan mengikuti player, dikunci ke kisi texel supaya tepi bayangan
-// tidak berkedip saat kamera bergerak. Arah matahari datang dari looks.js.
-const SHADOW_HALF = 235;
+// Kamera bayangan dipas-kan ke tapak pandang layar (bukan kotak besar di sekitar
+// player): tepi bayangan lebih tajam dan yang digambar ke peta bayangan lebih
+// sedikit. Dikunci ke kisi texel supaya tepinya tidak berkedip saat bergerak.
+const SHADOW_HALF = 235, SHADOW_STEP = 24;
+const _sh = { z: null, x: null, y: null, p: null, hx: 0, hy: 0 };
 export function updateShadowFollow(camera) {
     if (!pool.length) {
         dirLight.position.set(camera.position.x - 220, 260, camera.position.z - 280);
         dirLight.target.position.set(camera.position.x, 0, camera.position.z);
         return;
     }
-    const sd = activeLook().sunDir;
-    const c = dirLight.shadow.camera;
-    if (c.right !== SHADOW_HALF) {
-        c.left = -SHADOW_HALF; c.right = SHADOW_HALF; c.top = SHADOW_HALF; c.bottom = -SHADOW_HALF;
+    if (!_sh.z) for (const k of ['z', 'x', 'y', 'p']) _sh[k] = new THREE.Vector3();
+    const sd = activeLook().sunDir, { x: X, y: Y, z: Z, p } = _sh;
+    const cp = camera.position, base = Math.abs(cp.y) > 40 ? cp.y - 14 : 0;
+    Z.set(sd[0], sd[1], sd[2]).normalize();
+    X.set(Z.z, 0, -Z.x).normalize(); Y.crossVectors(Z, X);
+    // delapan titik: sudut layar pada bidang tanah dan setinggi benda
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, wide = !viewCam;
+    const eye = viewCam.position;
+    for (let i = 0; i < 8 && !wide; i++) {
+        p.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, 0.5).unproject(viewCam).sub(eye);
+        const h = eye.y - base - (i & 4 ? 26 : -3), t = -h / p.y;
+        if (!(p.y < 0) || !(t > 0) || t * Math.hypot(p.x, p.y, p.z) > 620) { wide = true; break; }
+        p.multiplyScalar(t).add(eye);
+        const a = p.dot(X), b = p.dot(Y);
+        x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
+    }
+    let hx = SHADOW_HALF, hy = SHADOW_HALF, cx, cy;
+    if (!wide) {
+        hx = Math.ceil((x1 - x0) / 2 / SHADOW_STEP) * SHADOW_STEP + 4;
+        hy = Math.ceil((y1 - y0) / 2 / SHADOW_STEP) * SHADOW_STEP + 4;
+        wide = hx > SHADOW_HALF * 1.25 || hy > SHADOW_HALF * 1.25;
+    }
+    if (wide) {
+        hx = hy = SHADOW_HALF; p.set(cp.x, base, cp.z); cx = p.dot(X); cy = p.dot(Y);
+    } else { cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; }
+    const c = dirLight.shadow.camera, map = dirLight.shadow.mapSize;
+    if (_sh.hx !== hx || _sh.hy !== hy) {
+        _sh.hx = hx; _sh.hy = hy;
+        c.left = -hx; c.right = hx; c.top = hy; c.bottom = -hy;
         c.near = 20; c.far = 1000; c.updateProjectionMatrix();
     }
-    const step = SHADOW_HALF * 2 / dirLight.shadow.mapSize.x * 4;
-    const x = Math.round(camera.position.x / step) * step, z = Math.round(camera.position.z / step) * step;
-    const y = Math.abs(camera.position.y) > 40 ? Math.round(camera.position.y / step) * step : 0;
-    dirLight.position.set(x + sd[0], y + sd[1], z + sd[2]);
-    dirLight.target.position.set(x, y, z);
+    const tx = hx * 2 / map.x, ty = hy * 2 / map.y;
+    cx = Math.round(cx / tx) * tx; cy = Math.round(cy / ty) * ty;
+    // titik pada bidang tanah dengan koordinat cahaya (cx, cy)
+    const k = (base - X.y * cx - Y.y * cy) / Z.y;
+    p.set(X.x * cx + Y.x * cy + Z.x * k, base, X.z * cx + Y.z * cy + Z.z * k);
+    dirLight.target.position.copy(p);
+    dirLight.position.set(p.x + sd[0], p.y + sd[1], p.z + sd[2]);
 }

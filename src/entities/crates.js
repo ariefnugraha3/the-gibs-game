@@ -17,7 +17,7 @@ import { CFG } from '../core/config.js';
 import { scene } from '../core/renderer.js';
 import { bullets, player, recordLootBoxDestroyed } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
 import { batchRig, releaseRigs } from '../utils/rigBatch.js';
 import { playSFX, sfxCrateBreak } from '../utils/sfx.js';
 import { spawnGroundPuff } from './effects.js';                     // call-time (circular aman)
@@ -62,11 +62,11 @@ const CG = {
     beacon: new THREE.SphereGeometry(0.85, 8, 6),
 };
 const CM = {
-    body: new THREE.MeshLambertMaterial({ color: PAL.wood }),
-    core: new THREE.MeshLambertMaterial({ color: PAL.ink }),
-    frame: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
-    post: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-    hazard: new THREE.MeshLambertMaterial({ color: PAL.hazard }),
+    body: skin(new THREE.MeshLambertMaterial({ color: PAL.wood }), 'wood', [0.3, 0, 0.8, 0.6]),
+    core: skin(new THREE.MeshLambertMaterial({ color: PAL.ink }), -1, [0.2, 0, 0, 0.3]),
+    frame: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'plate', [0.5, 0.45, 0.7, 0.6]),
+    post: skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), -1, [0.55, 0.55, 0.7, 0.5]),
+    hazard: skin(new THREE.MeshLambertMaterial({ color: PAL.hazard }), -1, [0.45, 0.1, 0.6, 0.6]),
     label: new THREE.MeshBasicMaterial({ color: PAL.amber, toneMapped: false }),
 };
 // Penanda amber yang BERDENYUT (cincin sasaran + beacon) — Basic toneMapped:false

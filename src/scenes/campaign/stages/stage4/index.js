@@ -17,6 +17,7 @@
 // lewat hook scene `camBounds` (renderer.followViewCam); bebas lagi saat
 // boss hancur; cutscene radio penutup selesai sebelum layar kemenangan hijau.
 
+import { markScatter } from '../../../../core/viewlist.js';
 import { CFG } from '../../../../core/config.js';
 import { player, robots, drops, _v3 } from '../../../../core/state.js';
 import { scene, camera } from '../../../../core/renderer.js';
@@ -29,7 +30,9 @@ import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.j
 import { registerOccluder as registerOccluder4, updateStageOccluders, resetStageOccluders, occlusionDebug } from '../../utility/occlusion.js';
 import { addMergedStatic, mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { applyLightPreset, registerStageLight } from '../../../../world/lighting.js';
-import { PAL } from '../../../../world/palette.js';
+import { PAL, skin } from '../../../../world/palette.js';
+import { gfxReady } from '../../../../core/gfx.js';
+import { buildStage7RoadVehicle } from '../stage7/roadVehicles.js';
 import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../../world/facades.js';
 import { showStageMsg, showPickup, setBossHud, hideBossHud } from '../../../../core/dom.js';
 import { saveCampaignStage } from '../../../../core/saveGame.js';
@@ -338,7 +341,7 @@ export function buildWorld() {
         speckle(g, w, h, ['#645d52', '#7a7367', '#585248', '#6a6459'], 240, 1, 5);
     }, 4, 4);
     const walkMat = new THREE.MeshLambertMaterial({ map: walkTex });
-    const curbMat = new THREE.MeshBasicMaterial({ color: 0xb8b1a1, toneMapped: false });
+    const curbMat = skin(new THREE.MeshLambertMaterial({ color: 0xb8b1a1 }), 'concrete');
     const sidewalk = (cx, cz, sx, sz) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), walkMat);
         m.rotation.x = -Math.PI / 2; m.position.set(cx, 0.045, cz); m.receiveShadow = true;
@@ -379,7 +382,9 @@ export function buildWorld() {
     //     panel gerbang diganti DERETAN PEMBATAS JALAN (lihat bawah); batas
     //     gameplay tetap clamp union (stage4Walk) yang tak terlihat. Fasad
     //     gedung memakai tekstur jendela besar supaya terbaca sbg gedung. ---
-    const bldMat = new THREE.MeshLambertMaterial({ color: 0x6a655c, map: makeFacadeTex(2) });
+    const bldMat = gfxReady()
+        ? skin(new THREE.MeshLambertMaterial({ color: 0x6a655c }), 'facade', [0.3, 0, 0.24, 0.7])
+        : new THREE.MeshLambertMaterial({ color: 0x6a655c, map: makeFacadeTex(2) });
     const addWall = (cx, cz, sx, sz, hgt = 44) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(sx, hgt, sz), bldMat);
         m.position.set(cx, hgt / 2, cz);
@@ -500,12 +505,9 @@ export function buildWorld() {
         registerOccluder(car, 16, 14);
     };
     const mkBus = (x, z) => {   // bus mogok SEJAJAR jalan (memanjang X)
-        const bus = new THREE.Group();
-        const body = new THREE.Mesh(carGeo, new THREE.MeshLambertMaterial({ color: 0x6b5a2a }));
-        body.scale.set(70, 16, 20); body.position.y = 8; body.castShadow = true;
-        bus.add(body);
-        const win = new THREE.Mesh(carGeo, glassMat);
-        win.scale.set(60, 5, 21); win.position.y = 12; bus.add(win);
+        const bus = new THREE.Group(), rig = buildStage7RoadVehicle('bus', 0x6b5a2a, 1);
+        rig.scale.set(5.85, 5.6, 8);
+        bus.add(mergeObjectInPlace(rig));
         bus.position.set(x, 0, z); bus.rotation.y = rand(-0.08, 0.08);
         s4WorldRoot.add(bus);
         addBlockerBox(x, z, 36, 12, 16, false);
@@ -521,7 +523,7 @@ export function buildWorld() {
     // === PARKIRAN (dirombak 2026-07-18, permintaan user — dirapikan mirip foto
     //     referensi): petak parkir bermarka + mobil berjajar rapi + wheel-stop
     //     (pembatas) + panah arah; KONTAINER & tumpukan krat DIHAPUS. ===
-    const bayLineMat = new THREE.MeshBasicMaterial({ color: 0xd8d2be, toneMapped: false });
+    const bayLineMat = skin(new THREE.MeshLambertMaterial({ color: 0xd8d2be }), 'paint', [0.4, 0, 0, 0.8]);
     const BAY_W = 30, BAY_D = 36;
     const bayLine = (cx, cz) => {   // garis petak (membujur Z = ⟂ jalan; petak nose-in)
         const ln = new THREE.Mesh(new THREE.PlaneGeometry(2, BAY_D), bayLineMat);
@@ -586,7 +588,7 @@ export function buildWorld() {
         g.lineTo(w * 0.86, h * 0.50); g.lineTo(w * 0.58, h * 0.74); g.lineTo(w * 0.58, h * 0.60);
         g.lineTo(w * 0.18, h * 0.60); g.closePath(); g.fill();
     }, 1, 1);
-    const arrowMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, toneMapped: false, depthWrite: false });
+    const arrowMat = new THREE.MeshLambertMaterial({ map: arrowTex, transparent: true, depthWrite: false });
     const addArrow = (ax, az, heading = 0) => {   // heading rad: 0 = timur (+X); -π/2 = SELATAN (+Z, ke jalan)
         const grp = new THREE.Group();
         const a = new THREE.Mesh(new THREE.PlaneGeometry(32, 20), arrowMat);
@@ -979,6 +981,7 @@ function buildRoadside(staticProps) {
         _m.compose(_p.set(t.x, hgt * 0.2, t.z), _q, _sc.set(2.2, hgt * 0.42, 2.2)); trk.setMatrixAt(i, _m);
     });
     fol.frustumCulled = false; trk.frustumCulled = false; s4WorldRoot.add(fol); s4WorldRoot.add(trk);
+    markScatter(fol); markScatter(trk);
 }
 
 // Robot stage 4: 13 spot denah [x, z, jumlah] (relatif OX/OZ) + kelas.

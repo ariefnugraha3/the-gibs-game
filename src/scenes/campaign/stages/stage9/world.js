@@ -6,7 +6,7 @@ import { CAMP_M, CFG } from '../../../../core/config.js';
 import { scene } from '../../../../core/renderer.js';
 import { FuturisticSedan } from '../../../../entities/futuristicSedan.js';
 import { FuturisticSUV } from '../../../../entities/futuristicSUV.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
 import { registerStageLight } from '../../../../world/lighting.js';
 import { addMergedStatic } from '../../../../utils/meshBatch.js';
 import {
@@ -1801,16 +1801,16 @@ function buildFrontChapter(parent, M) {
 function buildInteriorChapter(parent, M) {
     const statics = new THREE.Group();
     const x = S9_INTERIOR_ORIGIN.x;
-    box(statics, M.floor, 660, 0.5, 1080, x, -0.35, 0, false);
+    box(statics, M.hall, 660, 0.5, 1080, x, -0.35, 0, false);
 
     // Kisi lantai krem mengikuti bahasa visual denah bandara: aula check-in
     // terang di kanan dan ruang tunggu berkarpet gelap di kiri tetap terbaca
     // sebagai dua massa besar meski dilihat dari kamera top-down.
     for (let px = x - 300; px <= x + 300; px += 40)
-        box(statics, M.panel, .55, .08, 1040, px, -.02, 0, false);
+        box(statics, M.joint, .55, .08, 1040, px, -.02, 0, false);
     for (let pz = -500; pz <= 500; pz += 40)
-        box(statics, M.panel, 620, .08, .55, x, -.01, pz, false);
-    box(statics, M.asphalt, 270, .08, 700, x - 185, .03, -5, false);
+        box(statics, M.joint, 620, .08, .55, x, -.01, pz, false);
+    box(statics, M.carpet, 270, .08, 700, x - 185, .03, -5, false);
 
     const recordZone = (kind, px, pz, hx, hz, extra = null) => {
         const zone = { kind, x: px, z: pz, hx, hz, ...(extra || {}) };
@@ -1819,7 +1819,7 @@ function buildInteriorChapter(parent, M) {
     };
     const wall = (sx, sz, px, pz, kind = 'terminal-wall') => {
         const g = new THREE.Group();
-        box(g, M.panel, sx, 22, sz, px, 11, pz);
+        box(g, M.wall, sx, 22, sz, px, 11, pz);
         weldOccluder(S9_INTERIOR_KEY, parent, g,
             { x: px, z: pz, hx: sx * .5, hz: sz * .5, top: 22 });
         addChapterBlocker(interiorBlockers, px, pz, sx * .5, sz * .5,
@@ -2739,9 +2739,10 @@ function buildWorld() {
         fieldSoil: material(0x795c3c, 0.98), crop: material(0x78904e, 1),
         earthRidge: material(0x5c422c, 1), water: material(0x496c72, 0.48, 0.08),
         asphalt: material(0x363a3b, 0.96), apron: material(0x68655f, 0.94),
-        floor: material(PAL.concrete, 0.96), tech: material(PAL.tech, 0.42, 0.05,
+        floor: material(PAL.concrete, 0.96), hall: skin(material(PAL.panel, 0.42), 'terrazzo', [0.62, 0, 0, 0.4]),
+        joint: skin(material(PAL.concrete), -1, [0.4, 0, 0, 0.2]), carpet: skin(material(PAL.gunmetal, 0.96), 'fabric', [0.14, 0, 0, 0.5]), wall: skin(material(PAL.panel, 0.9), 'plaster', [0.3, 0, 0.3, 0.6]), tech: material(PAL.tech, 0.42, 0.05,
             { emissive: PAL.techDim, emissiveIntensity: 0.35 }),
-        concrete: material(PAL.concrete), panel: material(PAL.panel), roof: material(PAL.gunmetal, 0.62, 0.38),
+        concrete: material(PAL.concrete), panel: skin(material(PAL.panel), 'panel', [0.46, 0.2, 0.5, 0.6]), roof: material(PAL.gunmetal, 0.62, 0.38),
         frame: material(PAL.gunmetal, 0.52, 0.52), steel: material(PAL.steel, 0.48, 0.6),
         fence: material(PAL.steel, 0.65, 0.45), rubber: material(PAL.rubber, 0.96),
         wood: material(PAL.wood, 0.96), leaf: material(PAL.leaf, 0.98),

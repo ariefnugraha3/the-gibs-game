@@ -88,7 +88,7 @@ import {
     sfxTankIncoming, sfxCollapse, sfxVehicleExplode, sfxAirPop, sfxSlam,
     engTankMove, engTankIdle, engTurret, engFire
 } from '../utils/sfx.js';
-import { EMISSIVE_MAX } from '../world/palette.js';   // batas emissive gaya "GIBS 2045"
+import { EMISSIVE_MAX, dress } from '../world/palette.js';   // batas emissive gaya "GIBS 2045"
 import { addHitStop } from '../core/timeScale.js';   // slow-mo sekuens mati (sumber pelambatan RESMI)
 import { updateUI } from '../core/hud.js';
 import { flashDamage, showHitDir } from '../core/dom.js';
@@ -230,6 +230,8 @@ export function buildTankMesh() {
     const gun = new THREE.MeshLambertMaterial({ color: 0x1f2226 });      // gunmetal (laras/MG/nozel)
     const track = new THREE.MeshLambertMaterial({ color: 0x34363a });    // rantai komposit gelap
     const rubber = new THREE.MeshLambertMaterial({ color: 0x161618 });   // roda jalan
+    dress([armor, armorDk, panelA, panelB, steel, gun], 'panel', [0.42, 0.4, 0.55, 0.85]);
+    dress([track, rubber], 'rubber', [0.34, 0.2, 0.3, 0.9]);
     const glass = new THREE.MeshLambertMaterial({ color: 0x120404, emissive: 0x661010 }); // lensa/strip sensor merah (senada mata robot)
     paintMats.push(armor, armorDk, panelA, panelB);
 

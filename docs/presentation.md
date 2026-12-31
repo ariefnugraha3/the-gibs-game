@@ -327,6 +327,20 @@ Visual only: no gameplay number, hitbox, pivot or timing depends on anything her
 - **Shapes**: `utils/shapes.js` (tapers, chamfers), `utils/meshKit.js` (hull, prism, lathe, tube, limb), `utils/foliage.js` (crowns and fronds that fit the box of the cone or sphere they replaced).
 - **Player**: `entities/gibranModel.js` fills the joints built by `playerAvatar.js`. The three armour tiers are plates mounted on the same joints, still driven by `updateArmorFx`.
 
+### Materials and frame budget (2026-12-31)
+
+Target: 60 fps on integrated graphics at 1920x950 on Medium.
+
+- **`core/surfaces.js`** bakes 24 tiling materials (height, tone, gloss, relief) into one texture array while loading; `tex` in `QUALITY` sets its size (256 to 1024). `TEX_TILE` is the size of one repeat in world units.
+- **`skin(m, tex, surf, top)`** picks the layer, `[gloss, metal, wear, grime]` and optionally another layer for wide flat tops. `tex` -1 means smooth. **`dress(M, tex, surf)`** tags every plain material of a vehicle or machine. Untagged materials are guessed from their colour in `layersOf`.
+- Wide level faces are mapped from world position, so neighbouring slabs continue the same pattern; other faces are mapped from their UV and real size. A material with a `map` keeps it as colour and only takes relief from the layer.
+- **`core/looktable.js`** stores colour, glow and surface of each material in a small float texture. `meshBatch.js` can then pack static geometry of many materials into one draw call, and changing a material's colour still works.
+- **`core/viewlist.js`** hands the renderer only what the camera or the shadow box can see. `markScatter` tags instanced scatter so it is culled per instance.
+- **`core/prelink.js`** compiles the shader programs in parallel during loading.
+- **`stamp(key, build)`** (`meshBatch.js`): ammo, coin and medkit are merged once and share geometry. **`sealDoor(panel)`** (`doors.js`): one draw call per door after all trim is attached.
+- **`governFrame`** (`renderer.js`) looks at the share of frames that miss 60 fps in the last second. It lowers the 3D resolution in small steps, raises it again when there is room, and restores it when lowering did not help. The HUD is never scaled.
+- Shapes: `utils/carKit.js` (sedan, suv, hatch, van), `slab` in `meshKit.js` (rounded box), rebuilt office furniture, barrels, crates, Monas and its plaza. Footprints, pivots and colliders are unchanged.
+
 ### Live ASCII scenes (`src/ascii/`)
 
 `stage.js` builds a small 3D scene per name (`x()` builds, `xGo(t, k)` animates). `view.js` renders it small, matches every cell against the actual letter shapes of Courier Prime, and draws the chosen letters from an atlas at screen resolution. `solo.js` owns one small canvas for the screens that exist before the game renderer; `cine.js` draws cutscenes through the game renderer.

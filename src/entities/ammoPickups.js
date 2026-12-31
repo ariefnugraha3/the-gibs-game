@@ -17,7 +17,8 @@
 // tidak ditelusuri clearArray) — JANGAN pernah di-dispose. Semua Lambert/Basic
 // (sudah dihangatkan preload) sehingga memunculkannya tak memicu recompile.
 
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
+import { stamp } from '../utils/meshBatch.js';
 
 // --- Warna: kuningan/olive/hull = warna FUNGSIONAL amunisi (bukan dekor), sisanya token PAL ---
 const BRASS = 0xc9a227;      // kuningan selongsong
@@ -48,7 +49,7 @@ const GEO = {
 };
 
 const MAT = {
-    brass: new THREE.MeshLambertMaterial({ color: BRASS, emissive: BRASS_EM }),
+    brass: skin(new THREE.MeshLambertMaterial({ color: BRASS, emissive: BRASS_EM }), -1, [0.75, 0.8, 0.2, 0.2]),
     polymer: new THREE.MeshLambertMaterial({ color: 0x4d5660, emissive: 0x171c20 }),
     trim: new THREE.MeshLambertMaterial({ color: PAL.ink }),
     steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
@@ -153,5 +154,6 @@ export const AMMO_WEAPONS = Object.keys(AMMO_KINDS);
 
 // Bangun mesh amunisi untuk senjata `w` (fallback pistol bila kunci tak dikenal).
 export function buildAmmoMesh(w) {
-    return (AMMO_KINDS[w] || AMMO_KINDS.pistol).build();
+    const k = AMMO_KINDS[w] ? w : 'pistol';
+    return stamp('ammo-' + k, AMMO_KINDS[k].build);
 }

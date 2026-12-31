@@ -2,6 +2,9 @@
 // per-piksel (bevel semu, kotoran, goresan, kilap, pantulan, basah, kabut).
 // murni visual; di harness tanpa ShaderChunk modul ini tidak berbuat apa-apa.
 
+import { TEX, TEX_N, TEX_TILE, surfTex } from './surfaces.js';
+import { lookTex } from './looktable.js';
+
 const G = new Float32Array(4 * 10);
 export const gfxGlobals = { value: G };
 const noiseTex = { value: null };
@@ -69,6 +72,9 @@ function buildNoise(S = 256) {
 
 const VERT = /* glsl */`
 #define GFX
+#if defined( GFX_RIG ) || defined( GFX_PACK )
+	#define GFX_LOOK
+#endif
 varying vec3 vViewPosition;
 #ifndef FLAT_SHADED
 	varying vec3 vNormal;
@@ -77,9 +83,14 @@ varying vec2 vGuv;
 varying vec3 vTp;
 varying vec3 vWp;
 uniform vec4 uG[10];
-#ifdef GFX_RIG
-	varying vec4 vRigC;
-	varying vec4 vRigE;
+#ifdef GFX_LOOK
+	varying vec4 vC;
+	varying vec4 vE;
+	varying vec4 vS;
+#endif
+#ifdef GFX_PACK
+	attribute vec2 look;
+	uniform sampler2D uLk;
 #endif
 #include <common>
 #include <uv_pars_vertex>
@@ -121,21 +132,31 @@ void main() {
 		gxM = modelMatrix * instanceMatrix;
 		gxOff = fract( instanceMatrix[ 3 ].xyz * 0.0137 ) * 97.0;
 	#endif
-	vTp = position * vec3( length( gxM[ 0 ].xyz ), length( gxM[ 1 ].xyz ), length( gxM[ 2 ].xyz ) ) + gxOff;
+	// dunia stage berada jauh dari titik nol: geser dulu supaya koordinat tekstur tetap presisi
+	vec3 gxP = position;
+	if ( abs( gxP.x ) > 6000.0 ) gxP.xz -= uG[ 1 ].xy;
+	vTp = gxP * vec3( length( gxM[ 0 ].xyz ), length( gxM[ 1 ].xyz ), length( gxM[ 2 ].xyz ) ) + gxOff;
 	#ifdef GFX_RIG
 		vTp = position * sqrt( gxSq ) * length( modelMatrix[ 1 ].xyz ) + skinIndex.y * 13.7;
 	#endif
 	vWp = ( gxM * vec4( transformed, 1.0 ) ).xyz - vec3( uG[ 1 ].x, 0.0, uG[ 1 ].y );
 	vGuv = uv;
 	#ifdef GFX_RIG
-		{
-			float gxS = float( boneTextureSize );
-			float gxI = gxS * gxS - 2.0 * ( skinIndex.y + 1.0 );
-			vec2 gxA = vec2( mod( gxI, gxS ), floor( gxI / gxS ) );
-			vec2 gxB = vec2( mod( gxI + 1.0, gxS ), floor( ( gxI + 1.0 ) / gxS ) );
-			vRigC = texture2D( boneTexture, ( gxA + 0.5 ) / gxS );
-			vRigE = texture2D( boneTexture, ( gxB + 0.5 ) / gxS );
-		}
+	{
+		int gS = int( boneTextureSize ), gI = gS * gS - 3 * ( int( skinIndex.y ) + 1 );
+		vC = texelFetch( boneTexture, ivec2( gI % gS, gI / gS ), 0 );
+		vE = texelFetch( boneTexture, ivec2( ( gI + 1 ) % gS, ( gI + 1 ) / gS ), 0 );
+		vS = texelFetch( boneTexture, ivec2( ( gI + 2 ) % gS, ( gI + 2 ) / gS ), 0 );
+	}
+	#endif
+	#ifdef GFX_PACK
+	{
+		int gL = int( look.x + 0.5 ); ivec2 gA = ivec2( gL % 32 * 4, gL / 32 );
+		vC = texelFetch( uLk, gA, 0 ); vE = texelFetch( uLk, gA + ivec2( 1, 0 ), 0 ); vS = texelFetch( uLk, gA + ivec2( 2, 0 ), 0 );
+	}
+	#endif
+	#ifdef GFX_LOOK
+		vC.rgb = pow( max( vC.rgb, vec3( 0.0 ) ), vec3( uG[ 5 ].w ) );
 	#endif
 	#include <worldpos_vertex>
 	#include <shadowmap_vertex>
@@ -145,19 +166,25 @@ void main() {
 
 const FRAG = /* glsl */`
 #define GFX
+#if defined( GFX_RIG ) || defined( GFX_PACK )
+	#define GFX_LOOK
+#endif
+precision highp sampler2DArray;
 uniform vec3 diffuse;
 uniform vec3 emissive;
 uniform float opacity;
 uniform vec4 uG[10];
 uniform vec4 uSf;
-uniform float uKd;
+uniform vec3 uLy;
 uniform sampler2D uNz;
+uniform sampler2DArray uTx;
 varying vec2 vGuv;
 varying vec3 vTp;
 varying vec3 vWp;
-#ifdef GFX_RIG
-	varying vec4 vRigC;
-	varying vec4 vRigE;
+#ifdef GFX_LOOK
+	varying vec4 vC;
+	varying vec4 vE;
+	varying vec4 vS;
 #endif
 #include <common>
 #include <packing>
@@ -178,6 +205,13 @@ varying vec3 vViewPosition;
 #include <normalmap_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
+const float K = 1.0 / 1024.0;
+#ifdef GFX_RIG
+	const float RB = 0.22;
+#else
+	const float RB = 1.0;
+#endif
+const float RS[ TEX_N ] = float[ TEX_N ]( TEX_RS );
 
 float gxSpec( vec3 N, vec3 V, vec3 L, float a2, float rk ) {
 	vec3 H = normalize( L + V );
@@ -192,10 +226,12 @@ void main() {
 	vec4 diffuseColor = vec4( diffuse, opacity );
 	vec3 totalEmissiveRadiance = emissive;
 	vec4 sf = uSf;
-	#ifdef GFX_RIG
-		diffuseColor = vRigC;
-		totalEmissiveRadiance = vRigE.rgb;
-		sf = vec4( fract( vRigE.w ), floor( vRigE.w ) * 0.1, uSf.z, uSf.w );
+	vec2 lyr = uLy.xy;
+	#ifdef GFX_LOOK
+		diffuseColor *= vC;
+		totalEmissiveRadiance += vE.rgb;
+		sf = vec4( fract( vE.w ), floor( vE.w ) * 0.1, vS.zw );
+		lyr = vS.xy;
 	#endif
 	#include <logdepthbuf_fragment>
 	#include <map_fragment>
@@ -208,138 +244,160 @@ void main() {
 	vec3 N = normal;
 	vec3 V = normalize( vViewPosition );
 	vec3 alb = diffuseColor.rgb;
-	#ifndef USE_MAP
+	#if ! defined( USE_MAP ) && ! defined( GFX_LOOK )
 		alb = pow( max( alb, vec3( 0.0 ) ), vec3( uG[ 5 ].w ) );
 	#endif
 	float gloss = sf.x, metal = sf.y;
 	vec3 dpx = - dFdx( vViewPosition ), dpy = - dFdy( vViewPosition );
-	float px = max( length( dpx ), length( dpy ) );
-	float edge = 0.0, cav = 0.0, faceSz = 0.0;
+	float edge = 0.0, cav = 0.0;
+	vec2 faceSz = vec2( 0.0 );
 	float faceUp = ( vec4( normal, 0.0 ) * viewMatrix ).y;
+	vec2 ux = dFdx( vGuv ), uy = dFdy( vGuv );
+	float det = ux.x * uy.y - ux.y * uy.x, idet = abs( det ) > 1e-10 ? 1.0 / det : 0.0;
 
 	// bevel semu dari uv muka: memberi kilat tepi pada setiap kotak
-	{
-		vec2 ux = dFdx( vGuv ), uy = dFdy( vGuv );
-		float det = ux.x * uy.y - ux.y * uy.x;
-		if ( abs( det ) > 1e-10 ) {
-			vec3 Tu = ( dpx * uy.y - dpy * ux.y ) / det;
-			vec3 Tv = ( dpy * ux.x - dpx * uy.x ) / det;
-			float lu = length( Tu ), lv = length( Tv );
-			vec2 uvq = clamp( vGuv, 0.0, 1.0 );
-			vec2 ed = min( uvq, 1.0 - uvq ) * vec2( lu, lv );
-			float sz = min( lu, lv );
-			faceSz = max( lu, lv );
-			float bw = clamp( sz * 0.09, 0.06, 0.5 );
-			bw = max( bw, min( px * 1.15, sz * 0.22 ) );
-			float big = ( 1.0 - smoothstep( 46.0, 110.0, sz ) ) * step( 0.001, sf.z );
-			vec2 b = ( 1.0 - smoothstep( vec2( 0.0 ), vec2( bw ), ed ) ) * big;
-			vec2 c = ( smoothstep( vec2( bw ), vec2( bw * 1.6 ), ed ) - smoothstep( vec2( bw * 1.6 ), vec2( bw * 3.4 ), ed ) ) * big;
-			N = normalize( N + ( Tu / max( lu, 1e-5 ) * b.x * sign( uvq.x - 0.5 ) + Tv / max( lv, 1e-5 ) * b.y * sign( uvq.y - 0.5 ) ) * 0.85 * min( 1.0, sf.z * 2.0 ) );
-			edge = max( b.x, b.y );
-			cav = max( c.x, c.y );
-		}
+	if ( idet != 0.0 ) {
+		vec3 Tu = ( dpx * uy.y - dpy * ux.y ) * idet;
+		vec3 Tv = ( dpy * ux.x - dpx * uy.x ) * idet;
+		vec2 lu = vec2( length( Tu ), length( Tv ) );
+		vec2 uvq = clamp( vGuv, 0.0, 1.0 );
+		vec2 ed = min( uvq, 1.0 - uvq ) * lu;
+		float sz = min( lu.x, lu.y ), px = max( abs( dpx.x ) + abs( dpx.y ), abs( dpy.x ) + abs( dpy.y ) );
+		faceSz = vec2( sz, max( lu.x, lu.y ) );
+		float bw = max( clamp( sz * 0.09, 0.06, 0.5 ), min( px * 1.15, sz * 0.22 ) );
+		float big = ( 1.0 - smoothstep( 46.0, 110.0, sz ) ) * step( 0.001, sf.z );
+		vec2 b = ( 1.0 - smoothstep( vec2( 0.0 ), vec2( bw ), ed ) ) * big;
+		N = normalize( N + ( Tu / max( lu.x, 1e-5 ) * b.x * sign( uvq.x - 0.5 ) + Tv / max( lu.y, 1e-5 ) * b.y * sign( uvq.y - 0.5 ) ) * 0.85 * min( 1.0, sf.z * 2.0 ) );
+		edge = max( b.x, b.y );
+		vec2 c = ( 1.0 - smoothstep( vec2( bw * 1.4 ), vec2( bw * 3.4 ), ed ) ) * big;
+		cav = max( c.x, c.y ) * ( 1.0 - edge );
 	}
 
-	// detail permukaan pada bidang dominan
-	vec3 tx = dFdx( vTp ), ty = dFdy( vTp );
-	vec3 an = abs( cross( tx, ty ) );
+	// lapis bahan diproyeksikan pada bidang dominan; bidang datar lebar memakai
+	// koordinat dunia supaya menyambung antar potongan
+	vec3 tx = dFdx( vTp ), ty = dFdy( vTp ), gn = cross( tx, ty ), an = abs( gn );
+	bool lvl = faceUp > 0.92 && lyr.y > - 0.5 && ( vWp.y - uG[ 1 ].z < 2.0 ? idet == 0.0 || faceSz.y > 20.0 : faceSz.x > 46.0 );
+	int li = int( floor( ( lvl ? lyr.y : lyr.x ) + 0.5 ) );
+	if ( lvl && li == 5 && vWp.y - uG[ 1 ].z >= 2.0 ) li = 3;
 	vec2 tp, tdx, tdy;
-	if ( an.y > max( an.x, an.z ) ) { tp = vTp.xz; tdx = tx.xz; tdy = ty.xz; }
+	if ( lvl ) { vec3 wx = dFdx( vWp ), wy = dFdy( vWp ); tp = vWp.xz; tdx = wx.xz; tdy = wy.xz; }
+	else if ( an.y > max( an.x, an.z ) ) { tp = vTp.xz; tdx = tx.xz; tdy = ty.xz; }
 	else if ( an.x > an.z ) { tp = vTp.zy; tdx = tx.zy; tdy = ty.zy; }
 	else { tp = vTp.xy; tdx = tx.xy; tdy = ty.xy; }
-	vec4 n0 = texture2D( uNz, tp * 0.0121 );
-	float kind = 0.0;
-	#ifndef GFX_RIG
-		#ifndef USE_MAP
-			kind = floor( uKd + 0.5 );
-		#endif
-	#endif
-	#ifndef GFX_LITE
-		vec4 n1 = texture2D( uNz, tp * 0.071 );
-		{
-			float dd = tdx.x * tdy.y - tdx.y * tdy.x;
-			if ( abs( dd ) > 1e-10 ) {
-				vec3 A = ( dpx * tdy.y - dpy * tdx.y ) / dd;
-				vec3 B = ( dpy * tdx.x - dpx * tdy.x ) / dd;
-				vec2 nn = ( n1.gb * 2.0 - 1.0 ) + ( n0.gb * 2.0 - 1.0 ) * 0.6;
-				N = normalize( N + ( A * nn.x + B * nn.y ) * ( 0.10 + 0.32 * sf.w ) );
+	if ( li == 12 && ! lvl ) {
+		// genteng: baris selalu tegak lurus arah turun air
+		vec3 q = gn / max( length( gn ), 1e-12 ); float hz = max( length( q.xz ), 0.05 );
+		vec2 c = vec2( - q.z, q.x ) / hz;
+		tp = vec2( dot( vTp.xz, c ), vTp.y / hz ); tdx = vec2( dot( tx.xz, c ), tx.y / hz ); tdy = vec2( dot( ty.xz, c ), ty.y / hz );
+	} else if ( li == 2 || li == 8 || li == 20 ) {
+		// serat kayu, poles baja dan jendela mengikuti sisi panjang
+		vec2 gu = ( tdx * uy.y - tdy * ux.y ) * idet, gv = ( tdy * ux.x - tdx * uy.x ) * idet, ex = abs( gu ) + abs( gv );
+		bool sw = ex.y > ex.x * 1.15;
+		if ( sw ) { tp = tp.yx; tdx = tdx.yx; tdy = tdy.yx; ex = ex.yx; gu = gu.yx; }
+		if ( li == 20 ) {
+			float t = abs( gu.y ) > ex.y * 0.5 ? vGuv.x : vGuv.y;
+			if ( ex.y < 17.0 ) { tp.x += floor( ( tp.y - t * ex.y ) * 0.71 ) * 4.28; tp.y = t * 7.5; }
+			if ( ex.y < 1.6 || ex.x < 5.0 ) li = - 1;
+		}
+	}
+	float litK = 0.0;
+	if ( li == 15 ) {
+		// fasad: jendela dibagi utuh per muka gedung, sebagian menyala
+		if ( an.y > max( an.x, an.z ) * 1.2 ) li = 3;
+		else if ( idet != 0.0 ) {
+			vec2 gu = ( tdx * uy.y - tdy * ux.y ) * idet, gv = ( tdy * ux.x - tdx * uy.x ) * idet, ex = abs( gu ) + abs( gv );
+			bool sw = abs( gu.y ) > ex.y * 0.5;
+			if ( ex.y < 13.0 || ex.x < 9.0 ) li = 4;
+			else {
+				vec2 q = sw ? vGuv.yx : vGuv, n = max( floor( ex / vec2( 17.0, 21.0 ) + 0.5 ), 1.0 ), c = q * n;
+				vec2 sg = sw ? vec2( sign( gv.x ), sign( gu.y ) ) : vec2( sign( gu.x ), sign( gv.y ) );
+				vec2 ctr = tp + ( floor( c ) + 0.5 - c ) * ex / n * sg;
+				float th = 0.74 - 0.42 * sf.z;
+				litK = smoothstep( th, th + 0.05, textureLod( uNz, ctr * 0.0043 + 0.17, 0.0 ).a ) * step( 0.01, sf.z );
+				tp = vec2( c.x * sg.x, c.y ) * 0.5 / RS[ 15 ];
 			}
 		}
-	#else
-		vec4 n1 = n0;
+		sf.z = 0.0;
+	}
+	vec4 n0 = texture2D( uNz, tp * 12.0 * K );
+	vec4 t = vec4( 0.5 );
+	if ( li >= 0 ) t = texture( uTx, vec3( tp * RS[ li ], float( li ) ) );
+	#ifndef GFX_LITE
+	if ( li >= 0 ) {
+		float dd = tdx.x * tdy.y - tdx.y * tdy.x;
+		if ( abs( dd ) > 1e-10 ) {
+			dd = 1.0 / dd;
+			vec2 nn = t.rg * 2.0 - 1.0;
+			N = normalize( N + ( dpx * ( tdy.y * nn.x - tdy.x * nn.y ) + dpy * ( tdx.x * nn.y - tdx.y * nn.x ) ) * dd * uLy.z * RB );
+		}
+	}
 	#endif
+	float tone = t.b * 2.0;
+	#ifdef USE_MAP
+		tone = mix( 1.0, tone, 0.45 );
+	#endif
+	#ifdef GFX_RIG
+		tone = mix( 1.0, tone, 0.6 );
+	#endif
+	gloss += ( t.a - 0.5 ) * 0.8;
+	if ( li == 20 ) {
+		float fr = 1.0 - smoothstep( 0.04, 0.09, t.b );
+		totalEmissiveRadiance *= tone;
+		alb = mix( alb, vec3( 0.13 ), fr ); gloss = mix( 0.92, 0.45, fr ); tone = 1.0;
+	} else if ( li == 15 ) {
+		float gl = smoothstep( 0.5, 0.57, t.a );
+		alb = mix( alb, vec3( 0.075, 0.085, 0.095 ), gl );
+		if ( emissive.r > 0.3 ) {
+			alb *= 0.42;
+			totalEmissiveRadiance = emissive * ( gl * smoothstep( 0.25, 0.7, n0.r ) * 1.5 + 0.05 * n0.a );
+		} else totalEmissiveRadiance += vec3( 1.0, 0.6, 0.26 ) * litK * gl * ( 0.16 + t.b * 1.5 );
+	}
+	if ( li == 13 || li == 16 ) alb = mix( alb, dot( alb, vec3( 0.33 ) ) * vec3( 1.06, 1.0, 0.62 ), 0.3 );
+	else if ( li == 17 ) alb = mix( alb, dot( alb, vec3( 0.33 ) ) * vec3( 1.02, 0.92, 0.8 ), 0.6 );
+	alb *= tone;
 	#ifndef GFX_RIG
-	if ( kind > 0.5 && faceUp > 0.92 && ( faceSz > 40.0 || kind > 2.5 ) ) {
+	if ( lvl ) {
 		vec2 wp = vWp.xz;
-		#ifndef GFX_LITE
-			vec4 n2 = texture2D( uNz, wp * 0.33 );
-		#else
-			vec4 n2 = n1;
-		#endif
-		vec4 nm = texture2D( uNz, wp * 0.0047 );
-		float fw = max( length( fwidth( wp ) ), 0.02 );
-		if ( kind < 1.5 ) {
-			// lantai pelat beton: nat, beda warna tiap pelat, noda
-			vec2 cell = wp / 42.0, id = floor( cell ), f = abs( fract( cell ) - 0.5 ) * 42.0;
-			float jd = 21.0 - max( f.x, f.y );
-			float h = fract( sin( dot( id, vec2( 41.3, 289.1 ) ) ) * 43758.5 );
-			float joint = 1.0 - smoothstep( 0.18, 0.32 + fw, jd );
-			float lip = ( 1.0 - smoothstep( 0.4, 1.7 + fw, jd ) ) * ( 1.0 - joint );
-			alb *= 0.88 + 0.2 * h + 0.16 * ( n2.a - 0.5 );
-			alb *= 1.0 - 0.62 * joint;
-			alb *= 1.0 - 0.12 * lip;
-			gloss += 0.12 * ( h - 0.4 ) - joint * 0.3;
-			float ck = abs( nm.r - 0.5 ) + abs( n0.a - 0.5 ) * 0.22;
-			alb *= 1.0 - 0.38 * ( 1.0 - smoothstep( 0.0, 0.012 + fw * 0.004, ck ) ) * step( 0.55, h );
-		} else if ( kind < 2.5 ) {
-			// aspal: butiran, jalur aus, retak, tambalan
-			alb *= 0.74 + 0.52 * n2.a;
-			alb += 0.05 * smoothstep( 0.74, 0.95, n2.a );
-			alb *= 0.86 + 0.34 * nm.r;
-			vec2 pc = wp / 58.0, pi = floor( pc ), pf = abs( fract( pc ) - 0.5 );
+		vec4 nm = texture2D( uNz, wp * 5.0 * K );
+		if ( li != 21 && li != 7 ) { int ml = li == 13 || li == 14 || li == 5 ? li : 4; alb *= mix( 1.0, texture( uTx, vec3( vec2( wp.y, - wp.x ) * RS[ ml ] * 0.25, float( ml ) ) ).b * 2.0, 0.45 ); }
+		if ( li == 3 ) {
+			// lantai pelat beton: nat dan beda warna tiap pelat
+			vec2 cell = wp * 24.0 * K, id = floor( cell ), f = abs( fract( cell ) - 0.5 ) * 42.667;
+			float jd = 21.333 - max( f.x, f.y ), fw = max( abs( tdx.x ) + abs( tdx.y ), abs( tdy.x ) + abs( tdy.y ) );
+			float h = fract( sin( dot( mod( id, 24.0 ), vec2( 41.3, 289.1 ) ) ) * 43758.5 ), joint = 1.0 - smoothstep( 0.16, 0.3 + fw, jd );
+			alb *= ( 0.92 + 0.16 * h ) * ( 1.0 - 0.42 * joint );
+			gloss += 0.14 * ( h - 0.4 ) - joint * 0.3;
+		} else if ( li == 5 ) {
+			vec2 pc = wp * 18.0 * K, pi = mod( floor( pc ), 18.0 ), pf = abs( fract( pc ) - 0.5 );
 			float ph = fract( sin( dot( pi, vec2( 12.98, 78.23 ) ) ) * 43758.5 );
 			vec2 ps = vec2( 0.16 + 0.24 * ph, 0.12 + 0.2 * fract( ph * 7.3 ) );
-			float patch1 = step( 0.8, ph ) * step( pf.x, ps.x ) * step( pf.y, ps.y );
-			alb *= 1.0 - 0.24 * patch1;
-			gloss += 0.12 * patch1 + 0.1 * ( nm.r - 0.5 );
-			float ck = abs( texture2D( uNz, wp * 0.0071 + 0.31 ).r - 0.52 ) + abs( n1.a - 0.5 ) * 0.05;
-			alb *= 1.0 - 0.5 * ( 1.0 - smoothstep( 0.0, 0.010 + fw * 0.003, ck ) ) * smoothstep( 0.35, 0.6, n0.r );
-		} else if ( kind < 3.5 ) {
-			// rumput: rumpun, bilah, bercak tanah
-			vec4 g3 = texture2D( uNz, vec2( wp.x * 0.62 + wp.y * 0.21, wp.y * 0.17 ) );
+			float pt = step( 0.8, ph ) * step( pf.x, ps.x ) * step( pf.y, ps.y );
+			alb *= ( 0.8 + 0.42 * nm.r ) * ( 1.0 - 0.22 * pt );
+			gloss += 0.1 * pt + 0.12 * ( nm.r - 0.5 );
+		} else if ( li == 13 ) {
 			float cl = n0.r * 0.5 + nm.r * 0.5;
-			alb = mix( alb * vec3( 0.62, 0.78, 0.55 ), alb * vec3( 1.25, 1.16, 0.78 ), smoothstep( 0.25, 0.72, cl ) );
-			alb *= 0.58 + 0.9 * g3.a * ( 0.6 + 0.6 * n2.a );
-			float dirt = smoothstep( 0.62, 0.8, nm.r + ( n1.a - 0.5 ) * 0.3 );
-			alb = mix( alb, vec3( 0.105, 0.07, 0.042 ) * ( 0.7 + 0.7 * n2.a ), dirt * 0.75 );
-			N = normalize( N + ( viewMatrix * vec4( ( g3.gb * 2.0 - 1.0 ).x, 0.0, ( g3.gb * 2.0 - 1.0 ).y, 0.0 ) ).xyz * 0.5 );
-			gloss = 0.16;
-		} else if ( kind < 4.5 ) {
-			// tanah: kerikil, alur
-			alb *= 0.62 + 0.55 * n2.a + 0.3 * nm.r;
-			alb = mix( alb, alb * 1.5 + 0.02, smoothstep( 0.78, 0.92, n2.a ) * 0.6 );
-			gloss = 0.14;
-		} else {
-			// air
-			vec2 w1 = texture2D( uNz, wp * 0.016 + uG[ 0 ].x * vec2( 0.011, 0.007 ) ).gb;
-			vec2 w2 = texture2D( uNz, wp * 0.041 - uG[ 0 ].x * vec2( 0.013, 0.017 ) ).gb;
-			vec2 wv = ( w1 + w2 - 1.0 );
-			N = normalize( N + ( viewMatrix * vec4( wv.x, 0.0, wv.y, 0.0 ) ).xyz * 0.55 );
+			alb = mix( alb * vec3( 0.6, 0.78, 0.55 ), alb * vec3( 1.3, 1.16, 0.74 ), smoothstep( 0.25, 0.72, cl ) );
+			float dirt = smoothstep( 0.62, 0.8, nm.r + ( t.b - 0.5 ) * 0.4 );
+			alb = mix( alb, vec3( 0.105, 0.07, 0.042 ) * tone, dirt * 0.7 );
+			gloss = 0.18;
+		} else if ( li == 14 ) { alb = mix( alb, vec3( dot( alb, vec3( 0.33 ) ) ), 0.42 ) * ( 0.8 + 0.42 * nm.r ); gloss = 0.16; }
+		else if ( li == 21 ) {
+			vec2 w1 = texture( uTx, vec3( wp * RS[ 21 ] + uG[ 0 ].x * vec2( 0.02, 0.013 ), 21.0 ) ).rg;
+			vec2 w2 = texture( uTx, vec3( wp.yx * RS[ 21 ] * 2.0 - uG[ 0 ].x * vec2( 0.017, 0.026 ), 21.0 ) ).rg;
+			vec2 wv = w1 + w2 - 1.0;
+			N = normalize( normal + ( viewMatrix * vec4( wv.x, 0.0, wv.y, 0.0 ) ).xyz * 0.6 );
 			alb *= 0.55 + 0.7 * nm.r;
 			gloss = 0.93; metal = 0.0;
 		}
 	}
 	#endif
-	float grime = smoothstep( 0.42, 0.86, n0.r + ( n1.a - 0.5 ) * 0.35 ) * sf.w;
-	float scr = smoothstep( 0.62, 0.95, n1.a ) * sf.z;
-	alb *= 0.86 + 0.28 * n1.a;
-	alb *= 1.0 - grime * 0.42;
+	float grime = smoothstep( 0.42, 0.86, n0.r + ( t.b - 0.5 ) * 0.3 ) * sf.w;
+	alb *= 1.0 - grime * 0.36;
 	alb = mix( alb, alb * vec3( 0.82, 0.74, 0.66 ), grime * 0.6 );
 	alb *= 1.0 - cav * 0.22 * sf.w;
-	float wear = edge * smoothstep( 0.22, 0.62, n1.a + n0.r * 0.35 ) * sf.z;
+	float wear = edge * smoothstep( 0.24, 0.6, n0.a * 0.7 + n0.r * 0.35 ) * sf.z;
 	alb = mix( alb, alb * 1.55 + 0.05, wear );
-	alb += scr * 0.035 * ( 1.0 + metal * 2.0 );
-	gloss = clamp( gloss + scr * 0.16 + wear * 0.2 - grime * 0.22 + ( n0.r - 0.5 ) * 0.14, 0.03, 0.96 );
+	gloss = clamp( gloss + wear * 0.2 - grime * 0.2, 0.03, 0.96 );
 
 	vec3 wN = normalize( ( vec4( N, 0.0 ) * viewMatrix ).xyz );
 	float up = wN.y;
@@ -348,23 +406,27 @@ void main() {
 	#ifndef GFX_RIG
 		float wet = uG[ 0 ].y;
 		if ( wet > 0.001 && up > 0.6 ) {
-			vec4 w0 = texture2D( uNz, vWp.xz * 0.0034 );
-			float pud = smoothstep( 0.60 - wet * 0.2, 0.72 - wet * 0.12, w0.r + ( n1.a - 0.5 ) * 0.1 ) * smoothstep( 0.6, 0.95, up );
+			float w0 = texture2D( uNz, vWp.xz * 4.0 * K ).r;
+			float pud = smoothstep( 0.60 - wet * 0.2, 0.72 - wet * 0.12, w0 + ( t.b - 0.5 ) * 0.1 ) * smoothstep( 0.6, 0.95, up );
 			float film = wet * 0.55;
 			alb *= 1.0 - 0.42 * max( film, pud );
 			gloss = mix( gloss, 0.62, film );
-			gloss = mix( gloss, 0.955, pud );
+			gloss = mix( gloss, 0.9, pud );
 			metal *= 1.0 - pud;
-			vec3 flatN = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
-			vec2 rp = texture2D( uNz, vWp.xz * 0.09 + vec2( uG[ 0 ].x * 0.05, - uG[ 0 ].x * 0.037 ) ).gb * 2.0 - 1.0;
-			vec3 wv = normalize( flatN + ( viewMatrix * vec4( rp.x, 0.0, rp.y, 0.0 ) ).xyz * ( 0.03 + 0.14 * uG[ 8 ].w ) );
-			N = normalize( mix( N, wv, pud ) );
-			wN = normalize( ( vec4( N, 0.0 ) * viewMatrix ).xyz );
+			if ( pud > 0.02 ) {
+				vec2 rp = texture2D( uNz, vWp.xz * 92.0 * K + vec2( uG[ 0 ].x * 0.05, - uG[ 0 ].x * 0.037 ) ).gb * 2.0 - 1.0;
+				vec3 wv = normalize( ( viewMatrix * vec4( rp.x * ( 0.03 + 0.14 * uG[ 8 ].w ), 1.0, rp.y * ( 0.03 + 0.14 * uG[ 8 ].w ), 0.0 ) ).xyz );
+				N = normalize( mix( N, wv, pud ) );
+				wN = normalize( ( vec4( N, 0.0 ) * viewMatrix ).xyz );
+			}
 		}
 	#endif
 
 	float rough = 1.0 - gloss * 0.93;
 	float a2 = rough * rough; a2 = max( a2 * a2, 0.0006 );
+	// kilap dilebarkan saat normal berubah cepat antar piksel, agar tidak berkerlip
+	vec3 nx = dFdx( N ), ny = dFdy( N );
+	a2 = min( 1.0, a2 + min( ( dot( nx, nx ) + dot( ny, ny ) ) * 0.5, 0.22 ) );
 	float rk = rough * 4.0 + 2.0;
 	float nv = saturate( abs( dot( N, V ) ) + 1e-4 );
 	vec3 F0 = mix( vec3( 0.045 ), alb * 1.35, metal );
@@ -381,7 +443,7 @@ void main() {
 			if ( receiveShadow && nl > 0.0 ) sh = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
 		#endif
 		float cl = uG[ 0 ].z;
-		if ( cl > 0.001 ) sh *= 1.0 - cl * smoothstep( 0.38, 0.66, texture2D( uNz, vWp.xz * 0.00115 + uG[ 0 ].x * vec2( 0.0046, 0.0021 ) ).r );
+		if ( cl > 0.001 ) sh *= 1.0 - cl * smoothstep( 0.38, 0.66, texture2D( uNz, vWp.xz * K + uG[ 0 ].x * vec2( 0.0046, 0.0021 ) ).r );
 		vec3 lc = directionalLights[ 0 ].color * uG[ 3 ].rgb * nl * sh;
 		cDif += lc; cSpc += lc * gxSpec( N, V, L, a2, rk );
 	}
@@ -390,10 +452,17 @@ void main() {
 	{
 		vec3 L = directionalLights[ 1 ].direction;
 		vec3 lc = directionalLights[ 1 ].color * uG[ 3 ].w * saturate( dot( N, L ) );
-		cDif += lc; cSpc += lc * gxSpec( N, V, L, a2, rk );
+		cDif += lc;
+		#ifndef GFX_FAST
+			cSpc += lc * gxSpec( N, V, L, a2, rk );
+		#endif
 	}
 	#endif
 	#if NUM_POINT_LIGHTS > 0
+	#ifdef GFX_FAST
+		// satu kilap gabungan untuk semua lampu: arah = rata-rata berbobot
+		vec3 dL = vec3( 0.0 ), dC = vec3( 0.0 );
+	#endif
 	for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
 		vec3 L = pointLights[ i ].position - P;
 		float d2 = dot( L, L ), cd = pointLights[ i ].distance;
@@ -402,12 +471,20 @@ void main() {
 			float at = 1.0 - d2 * id / cd;
 			at *= at * ( 0.55 + uG[ 7 ].w / ( 1.0 + d2 * 0.0011 ) );
 			L *= id;
-			float nl = dot( N, L );
-			vec3 lc = pointLights[ i ].color * at;
-			cDif += lc * max( nl, 0.0 );
-			if ( nl > 0.0 ) cSpc += lc * nl * gxSpec( N, V, L, a2, rk );
+			float nl = max( dot( N, L ), 0.0 );
+			vec3 lc = pointLights[ i ].color * at * nl;
+			cDif += lc;
+			#ifdef GFX_FAST
+				dL += L * ( lc.r + lc.g + lc.b ); dC += lc;
+			#else
+				if ( nl > 0.0 ) cSpc += lc * gxSpec( N, V, L, a2, rk );
+			#endif
 		}
 	}
+	#ifdef GFX_FAST
+		float dk = dot( dL, dL );
+		if ( dk > 1e-6 ) cSpc += dC * gxSpec( N, V, dL * inversesqrt( dk ), a2, rk );
+	#endif
 	#endif
 
 	float contact = 1.0;
@@ -425,9 +502,9 @@ void main() {
 
 	// lingkungan semu: langit atas, cakrawala, pantulan lantai
 	vec3 R = reflect( - V, N );
-	vec3 wR = ( vec4( R, 0.0 ) * viewMatrix ).xyz;
-	vec3 env = mix( uG[ 4 ].rgb, uG[ 5 ].rgb, smoothstep( - 0.25, 0.75, wR.y + ( n0.r - 0.5 ) * 0.25 ) );
-	env += uG[ 5 ].rgb * 1.6 * smoothstep( 0.86, 1.0, 1.0 - abs( wR.y - 0.22 ) );
+	float wRy = dot( vec4( R, 0.0 ), viewMatrix[ 1 ] );
+	vec3 env = mix( uG[ 4 ].rgb, uG[ 5 ].rgb, smoothstep( - 0.25, 0.75, wRy + ( n0.r - 0.5 ) * 0.25 ) );
+	env += uG[ 5 ].rgb * 1.6 * smoothstep( 0.86, 1.0, 1.0 - abs( wRy - 0.22 ) );
 	float fr = 1.0 - nv; fr *= fr * fr;
 	vec3 Fe = F0 + max( vec3( gloss ) - F0, vec3( 0.0 ) ) * fr;
 	vec3 spcEnv = env * Fe * uG[ 4 ].w * ( 0.25 + 0.75 * gloss ) * mix( 0.6, 1.0, contact );
@@ -443,7 +520,9 @@ void main() {
 		cDif += vec3( 1.0, 0.84, 0.62 ) * hk * ( 0.3 + 0.7 * saturate( dot( wN, normalize( hv ) ) ) );
 	}
 
-	vec3 col = dif * ( cDif + amb ) + cSpc * mix( F0, vec3( 1.0 ), fr * 0.4 ) + spcEnv;
+	cSpc *= mix( F0, vec3( 1.0 ), fr * 0.4 );
+	cSpc /= 1.0 + 0.6 * max( cSpc.r, max( cSpc.g, cSpc.b ) );
+	vec3 col = dif * ( cDif + amb ) + cSpc + spcEnv;
 	#ifdef GFX_RIG
 		col += uG[ 5 ].rgb * fr * uG[ 8 ].z * saturate( up * 0.6 + 0.65 );
 	#else
@@ -463,8 +542,12 @@ void main() {
 		float mist = uG[ 0 ].w;
 		if ( mist > 0.001 ) {
 			float h = max( vWp.y - uG[ 1 ].z, 0.0 );
-			float m0 = texture2D( uNz, vWp.xz * 0.0021 + uG[ 0 ].x * vec2( 0.0052, - 0.0033 ) ).r;
-			float m1 = texture2D( uNz, vWp.xz * 0.0063 - uG[ 0 ].x * vec2( 0.0041, 0.0062 ) ).r;
+			float m0 = texture2D( uNz, vWp.xz * 2.0 * K + uG[ 0 ].x * vec2( 0.0052, - 0.0033 ) ).r;
+			#ifdef GFX_FAST
+				float m1 = m0;
+			#else
+				float m1 = texture2D( uNz, vWp.xz * 6.0 * K - uG[ 0 ].x * vec2( 0.0041, 0.0062 ) ).r;
+			#endif
 			float mk = mist * exp( - h * uG[ 6 ].w ) * smoothstep( 0.30, 0.85, m0 * 0.65 + m1 * 0.45 );
 			gl_FragColor.rgb = mix( gl_FragColor.rgb, uG[ 6 ].rgb, saturate( mk ) );
 		}
@@ -472,19 +555,21 @@ void main() {
 	#endif
 	#include <premultiplied_alpha_fragment>
 }
-`;
+`.replace(/TEX_RS/, TEX_TILE.map(s => (Math.round(1024 / s) / 1024).toFixed(8)).join(', ')).replace(/TEX_N/g, String(TEX_N));
+
+function hsl(c) {
+    const { r, g, b } = c, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    const s = d < 1e-5 ? 0 : d / (1 - Math.abs(2 * l - 1) || 1);
+    let h = 0;
+    if (d > 1e-5) h = (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
+    return [h, s, l];
+}
 
 // sifat permukaan ditebak dari warna & tipe; material boleh menimpa lewat userData.surf
 // [kilap, logam, aus/bevel, kotor]
 export function surfaceOf(m) {
     if (m.userData && m.userData.surf) return m.userData.surf;
-    const c = m.color;
-    const r = c ? c.r : 0.5, g = c ? c.g : 0.5, b = c ? c.b : 0.5;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
-    const s = d < 1e-5 ? 0 : d / (1 - Math.abs(2 * l - 1) || 1);
-    let h = 0;
-    if (d > 1e-5) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h /= 6;
+    const [h, s, l] = m.color ? hsl(m.color) : [0, 0, 0.5];
     let gloss = 0.4, metal = 0.12, wear = 0.55, grime = 0.55;
     if (s < 0.24) { metal = l < 0.62 ? 0.5 : 0.12; gloss = l < 0.62 ? 0.52 : 0.42; }
     else if (h > 0.17 && h < 0.46) { gloss = 0.2; metal = 0; wear = 0; grime = 0.35; }
@@ -494,29 +579,79 @@ export function surfaceOf(m) {
     if (m.map) { metal = 0; wear = 0.12; gloss = Math.min(gloss, 0.34); grime = 0.4; }
     if (m.flatShading) { wear = 0; }
     if (m.transparent) { wear = Math.min(wear, 0.2); grime *= 0.4; gloss = Math.max(gloss, 0.62); }
+    const q = MATTE[layersOf(m)[0]];
+    if (q) { gloss = q[0]; metal = q[1]; if (q[2] !== undefined) wear = q[2]; }
     return [gloss, metal, wear, grime];
 }
+// bahan yang pasti bukan logam mengkilap, apa pun warnanya
+const MATTE = {
+    [TEX.concrete]: [0.3, 0], [TEX.plaster]: [0.3, 0], [TEX.asphalt]: [0.3, 0], [TEX.paver]: [0.3, 0],
+    [TEX.wood]: [0.3, 0], [TEX.fabric]: [0.18, 0, 0.1], [TEX.rubber]: [0.34, 0], [TEX.roof]: [0.3, 0], [TEX.leaf]: [0.3, 0, 0],
+    [TEX.bark]: [0.16, 0, 0], [TEX.cloth]: [0.2, 0, 0.12], [TEX.brick]: [0.24, 0], [TEX.facade]: [0.3, 0, 0.2], [TEX.grass]: [0.2, 0, 0], [TEX.soil]: [0.16, 0, 0],
+};
 
-// pola lantai/tanah untuk bidang besar mendatar:
-// 1 pelat beton, 2 aspal, 3 rumput, 4 tanah, 5 air, 0 polos
+// pola bidang mendatar yang lebar: 1 beton, 2 aspal, 3 rumput, 4 tanah, 5 air, 0 polos
 export function kindOf(m) {
     if (m.userData && m.userData.kind !== undefined) return m.userData.kind;
     if (m.map || m.transparent || !m.color) return 0;
-    const { r, g, b } = m.color, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
-    const s = mx - mn < 1e-5 ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1) || 1);
+    const { r, g, b } = m.color, mx = Math.max(r, g, b), [, s, l] = hsl(m.color);
     if (g === mx && s > 0.16) return 3;
     if (b === mx && s > 0.34) return 0;
     if (s < 0.3) return l < 0.36 ? 2 : 1;
     return r === mx && l < 0.5 ? 4 : 1;
 }
+const TOP = [-1, TEX.concrete, TEX.asphalt, TEX.grass, TEX.soil, TEX.water];
+const BY_HEX = {
+    0x161618: TEX.rubber, 0x6b4a29: TEX.wood, 0x8a8378: TEX.concrete, 0x3a4046: TEX.panel, 0x23262b: TEX.paint,
+    0x7c848c: TEX.steel, 0xb8b2a6: TEX.plaster, 0xd8d2c4: TEX.paint, 0x3e6b2a: TEX.leaf,
+};
+const id = (v) => typeof v === 'string' ? TEX[v] : v;
+
+// lapis tekstur [sisi, bidang datar lebar]. material memilih sendiri lewat
+// userData.tex / userData.top; selain itu ditebak dari token warnanya
+export function layersOf(m) {
+    const u = m.userData || {}, c = m.color;
+    let a = u.tex === undefined ? undefined : id(u.tex), top = u.top === undefined ? undefined : id(u.top);
+    const em = m.isMeshBasicMaterial ? c : m.emissive;
+    const ei = m.isMeshBasicMaterial ? (m.toneMapped === false ? 1 : 0) : m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity;
+    if (a === undefined && em && ei * Math.max(em.r, em.g, em.b) > 0.22 && em.r > em.b * 1.12 && em.g > em.r * 0.6 && em.b > em.r * 0.3) a = TEX.window;
+    // kaca jendela: warna layar mati tanpa pijar, atau berpijar hangat
+    if (a === undefined && !m.isMeshBasicMaterial && c && c.getHex && c.getHex() === 0x0d2320 && (!em || em.r >= em.b)) a = TEX.window;
+    if (a === undefined && !m.isMeshBasicMaterial && c) {
+        a = BY_HEX[c.getHex ? c.getHex() : -1];
+        if (a === undefined) {
+            const [h, s, l] = hsl(c);
+            if (s < 0.22) a = c.r > c.b + 0.012 ? (l < 0.12 ? TEX.paint : l < 0.6 ? TEX.concrete : TEX.plaster) : l < 0.12 ? TEX.paint : l < 0.42 ? TEX.panel : TEX.steel;
+            else if (h > 0.17 && h < 0.46 && s > 0.16) a = TEX.leaf;
+            else if (h > 0.05 && h < 0.13 && l < 0.42 && s < 0.6) a = TEX.wood;
+            else a = TEX.paint;
+        }
+    }
+    if (m.map && u.tex === undefined) a = -1;
+    if (a === undefined) a = -1;
+    if (top === undefined) { top = m.isMeshBasicMaterial || a === TEX.window ? -1 : u.tex !== undefined && u.kind === undefined ? a : TOP[kindOf(m)]; if (top < 0) top = a; }
+    return [a, top];
+}
+
+let bump = 1, fast = false;
+export const setGfxDetail = (b, f) => { bump = b; fast = !!f; };
 
 function surfHook(shader) {
-    shader.vertexShader = VERT;
-    shader.fragmentShader = lite ? '#define GFX_LITE\n' + FRAG : FRAG;
-    const s = surfaceOf(this);
+    const u = this.userData || {}, pre = (u.pack ? '#define GFX_PACK\n' : '') + (lite ? '#define GFX_LITE\n#define GFX_FAST\n' : fast ? '#define GFX_FAST\n' : '');
+    shader.vertexShader = pre + VERT;
+    shader.fragmentShader = pre + FRAG;
+    const s = surfaceOf(this), l = layersOf(this);
+    if (!this.isMeshLambertMaterial) Object.assign(shader.uniforms, {
+        specular: { value: new THREE.Color() }, shininess: { value: 30 }, roughness: { value: 1 }, metalness: { value: 0 },
+        roughnessMap: { value: null }, metalnessMap: { value: null }, bumpMap: { value: null }, bumpScale: { value: 1 },
+        normalMap: { value: null }, normalScale: { value: new THREE.Vector2(1, 1) },
+        displacementMap: { value: null }, envMapIntensity: { value: 1 },
+    });
     shader.uniforms.uG = gfxGlobals;
     shader.uniforms.uNz = noiseTex;
-    shader.uniforms.uKd = { value: kindOf(this) };
+    shader.uniforms.uTx = surfTex;
+    shader.uniforms.uLk = lookTex;
+    shader.uniforms.uLy = { value: new THREE.Vector3(l[0], l[1], bump) };
     shader.uniforms.uSf = { value: new THREE.Vector4(s[0], s[1], s[2], s[3]) };
 }
 
@@ -557,21 +692,51 @@ function lazyMatrices() {
     };
 }
 
+// phong dan standard memakai shader yang sama dengan lambert, jadi keduanya
+// didaftarkan sebagai lambert: satu set program, bukan tiga. peta normal dilepas
+// karena relief sudah datang dari lapis tekstur bahan.
+function oneLook(name) {
+    const fix = (m) => { m.type = 'MeshLambertMaterial'; m.defines = undefined; m.normalMap = null; m.normalMapType = -1; m.combine = 0; return m; };
+    THREE[name] = class extends THREE[name] {
+        constructor(params) { super(params); fix(this); }
+        copy(src) { return fix(super.copy(src)); }
+    };
+}
+
+// shader ini butuh webgl2 (tekstur berlapis); tanpa itu jalur lama three dipakai
+function hasGL2() {
+    if (typeof document === 'undefined' || typeof WebGL2RenderingContext === 'undefined') return false;
+    try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return false;
+        const x = gl.getExtension('WEBGL_lose_context');
+        if (x) x.loseContext();
+        return true;
+    } catch { return false; }
+}
+
 export function installGfx() {
-    if (installed || typeof THREE === 'undefined' || !THREE.ShaderChunk || !THREE.DataTexture) return false;
+    if (installed || typeof THREE === 'undefined' || !THREE.ShaderChunk || !THREE.DataTexture || !hasGL2()) return false;
     installed = true;
     noiseTex.value = buildNoise();
     lazyMatrices();
     const KEY = 'gfx-surf', KEYB = 'gfx-basic';
+    oneLook('MeshPhongMaterial');
+    oneLook('MeshStandardMaterial');
     for (const K of ['MeshLambertMaterial', 'MeshPhongMaterial', 'MeshStandardMaterial']) {
         const p = THREE[K].prototype;
         p.onBeforeCompile = surfHook;
-        p.customProgramCacheKey = () => KEY;
+        p.customProgramCacheKey = function () { return this.userData && this.userData.pack ? KEY + 'p' : KEY; };
     }
     // r128 tak mengenal flatShading pada lambert; shader ini mengenalnya
     THREE.MeshLambertMaterial.prototype.flatShading = false;
     THREE.MeshBasicMaterial.prototype.onBeforeCompile = basicHook;
     THREE.MeshBasicMaterial.prototype.customProgramCacheKey = () => KEYB;
+    // semua SkinnedMesh di game ini rig gabungan kaku: satu tulang per titik,
+    // 4 ketuk tekstur alih-alih 16
+    THREE.ShaderChunk.skinbase_vertex = '#ifdef USE_SKINNING\n\tmat4 boneMatX = getBoneMatrix( skinIndex.x );\n#endif\n';
+    THREE.ShaderChunk.skinning_vertex = '#ifdef USE_SKINNING\n\ttransformed = ( boneMatX * vec4( transformed, 1.0 ) ).xyz;\n#endif\n';
+    THREE.ShaderChunk.skinnormal_vertex = '#ifdef USE_SKINNING\n\tobjectNormal = mat3( boneMatX ) * objectNormal;\n#endif\n';
     // bayangan: 5 ketuk pcf bilinear murah menggantikan 17 ketuk bawaan
     THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
         /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,

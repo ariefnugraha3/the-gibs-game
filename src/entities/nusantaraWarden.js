@@ -15,7 +15,7 @@ import {
 } from '../utils/sfx.js';
 import { spawnGibs } from './gore.js';
 import { segPointDist2, clamp } from '../utils/math.js';
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import {
     buildNusantaraWardenDeath, resetNusantaraWardenDeath, beginNusantaraWardenDeath,
@@ -86,7 +86,7 @@ function projectileMeshTypes(root) {
 }
 
 function materials() {
-    return {
+    return dress({
         armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         armorDark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         plate: new THREE.MeshLambertMaterial({ color: 0x555c62 }),
@@ -107,7 +107,7 @@ function materials() {
         projectile: new THREE.MeshBasicMaterial({ color: PAL.amber, toneMapped: false }),
         attackCharge: new THREE.MeshBasicMaterial({ color: PAL.amber, transparent: true,
             opacity: .72, depthWrite: false, toneMapped: false }),
-    };
+    });
 }
 
 function buildLeg(parent, index, M) {
@@ -196,7 +196,7 @@ export function buildNusantaraWardenMesh() {
         mesh(hull, new THREE.BoxGeometry(13, 2.5, 16), i === 3 ? M.plate : M.armorDark,
             Math.cos(a) * 30, 20, Math.sin(a) * 30, 0, -a, 0, false, false);
     }
-    group.add(mergeObjectInPlace(hull));
+    group.add(mergeObjectInPlace(hull, { pack: false }));
 
     const legs = [];
     for (let i = 0; i < 6; i++) legs.push(buildLeg(group, i, M));

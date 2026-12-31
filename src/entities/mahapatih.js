@@ -17,7 +17,7 @@ import {
     beginMahapatihDeath, updateMahapatihDeath, mahapatihDeathDebug,
 } from './mahapatihDeath.js';
 import { segPointDist2, clamp } from '../utils/math.js';
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import {
     playSFX, hum, stopLoopSFX, sfxEnergySlash, sfxMeleeHit, sfxTankIncoming, sfxTankMG, sfxTankMortar, sfxTankBlast,
@@ -86,7 +86,7 @@ function axisDir(rot, v) {
 const xyz = v => ({ x: v.x, y: v.y, z: v.z });
 
 function mats() {
-    return {
+    return dress({
         armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         armorDark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         plate: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
@@ -100,7 +100,7 @@ function mats() {
         glass: new THREE.MeshLambertMaterial({ color: PAL.screenBg,
             emissive: PAL.techDim, emissiveIntensity: EMISSIVE_MAX * 0.18,
             transparent: true, opacity: 0.82 }),
-    };
+    });
 }
 
 /**
@@ -137,7 +137,7 @@ function buildSiegeWheel(M, sideX, index) {
         mesh(raw, new THREE.CylinderGeometry(0.7, 0.7, WHEEL_W + 2.2, 6), M.steel,
             0, Math.cos(a) * 5.2, Math.sin(a) * 5.2, 0, 0, Math.PI / 2);
     }
-    hub.add(mergeObjectInPlace(raw));
+    hub.add(mergeObjectInPlace(raw, { pack: false }));
     return { steer, hub, side: sideX, index, axleZ: AXLE_Z[index],
         steers: index === 0, baseY: WHEEL_R, bobPhase: index * 2.1 + (sideX > 0 ? 1.05 : 0) };
 }
@@ -246,8 +246,8 @@ export function buildMahapatihMesh(scale = 1) {
         sideBox(sx, M.steel, 0.9, 26, 0.9, side * 17, 48, -26);
     }
 
-    const hullL = mergeObjectInPlace(rawL); hullL.name = 'Welded-Siege-Armour-Port';
-    const hullR = mergeObjectInPlace(rawR); hullR.name = 'Welded-Siege-Armour-Starboard';
+    const hullL = mergeObjectInPlace(rawL, { pack: false }); hullL.name = 'Welded-Siege-Armour-Port';
+    const hullR = mergeObjectInPlace(rawR, { pack: false }); hullR.name = 'Welded-Siege-Armour-Starboard';
     shellL.add(hullL); shellR.add(hullR);
     const hull = hullL;   // kompatibilitas: rujukan lambung utama
 

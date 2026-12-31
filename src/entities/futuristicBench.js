@@ -6,27 +6,32 @@
 // Model lokal: lebar(x) 2, dalam(z) 0.5, tinggi 0.55, dasar kaki di y=0.
 // Warna mengikuti panduan gaya "GIBS 2045" (world/palette.js).
 
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
+import { slab } from '../utils/meshKit.js';
 
 export class Bench {
     constructor() {
         this.group = new THREE.Group();
         this.group.userData.name = "Bench";
-        const seatMat = new THREE.MeshLambertMaterial({ color: PAL.gunmetal });
-        const legMat = new THREE.MeshLambertMaterial({ color: PAL.ink });
-        // Papan dudukan
-        const seat = new THREE.Mesh(new THREE.BoxGeometry(2, 0.08, 0.5), seatMat);
-        seat.position.y = 0.51;
-        this.group.add(seat);
-        // 2 kaki panel di ujung (menapak lantai)
-        const legGeo = new THREE.BoxGeometry(0.1, 0.47, 0.44);
-        for (let i = -1; i <= 1; i += 2) {
-            const leg = new THREE.Mesh(legGeo, legMat);
-            leg.position.set(i * 0.85, 0.235, 0);
-            this.group.add(leg);
+        const seatMat = skin(new THREE.MeshLambertMaterial({ color: PAL.wood }), 'wood', [0.4, 0, 0.7, 0.5]);
+        const legMat = skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), -1, [0.5, 0.5, 0.6, 0.5]);
+        const mk = (geo, mat, x, y, z) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(x, y, z);
+            this.group.add(m);
+            return m;
+        };
+        const sl = (mat, ...a) => slab(this.group, mat, ...a);
+
+        for (const z of [-0.17, 0, 0.17]) sl(seatMat, 2, 0.07, 0.145, 0, 0.515, z, 0.03, 0.014);
+        for (const x of [-0.72, 0.72]) {
+            mk(new THREE.BoxGeometry(0.09, 0.05, 0.48), legMat, x, 0.455, 0);
+            mk(new THREE.BoxGeometry(0.09, 0.05, 0.48), legMat, x, 0.025, 0);
+            for (const z of [-0.19, 0.19]) mk(new THREE.BoxGeometry(0.07, 0.42, 0.05), legMat, x, 0.24, z);
         }
+        mk(new THREE.BoxGeometry(1.4, 0.05, 0.05), legMat, 0, 0.18, 0);
     }
-    update(t) { }   // statis (kompat API)
+    update(t) { }
 }
 
 /**

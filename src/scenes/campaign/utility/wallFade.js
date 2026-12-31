@@ -55,7 +55,7 @@ function bakeBuckets(boxes) {
             m.position.set(b.x, b.y, b.z);
             g.add(m);
         }
-        const welded = mergeObjectInPlace(g);
+        const welded = mergeObjectInPlace(g, { pack: false });
         const mesh = welded.children.find(o => o.isMesh) || welded.children[0];
         out.push({ mat, geo: mesh ? mesh.geometry : new THREE.BoxGeometry(1, 1, 1) });
     }
@@ -96,6 +96,14 @@ function placeMatrix(m4, x, y, z) {
     return m4;
 }
 
+// Kotak badan dinding. Muka atasnya mengambil petak polos dari peta, supaya strip
+// dan nat panel hanya ada di sisi dan puncak dinding terbaca menyambung.
+function wallBox(cell, wallH) {
+    const g = new THREE.BoxGeometry(cell, wallH, cell), uv = g.attributes && g.attributes.uv;
+    if (uv && uv.setXY) for (let i = 8; i < 12; i++) uv.setXY(i, 0.12 + uv.getX(i) * 0.26, 0.3 + uv.getY(i) * 0.26);
+    return g;
+}
+
 /**
  * Bangun dinding yang bisa memudar untuk satu stage.
  *   key       : kunci set occluder (utility/occlusion.js)
@@ -116,7 +124,7 @@ export function buildFadeableWalls({
     let details = 0;                     // jumlah panel kulit (statistik stage)
     const M4 = new THREE.Matrix4();
     const body = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(cell, wallH, cell), bodyMat, Math.max(1, cells.length));
+        wallBox(cell, wallH), bodyMat, Math.max(1, cells.length));
     const colors = [];
     cells.forEach((p, i) => {
         body.setMatrixAt(i, placeMatrix(M4, p.x, wallH / 2, p.z));
@@ -183,7 +191,7 @@ export function buildFadeableWalls({
         const bodyClone = bodyMat.clone();
         bodyClone.transparent = true;
         mats.push(bodyClone);
-        const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(cell, wallH, cell), bodyClone);
+        const bodyMesh = new THREE.Mesh(wallBox(cell, wallH), bodyClone);
         bodyMesh.position.y = wallH / 2;
         bodyMesh.receiveShadow = true;
         g.add(bodyMesh);

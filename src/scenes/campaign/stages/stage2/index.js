@@ -88,7 +88,7 @@ import {
     doorBlocksShot, doorClampShot,
 } from '../../utility/doors.js';
 import { buildStairwellUp, stairwellUpFootprint } from '../../utility/stairwell.js';
-import { buildLiftBank } from '../../utility/lift.js';
+import { buildLiftBank, placeLiftBank } from '../../utility/lift.js';
 import { buildCampaignCityscape, enterCityEnv } from '../../utility/cityscape.js';
 import { beginStageTransition, campaignJumpToStage } from '../../utility/transition.js';
 import { stage1Scene } from '../stage1/index.js';
@@ -790,8 +790,7 @@ export function buildWorld() {
     const liftZ2 = S2.z0 + 17.5 * S2.CELL;           // pusat z nook (rows 15-19)
     s2LiftPos = { x: liftWallX2 + 8, z: liftZ2 };    // titik peringatan (depan pintu) — spt stage 1
     const lift = buildLiftBank({ facing: 'east', H: S2.H, open: true, gap: 30 });
-    lift.position.set(liftWallX2, 0, liftZ2);
-    s2WorldRoot.add(lift);
+    placeLiftBank(S2_OCC, s2WorldRoot, lift, liftWallX2, liftZ2, S2.H);
 
     // --- Pencahayaan PER-RUANGAN: SELALU MENYALA (mekanisme "mati lampu" +
     // selubung hitam dihapus 2026-08-11, permintaan user) ---

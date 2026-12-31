@@ -86,7 +86,7 @@ import { CFG } from '../../../../core/config.js';
 import { scene } from '../../../../core/renderer.js';
 import { bullets, stats } from '../../../../core/state.js';
 import { segPointDist2, clamp } from '../../../../utils/math.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
 import {
     barrels, buildBarrelMesh, detonateBarrel, BARREL_RADIUS, BARREL_HEIGHT,
 } from '../../../../entities/barrels.js';
@@ -128,7 +128,7 @@ function cargoCount() { return CFG.campaign.stage8.barrelDropper.dropCount || 3;
 // telegraph-nya, bukan sekadar strip menyala.
 export function buildBarrelDropperMesh(scale = 7) {
     const group = new THREE.Group(); group.name = 'NUSA-Vulture-B';
-    const M = {
+    const M = dress({
         armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
@@ -141,7 +141,7 @@ export function buildBarrelDropperMesh(scale = 7) {
             emissiveIntensity: 0 }),
         drum: new THREE.MeshLambertMaterial({ color: PAL.steel }),
         drumTop: new THREE.MeshLambertMaterial({ color: PAL.amberDim }),
-    };
+    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
 
     // --- Sasis + kabin (menghadap +x, arah perjalanan, sama dgn Raven-K).
     mk(group, new THREE.BoxGeometry(6.60, 0.52, 2.30), M.dark, 0, 0.70, 0);

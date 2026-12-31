@@ -9,7 +9,7 @@
 // `map` (repeat diffuse) — jadi dibangun repeat 1,1 lalu ikut repeat diffuse.
 
 import { makeTexture, makeNormalMap, speckle } from '../../../utils/textures.js';
-import { PAL, EMISSIVE_MAX } from '../../../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../../../world/palette.js';
 
 const TEAL = '#2fb8a6';   // PAL.tech (aksen tech sipil)
 
@@ -17,30 +17,23 @@ const TEAL = '#2fb8a6';   // PAL.tech (aksen tech sipil)
 // Panel besar terang + nat gelap ber-bevel + garis nat TEAL menyala (grid saat
 // di-tile) — kesan ubin fasilitas dengan lampu tersembunyi di sela panel.
 function floorDiffuse(repX, repY) {
-    return makeTexture(128, 128, (g, w, h) => {
-        g.fillStyle = '#b2ab9d'; g.fillRect(0, 0, w, h);                       // dasar abu hangat TERANG
-        speckle(g, w, h, ['#b8b1a3', '#aaa294', '#bdb6a8', '#a49d8f'], 220, 1, 3);
-        g.fillStyle = 'rgba(202,194,182,0.45)';                                // panel dalam sedikit lebih terang
-        g.fillRect(5, 5, w - 10, h - 10);
-        // nat panel gelap (tepi atas & kiri -> jadi grid saat di-tile)
-        g.fillStyle = '#6b665c';
-        g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
-        // sorot bevel terang tepat di dalam nat
-        g.fillStyle = 'rgba(233,227,214,0.55)';
-        g.fillRect(0, 3, w, 1); g.fillRect(3, 0, 1, h);
-        // garis nat TEAL (tepi bawah & kanan -> grid menyala kontinu saat di-tile)
-        g.fillStyle = 'rgba(47,184,166,0.5)';
-        g.fillRect(0, h - 2, w, 2); g.fillRect(w - 2, 0, 2, h);
-        // baut kecil di sudut (detail)
-        g.fillStyle = 'rgba(60,58,52,0.5)';
-        for (const [bx, by] of [[10, 10], [w - 10, 10], [10, h - 10]]) { g.beginPath(); g.arc(bx, by, 1.6, 0, 6.283); g.fill(); }
+    return makeTexture(256, 256, (g, w, h) => {
+        g.fillStyle = '#aaa396'; g.fillRect(0, 0, w, h);
+        speckle(g, w, h, ['#b0a99c', '#a39c8f', '#b4ada0', '#9d968a'], 260, 1, 4);
+        const sh = g.createLinearGradient(0, 0, w, h);                        // ubin sedikit cembung
+        sh.addColorStop(0, 'rgba(236,230,218,0.22)'); sh.addColorStop(1, 'rgba(70,66,58,0.16)');
+        g.fillStyle = sh; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#5d584f'; g.fillRect(0, 0, w, 4); g.fillRect(0, 0, 4, h);   // nat
+        g.fillStyle = 'rgba(238,232,220,0.5)'; g.fillRect(4, 4, w - 4, 2); g.fillRect(4, 4, 2, h - 4);
+        g.fillStyle = 'rgba(66,62,55,0.4)'; g.fillRect(4, h - 5, w, 2); g.fillRect(w - 5, 4, 2, h);
+        g.fillStyle = 'rgba(47,184,166,0.42)'; g.fillRect(0, h - 3, w, 3); g.fillRect(w - 3, 0, 3, h);
     }, repX, repY);
 }
 // Mask emissive lantai: hanya garis nat TEAL yang menyala (dim).
 function floorEmissive() {
-    return makeTexture(128, 128, (g, w, h) => {
+    return makeTexture(256, 256, (g, w, h) => {
         g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#e6fbf5'; g.fillRect(0, h - 2, w, 2); g.fillRect(w - 2, 0, 2, h);
+        g.fillStyle = '#a9cfc7'; g.fillRect(0, h - 3, w, 3); g.fillRect(w - 3, 0, 3, h);
     }, 1, 1);
 }
 export function buildInteriorFloorMat(repX, repY) {
@@ -48,42 +41,43 @@ export function buildInteriorFloorMat(repX, repY) {
     // memantulkan sorot lampu / silau (permintaan user 2026-07-18). Aksen teal
     // tetap dari emissiveMap (self-illum, bukan pantulan). NormalMap dihapus agar
     // nat tak menangkap kilau terang; kedalaman cukup dari nat gelap di diffuse.
-    return new THREE.MeshLambertMaterial({
+    const m = new THREE.MeshLambertMaterial({
         map: floorDiffuse(repX, repY),
         emissiveMap: floorEmissive(),
         emissive: new THREE.Color(PAL.tech),
         emissiveIntensity: Math.min(EMISSIVE_MAX, 0.4),
     });
+    skin(m, 'terrazzo', [0.5, 0, 0, 0.5]);
+    return m;
 }
 
 // =====================  DINDING  =====================
 // Panel vertikal abu hangat terang + rim atas terang (siluet dari atas) + STRIP
 // TEAL menyala di dekat puncak (terlihat dari kamera top-down oblique).
-const STRIP_Y = 22, STRIP_H = 5;   // posisi strip di kanvas (dekat PUNCAK dinding)
+const STRIP_Y = 40, STRIP_H = 7;   // posisi strip di kanvas 256 (dekat PUNCAK dinding)
 function wallDiffuse() {
-    return makeTexture(128, 128, (g, w, h) => {
-        g.fillStyle = '#918b7f'; g.fillRect(0, 0, w, h);                       // dasar abu hangat TERANG
-        speckle(g, w, h, ['#978f83', '#8a8276', '#9c968a', '#847d71'], 150, 1, 4);
-        // rim atas terang (bibir dinding = terlihat jelas dari atas)
-        g.fillStyle = 'rgba(206,199,186,0.7)'; g.fillRect(0, 0, w, 6);
-        g.fillStyle = 'rgba(40,38,34,0.6)'; g.fillRect(0, 6, w, 1);
-        // nat panel vertikal (3 panel per sel)
-        g.fillStyle = 'rgba(46,44,40,0.55)';
-        g.fillRect((w / 3 | 0) - 1, 8, 2, h - 8); g.fillRect((2 * w / 3 | 0) - 1, 8, 2, h - 8);
-        g.fillStyle = 'rgba(196,190,178,0.35)';                                // sorot di sisi nat
-        g.fillRect((w / 3 | 0) + 1, 8, 1, h - 8); g.fillRect((2 * w / 3 | 0) + 1, 8, 1, h - 8);
-        // STRIP TEAL menyala dekat puncak + housing gelap
-        g.fillStyle = '#1c2b28'; g.fillRect(0, STRIP_Y - 2, w, STRIP_H + 4);
+    return makeTexture(256, 256, (g, w, h) => {
+        g.fillStyle = '#96907f'; g.fillRect(0, 0, w, h);
+        speckle(g, w, h, ['#9b9585', '#8f8979', '#a09a8b', '#8a8475'], 200, 2, 6);
+        const ao = g.createLinearGradient(0, 0, 0, h);                        // bagian bawah lebih kotor
+        ao.addColorStop(0, 'rgba(255,250,238,0.16)'); ao.addColorStop(0.45, 'rgba(0,0,0,0)'); ao.addColorStop(1, 'rgba(30,26,20,0.42)');
+        g.fillStyle = ao; g.fillRect(0, 0, w, h);
+        g.fillStyle = 'rgba(214,207,194,0.6)'; g.fillRect(0, 0, w, 10);       // bibir atas
+        g.fillStyle = 'rgba(36,33,29,0.6)'; g.fillRect(0, 10, w, 2);
+        g.fillStyle = 'rgba(40,37,32,0.5)'; g.fillRect(w / 2 - 1, 60, 3, h - 100);   // satu nat panel
+        g.fillStyle = 'rgba(222,216,203,0.35)'; g.fillRect(w / 2 + 2, 60, 2, h - 100);
+        g.fillStyle = '#23292a'; g.fillRect(0, STRIP_Y - 5, w, STRIP_H + 10); // rumah lampu
         g.fillStyle = TEAL; g.fillRect(0, STRIP_Y, w, STRIP_H);
-        g.fillStyle = 'rgba(220,255,248,0.5)'; g.fillRect(0, STRIP_Y + 1, w, 1);
-        // baut di baris panel
-        g.fillStyle = 'rgba(56,54,48,0.6)';
-        for (const bx of [10, w / 2, w - 10]) { g.beginPath(); g.arc(bx, h - 12, 2, 0, 6.283); g.fill(); }
+        g.fillStyle = '#4b483f'; g.fillRect(0, h - 40, w, 40);                // plin baja di kaki dinding
+        g.fillStyle = 'rgba(200,194,180,0.4)'; g.fillRect(0, h - 40, w, 3);
+        g.fillStyle = 'rgba(20,18,15,0.7)'; g.fillRect(0, h - 5, w, 5);
+        g.fillStyle = 'rgba(24,22,18,0.7)';
+        for (const bx of [22, w / 2 - 22, w / 2 + 22, w - 22]) { g.beginPath(); g.arc(bx, h - 21, 3.4, 0, 6.283); g.fill(); }
     }, 1, 1);
 }
 // Mask emissive dinding: hanya STRIP TEAL yang menyala.
 function wallEmissive() {
-    return makeTexture(128, 128, (g, w, h) => {
+    return makeTexture(256, 256, (g, w, h) => {
         g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
         g.fillStyle = '#eafff9'; g.fillRect(0, STRIP_Y, w, STRIP_H);
     }, 1, 1);
@@ -92,12 +86,12 @@ function wallHeight(g, w, h) {
     g.fillStyle = 'rgb(150,150,150)'; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgb(180,180,180)'; g.fillRect(0, 0, w, 6);                  // rim atas menonjol
     g.fillStyle = 'rgb(92,92,92)';                                            // nat & alur strip = turun
-    g.fillRect((w / 3 | 0) - 1, 8, 2, h - 8); g.fillRect((2 * w / 3 | 0) - 1, 8, 2, h - 8);
-    g.fillRect(0, STRIP_Y - 2, w, STRIP_H + 4);
+    g.fillRect(w / 2 - 1, 30, 2, h - 50);
+    g.fillRect(0, STRIP_Y / 2 - 2, w, STRIP_H / 2 + 4);
 }
 
 export function buildInteriorWallMat() {
-    return new THREE.MeshPhongMaterial({
+    const m = new THREE.MeshPhongMaterial({
         map: wallDiffuse(),
         normalMap: makeNormalMap(128, 128, wallHeight, 2),
         emissiveMap: wallEmissive(),
@@ -105,4 +99,6 @@ export function buildInteriorWallMat() {
         emissiveIntensity: Math.min(EMISSIVE_MAX, 0.7),
         shininess: 18, specular: 0x24262a,
     });
+    skin(m, 'plaster', [0.34, 0, 0.3, 0.6]);
+    return m;
 }

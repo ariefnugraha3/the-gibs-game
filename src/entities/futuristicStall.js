@@ -8,16 +8,17 @@
 // dasar counter di y=0 (muka kios = +z).
 // Warna mengikuti panduan gaya "GIBS 2045" (world/palette.js).
 
-import { PAL } from '../world/palette.js';
+import { PAL, skin } from '../world/palette.js';
+import { slab } from '../utils/meshKit.js';
 
 export class Stall {
     constructor() {
         this.group = new THREE.Group();
         this.group.userData.name = "Stall";
-        const counterMat = new THREE.MeshLambertMaterial({ color: PAL.gunmetal });
-        const woodMat = new THREE.MeshLambertMaterial({ color: PAL.wood });
+        const counterMat = skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'corrugated', [0.4, 0.3, 0.7, 0.7]);
+        const woodMat = skin(new THREE.MeshLambertMaterial({ color: PAL.wood }), 'wood', [0.45, 0, 0.7, 0.4]);
         const postMat = new THREE.MeshLambertMaterial({ color: PAL.steel });
-        const roofMat = new THREE.MeshLambertMaterial({ color: PAL.ink });
+        const roofMat = skin(new THREE.MeshLambertMaterial({ color: PAL.hazard }), 'cloth', [0.2, 0, 0, 0.6]);
         const signMat = new THREE.MeshLambertMaterial({ color: PAL.screenBg, emissive: PAL.tech, emissiveIntensity: 0.7 });
 
         const mk = (geo, mat, x, y, z) => {
@@ -28,7 +29,7 @@ export class Stall {
         };
 
         mk(new THREE.BoxGeometry(2.0, 0.9, 0.9), counterMat, 0, 0.45, 0);     // counter (dasar y=0)
-        mk(new THREE.BoxGeometry(2.1, 0.06, 1.0), woodMat, 0, 0.93, 0);       // top kayu
+        slab(this.group, woodMat, 2.1, 0.07, 1.0, 0, 0.93, 0, 0.06, 0.02);       // top kayu
         // 4 tiang baja di sudut, dari lantai sampai atap
         const postGeo = new THREE.BoxGeometry(0.07, 1.96, 0.07);
         for (const x of [-0.95, 0.95]) for (const z of [-0.5, 0.5]) {

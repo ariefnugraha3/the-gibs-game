@@ -14,9 +14,10 @@
 // roundabout islands, the blockade barriers, and the fabricators and weapon
 // vehicles standing on the asphalt.
 
+import { markScatter } from '../../../../core/viewlist.js';
 import { scene } from '../../../../core/renderer.js';
 import { CFG, CAMP_M } from '../../../../core/config.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, skin, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { addMergedStaticShadowAware } from '../../../../utils/meshBatch.js';
 import {
     weldOccluder, updateStageOccluders, resetStageOccluders, occlusionDebug,
@@ -140,15 +141,16 @@ const semantic = new Map();
 const lights = [];
 const mats = {};
 
+const SKIN = [[/runk/, 'bark'], [/eaf/, 'leaf'], [/Lawn/, 'grass'], [/civicGlass/, 'window'], [/civicSolar/, 'panel']];
 function material(name, color, opts = {}) {
-    if (!mats[name]) mats[name] = new THREE.MeshLambertMaterial({
+    if (!mats[name]) mats[name] = skin(new THREE.MeshLambertMaterial({
         color, emissive: opts.emissive || 0,
         emissiveIntensity: Math.min(EMISSIVE_MAX, opts.emissiveIntensity || 0),
         transparent: !!opts.transparent,
         opacity: opts.opacity == null ? 1 : opts.opacity,
         depthWrite: opts.depthWrite == null ? true : !!opts.depthWrite,
-        flatShading: opts.flatShading == null ? true : !!opts.flatShading,
-    });
+        flatShading: !!opts.flatShading,
+    }), (SKIN.find(s => s[0].test(name)) || [])[1]);
     return mats[name];
 }
 function hash(i, salt = 0) {
@@ -732,7 +734,7 @@ function buildRoundabouts() {
             mesh(g, new THREE.CylinderGeometry(1.6, 2.4, 22, 6),
                 material('islandTrunk', PAL.wood),
                 R.x + Math.cos(a) * r, 25, R.z + Math.sin(a) * r);
-            mesh(g, new THREE.DodecahedronGeometry(1, 0),
+            mesh(g, crownGeometry(1.1, 2.2, t),
                 material('islandLeaf', PAL.leaf),
                 R.x + Math.cos(a) * r, 42, R.z + Math.sin(a) * r,
                 0, a, 0, false, false).scale.set(13, 9, 13);
@@ -1012,7 +1014,7 @@ function buildForest() {
     for (const batch of [trunk, lower, upper]) {
         batch.count = n; batch.instanceMatrix.needsUpdate = true;
         batch.castShadow = false; batch.receiveShadow = false;
-        root.add(batch); instancedNodes++;
+        root.add(batch); markScatter(batch); instancedNodes++;
     }
     treeCount = n; rawMeshes += 3;
     count('city-tree', n);

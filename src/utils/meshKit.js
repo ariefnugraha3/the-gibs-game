@@ -120,6 +120,23 @@ export function prism(g, mat, pts, depth, pos, rot, bevel = 0.08, axis = 'z') {
     return place(g, finish(t, 20), mat, pos, rot);
 }
 
+// balok bersudut tumpul; geometri dipakai ulang per ukuran
+const slabs = new Map();
+export function slab(g, mat, w, h, d, x, y, z, r = 0.12, bevel = 0.04, rot) {
+    const key = [w, h, d, r, bevel].join();
+    let geo = slabs.get(key);
+    if (!geo) {
+        const a = w / 2, b = d / 2, k = r * 0.3, pts = [];
+        for (const [sx, sz, f] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 0], [1, -1, 1]]) {
+            const c = [[sx * a, sz * (b - r)], [sx * (a - k), sz * (b - k)], [sx * (a - r), sz * b]];
+            for (const p of f ? c.reverse() : c) pts.push({ x: p[0], y: p[1] });
+        }
+        geo = prism(new THREE.Group(), mat, pts, h, null, null, Math.min(bevel, h * 0.45), 'y').geometry;
+        slabs.set(key, geo);
+    }
+    return place(g, geo, mat, v3(x, y, z), rot);
+}
+
 // prof: [r, y] dari bawah ke atas menyusuri kulit luar; r=0 menutup ujung
 export function lathe(g, mat, prof, seg = 12, pos, rot, crease = 50) {
     const t = [];

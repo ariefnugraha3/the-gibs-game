@@ -9,7 +9,7 @@ import { godMode } from './core/state.js';
 import { setMode, configurePlayer, isPaused, isGameOver, highScore, cinematicActive } from './core/state.js';
 import {
     initRenderer, initQualityUI, scene, camera, viewCam, renderer, composer, postFxOn,
-    followViewCam, camFocusPos, governFrame
+    followViewCam, camFocusPos, governFrame, QUALITY, qualityTier
 } from './core/renderer.js';
 import {
     initGrain, bestScoreEl, showFatal,
@@ -28,6 +28,9 @@ import {
 import { tickMotes } from './core/particles.js';
 import { setLook, tickLook, activeLook } from './world/looks.js';
 import { setRigCull } from './utils/rigBatch.js';
+import { setViewGround } from './core/viewlist.js';
+import { syncLooks } from './core/looktable.js';
+import { prelink, prelinkDone } from './core/prelink.js';
 import { updateWorldDecor } from './world/decor.js';
 import { createSky, createEmbers, updateEmbers } from './world/sky.js';
 import { initEffects } from './entities/effects.js';
@@ -127,6 +130,9 @@ function startPrologueLoadingTicker() {
     return () => { on = false; };
 }
 
+// lampu titik yang sudah ada di adegan (kolam + ledakan); kilat moncong menyusul
+const sceneLampCount = () => scene.children.reduce((n, o) => n + (o.isPointLight ? 1 : 0), 0);
+
 export async function startGame(mode, opts = {}) {
     let stopPrologueTicker = null;
     try {
@@ -160,6 +166,7 @@ export async function startGame(mode, opts = {}) {
         createBaseLights(scene);   // ambient/hemi/dir(bayangan)/rim — dipakai semua scene
         initQualityUI();           // baris tombol kualitas (butuh dirLight sudah ada)
         initEffects(scene);        // pool lampu ledakan + pool sprite darah
+        prelink(renderer, viewCam, sceneLampCount() + 1, renderer.shadowMap.enabled && QUALITY[qualityTier].shadow > 0);
         initGore(scene);           // pool gib + genangan darah (mayat pakai mesh robot)
         createSky(scene);          // kubah langit + bulan (ikut player)
         await loadingStep(30, 'Building the world…');
@@ -225,6 +232,7 @@ export async function startGame(mode, opts = {}) {
         // ke `survivalScene` (Wave 1) di akhir. Survival tak punya "Continue",
         // jadi selalu diputar; restart setelah mati TIDAK memutarnya lagi
         // (resetGame memakai activeScene = survivalScene).
+        await prelinkDone();
         if (mode !== 'campaign') setScene(survivalIntroScene);
         else if (playIntro) setScene(introScene);
         else {
@@ -283,6 +291,8 @@ export function updateLook(T = 0) {
     tickLook(T, f.x, f.z, camera.position);
     updateLightPool(f.x, f.z, composer && composer.lights);
     setRigCull(f.x, f.z, activeLook().reach);
+    setViewGround(camera.position.y - 14);
+    syncLooks();
     tickMotes(T, f.x, f.y - 11, f.z, activeLook().air);
 }
 

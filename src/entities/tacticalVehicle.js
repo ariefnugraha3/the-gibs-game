@@ -6,7 +6,7 @@
 // dashboard rute, dan dudukan senjata kosong. Tidak ada PointLight; seluruh
 // animasi hanya mengubah transform/material yang sudah dibuat.
 
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
 import { makeTexture } from '../utils/textures.js';
 import { batchRig } from '../utils/rigBatch.js';
@@ -59,7 +59,7 @@ function mk(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
  */
 export function buildTacticalVehicleMesh(scale = 7, bodyColor = null) {
     const group = new THREE.Group(); group.name = 'GrdLTV45';
-    const M = {
+    const M = dress({
         body: new THREE.MeshLambertMaterial({ color: bodyColor ?? PAL.gunmetal }),
         panel: new THREE.MeshLambertMaterial({ color: PAL.panel }),
         ink: new THREE.MeshLambertMaterial({ color: PAL.ink }),
@@ -75,7 +75,7 @@ export function buildTacticalVehicleMesh(scale = 7, bodyColor = null) {
             emissiveIntensity: 0 }),
         dash: new THREE.MeshLambertMaterial({ color: PAL.screenBg, emissive: PAL.techDim,
             emissiveIntensity: 0, map: dashboardTexture() }),
-    };
+    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
 
     // Chassis dan lapisan armor miring. Bentuk tetap proporsional dan mudah
     // dibaca dari kamera top-down, tanpa detail mikro yang boros draw call.

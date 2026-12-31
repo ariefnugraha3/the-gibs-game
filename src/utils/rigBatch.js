@@ -3,7 +3,8 @@
 // dan warna materialnya tetap berlaku) tetapi tidak digambar sendiri.
 // tekstur tulang memuat matriks per tulang + warna/emisif per material.
 
-import { surfaceOf, gfxReady } from '../core/gfx.js';
+import { gfxReady } from '../core/gfx.js';
+import { writeLook, writeSurf } from '../core/looktable.js';
 
 const HIDDEN_LAYER = 30;
 const geoCache = new Map();
@@ -35,7 +36,7 @@ export function canBatchRig() {
 }
 
 function eligible(o, opts) {
-    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.noBatch || o.userData.batched) return false;
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.noBatch || (o.material && o.material.userData && o.material.userData.pack) || o.userData.batched) return false;
     const m = o.material;
     if (!m || Array.isArray(m) || m.map || m.normalMap || m.emissiveMap || m.alphaMap || m.vertexColors) return false;
     if (m.transparent || m.wireframe || m.depthTest === false || m.depthWrite === false) return false;
@@ -92,17 +93,6 @@ function mergeParts(parts, bone, look, bake) {
     return out;
 }
 
-const surfPack = new WeakMap();
-function packSurf(m) {
-    let v = surfPack.get(m);
-    if (v === undefined) {
-        const q = surfaceOf(m);
-        v = Math.min(0.98, q[0]) + Math.min(9, Math.round(q[1] * 10));
-        surfPack.set(m, v);
-    }
-    return v;
-}
-
 let _inv = null, _m = null, _box = null, _b2 = null;
 const hiddenUpTo = (o, root) => { for (let q = o; q && q !== root; q = q.parent) if (!q.visible) return true; return false; };
 
@@ -149,7 +139,7 @@ export function batchRig(root, opts = {}) {
     }
     const N = bones.length, M = looks.length;
     let S = 4;
-    while (S * S < N * 4 + M * 2) S *= 2;
+    while (S * S < N * 4 + M * 3) S *= 2;
     const data = new Float32Array(S * S * 4);
     const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
@@ -167,7 +157,7 @@ export function batchRig(root, opts = {}) {
     skel.boneTextureSize = S;
     skel.boneMatrices = data;
     let dirty = false;
-    const put = (i, v) => { v = Math.fround(v); if (data[i] !== v) { data[i] = v; dirty = true; } };
+    const seen = new Array(M).fill(null);
     skel.update = function () {
         const w = root.matrixWorld.elements;
         if (!opts.far && Math.abs(w[12] - cull.x) + Math.abs(w[14] - cull.z) > cull.r) return;
@@ -184,17 +174,11 @@ export function batchRig(root, opts = {}) {
         }
         let alpha = 1;
         for (let i = 0; i < M; i++) {
-            const m = rigid ? looks[i] : parts[i].material, c = (S * S - 2 * (i + 1)) * 4;
-            const basic = m.isMeshBasicMaterial, col = m.color, em = m.emissive;
-            const ei = m.emissiveIntensity === undefined ? 1 : m.emissiveIntensity;
+            const m = rigid ? looks[i] : parts[i].material, c = (S * S - 3 * (i + 1)) * 4;
             const op = m.transparent ? m.opacity : 1;
             if (op < alpha) alpha = op;
-            const bk = (m.toneMapped === false ? 1.15 : 0.6) * (m.transparent ? 1 : m.opacity);
-            put(c, basic ? 0 : col.r); put(c + 1, basic ? 0 : col.g); put(c + 2, basic ? 0 : col.b); put(c + 3, op);
-            put(c + 4, basic ? col.r * bk : em ? em.r * ei : 0);
-            put(c + 5, basic ? col.g * bk : em ? em.g * ei : 0);
-            put(c + 6, basic ? col.b * bk : em ? em.b * ei : 0);
-            put(c + 7, basic ? 0.2 : packSurf(m));
+            if (seen[i] !== m) { seen[i] = m; writeSurf(data, c, m); dirty = true; }
+            if (writeLook(data, c, m)) dirty = true;
         }
         const mt = alpha < 0.999 ? (dbl ? mats.fade2 : mats.fade) : (dbl ? mats.solid2 : mats.solid);
         if (mesh.material !== mt) mesh.material = mt;
@@ -235,7 +219,7 @@ export function batchRig(root, opts = {}) {
     }
     let exposed = !ghost;
     const rec = {
-        mesh, parts, tex, geo,
+        mesh, parts, tex, geo, cull: opts.cull !== false && !opts.far,
         expose() {
             if (exposed) return;
             exposed = true;

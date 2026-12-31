@@ -55,3 +55,27 @@ export const RESERVED_HEX = [0xff2020, 0x2eff6a];
 
 // Neon terlarang (aturan #2) — smoke test menegakkan ini.
 export const FORBIDDEN_HEX = [0x00ffff, 0xff00ff];
+
+// Tetapkan bahan sebuah material: lapis tekstur (core/surfaces.js), sifat
+// [kilap, logam, aus, kotor], dan bila perlu lapis untuk bidang datar lebar.
+export function skin(m, tex, surf, top) {
+    const u = m.userData || (m.userData = {});
+    if (tex !== undefined) u.tex = tex;
+    if (surf) u.surf = surf;
+    if (top !== undefined) u.top = top;
+    return m;
+}
+
+// seluruh bahan sebuah kendaraan/mesin sekaligus: logam bercat, bukan beton atau plester
+export function dress(M, tex = 'panel', surf = [0.5, 0.42, 0.4, 0.6]) {
+    for (const m of Object.values(M)) {
+        if (!m || !m.color || m.isMeshBasicMaterial || m.transparent || m.map) continue;
+        const e = m.emissive, c = m.color.getHex ? m.color.getHex() : 0;
+        if ((m.userData && m.userData.tex !== undefined) || c === PAL.screenBg || c === PAL.wood || (e && Math.max(e.r, e.g, e.b) > 0)) continue;
+        if (c === PAL.rubber) skin(m, 'rubber', [0.34, 0, 0, 0.6]);
+        else if (c === PAL.steel) skin(m, 'steel', [0.58, 0.65, 0.4, 0.5]);
+        else if (c === PAL.ink) skin(m, 'paint', [0.5, 0.35, 0.4, 0.5]);
+        else skin(m, tex, surf);
+    }
+    return M;
+}

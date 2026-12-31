@@ -8,7 +8,6 @@ export const fireSprites = [];   // pijar api gedung terbakar (billboard aditif)
 
 export let flameLight = null, flameGlow = null;   // api Monas (survival)
 export let burningMat = null;                     // fasad gedung terbakar
-export let waterTex = null;                       // riak air (offset dianimasikan)
 export let skyDome = null;                        // kubah langit + bulan (ikut player)
 // CATATAN 2026-08-11: `s1FlickerLight`/`setS1FlickerLight` (kedip lampu aula
 // campaign stage 1) DIHAPUS bersama mekanisme "mati lampu" stage 1-3 —
@@ -17,7 +16,6 @@ export let skyDome = null;                        // kubah langit + bulan (ikut 
 export const setFlameLight = (l) => { flameLight = l; };
 export const setFlameGlow = (g) => { flameGlow = g; };
 export const setBurningMat = (m) => { burningMat = m; };
-export const setWaterTex = (t) => { waterTex = t; };
 export const setSkyDome = (d) => { skyDome = d; };
 
 export function updateWorldDecor(dt, T, camera) {
@@ -39,5 +37,4 @@ export function updateWorldDecor(dt, T, camera) {
         j.scale.y = 1 + Math.sin(T * 2.2 + i * 2.1) * 0.12;
         j.scale.x = j.scale.z = 1 + Math.sin(T * 3.1 + i) * 0.05;
     }
-    if (waterTex) { waterTex.offset.x = T * 0.018; waterTex.offset.y = T * 0.011; }
 }

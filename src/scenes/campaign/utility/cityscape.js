@@ -15,6 +15,7 @@
 // stage 4 outdoor tetap pakai kubah apokaliptik global). Satu sesi = satu mode
 // (startGame sekali), jadi survival tak terpengaruh.
 
+import { markScatter } from '../../../core/viewlist.js';
 import { scene } from '../../../core/renderer.js';
 import { makeTexture, speckle } from '../../../utils/textures.js';
 import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../world/facades.js';
@@ -140,6 +141,7 @@ export function buildCampaignCityscape(cx, cz, hx, hz, opts = {}) {
     if (inst.instanceMatrix) inst.instanceMatrix.needsUpdate = true;
     inst.frustumCulled = false;
     root.add(inst);
+    markScatter(inst);
     return { root, groundY: GY, buildings: list.length, trees: N, corridor, corridorHits };
 }
 

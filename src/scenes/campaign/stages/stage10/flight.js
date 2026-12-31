@@ -32,7 +32,7 @@ import {
     STAGE10_FLIGHT_KEY, S10_FLIGHT_X, S10_FLIGHT_START_Z, GROUND_KINDS, S10_CAM_HEIGHT,
     S10_FLIGHT_BOUNDS,
     ensureStage10FlightWorld, stage10FlightWorld, stage10FlightWorldDebug,
-    setCoastShoreline,
+    setCoastShoreline, syncRoundBatch,
 } from './flightWorld.js';
 import { fxExplosion, particlesReady } from '../../../../core/particles.js';
 
@@ -2113,6 +2113,7 @@ function updatePlayerRounds(dt) {
         if (hit || b.life <= 0) { resetPoolItem(b); continue; }
         cullOffScreen(b);
     }
+    syncRoundBatch();
 }
 
 function updateEnemyProjectiles(dt) {

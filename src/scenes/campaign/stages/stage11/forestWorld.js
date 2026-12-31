@@ -2,9 +2,10 @@
 // Dense repetition is instanced; only route-side hero trees remain individual
 // so the shared occlusion system can fade them without hiding a whole forest.
 
+import { markScatter } from '../../../../core/viewlist.js';
 import { CFG, CAMP_M } from '../../../../core/config.js';
 import { scene } from '../../../../core/renderer.js';
-import { PAL } from '../../../../world/palette.js';
+import { PAL, skin } from '../../../../world/palette.js';
 import { addMergedStaticShadowAware } from '../../../../utils/meshBatch.js';
 import { resolveBlockers } from '../../../../utils/collision.js';
 import { makeNavGrid } from '../../../../utils/pathfind.js';
@@ -107,15 +108,16 @@ const forestSideCounts = { left: 0, right: 0 };
 const vegetationBatches = [];
 
 function count(kind, n = 1) { semantic.set(kind, (semantic.get(kind) || 0) + n); }
+const SKIN = [[/runk/, 'bark'], [/eaf|understory|Hedge/, 'leaf'], [/forestGround/, 'grass'], [/roadShoulder/, 'soil']];
 function mat(name, color, opts = {}) {
-    if (!mats[name]) mats[name] = new THREE.MeshLambertMaterial({
+    if (!mats[name]) mats[name] = skin(new THREE.MeshLambertMaterial({
         color, emissive: opts.emissive || 0,
         emissiveIntensity: opts.emissiveIntensity || 0,
-        flatShading: opts.flatShading == null ? true : !!opts.flatShading,
+        flatShading: !!opts.flatShading,
         transparent: !!opts.transparent,
         opacity: opts.opacity == null ? 1 : opts.opacity,
         depthWrite: opts.depthWrite == null ? true : !!opts.depthWrite,
-    });
+    }), (SKIN.find(s => s[0].test(name)) || [])[1]);
     return mats[name];
 }
 function mesh(parent, geo, material, x, y, z, rx = 0, ry = 0, rz = 0,
@@ -528,7 +530,7 @@ function buildInstancedForest() {
     }
     for (const batch of [trunk, lower, upper, under]) {
         batch.count = n; batch.instanceMatrix.needsUpdate = true;
-        batch.castShadow = false; batch.receiveShadow = false; root.add(batch);
+        batch.castShadow = false; batch.receiveShadow = false; root.add(batch); markScatter(batch);
         vegetationBatches.push(batch); instancedNodes++;
     }
     treeCount = n; rawMeshes += 4;
@@ -568,7 +570,7 @@ function buildBoundaryHedges() {
                 90000 + i * 100 + j, i, 0);
         }
     }
-    const hedge = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+    const hedge = new THREE.InstancedMesh(crownGeometry(1.15, 2.2, 2, 0),
         mat('boundaryHedge', 0x294d2d), placements.length);
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion();
     const pos = new THREE.Vector3(), scale = new THREE.Vector3();
@@ -581,7 +583,7 @@ function buildBoundaryHedges() {
         if (stage11ForestWalk(p.x, p.z, .5)) hedgeOutsideViolations++;
     }
     hedge.count = placements.length; hedge.instanceMatrix.needsUpdate = true;
-    hedge.castShadow = false; hedge.receiveShadow = false; root.add(hedge);
+    hedge.castShadow = false; hedge.receiveShadow = false; root.add(hedge); markScatter(hedge);
     hedgeCount = placements.length; hedgeNodes = 1; rawMeshes++;
     count('boundary-hedge', hedgeCount);
     count('boundary-hedge-segment-side', hedgeSegmentSides);

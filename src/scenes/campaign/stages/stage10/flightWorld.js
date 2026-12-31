@@ -12,6 +12,7 @@ import { PAL } from '../../../../world/palette.js';
 import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.js';
 import { buildArmedHeavyAircraft, transportDebug } from '../stage9/aircraft.js';
 import { batchRig } from '../../../../utils/rigBatch.js';
+import { gfxReady } from '../../../../core/gfx.js';
 
 export const STAGE10_FLIGHT_KEY = 'campaign-10-flight';
 export const S10_FLIGHT_X = 420000;
@@ -2635,6 +2636,28 @@ function pooledMesh(parent, geometry, material) {
     return { mesh: m, active: false };
 }
 
+// semua peluru player digambar sekali jalan; mesh aslinya tinggal penanda posisi
+let roundBatch = null, _rm = null;
+function buildRoundBatch(parent, material, rounds) {
+    if (!gfxReady()) return;
+    const g = new THREE.SphereGeometry(0.7, 6, 5); g.scale(1, 1, 6.5);
+    roundBatch = new THREE.InstancedMesh(g, material, rounds.length);
+    roundBatch.count = 0; roundBatch.frustumCulled = false;
+    parent.add(roundBatch);
+    _rm = new THREE.Matrix4();
+    for (const p of rounds) p.mesh.layers.set(30);
+}
+export function syncRoundBatch() {
+    if (!roundBatch) return;
+    let n = 0;
+    for (const p of world.playerRounds) if (p.active && p.mesh.visible) {
+        const q = p.mesh.position;
+        _rm.makeRotationY(p.mesh.rotation.y).setPosition(q.x, q.y, q.z);
+        roundBatch.setMatrixAt(n++, _rm);
+    }
+    roundBatch.count = n; roundBatch.instanceMatrix.needsUpdate = n > 0;
+}
+
 function buildOrbSlot(parent, M) {
     const group = new THREE.Group(); parent.add(group); group.visible = false;
     const core = mesh(group, new THREE.SphereGeometry(2.6, 10, 8), M.enemyRound);
@@ -2816,8 +2839,9 @@ export function ensureStage10FlightWorld(parent = scene) {
     const playerRounds = [];
     for (let i = 0; i < PLAYER_ROUND_POOL; i++) {
         const p = pooledMesh(root, new THREE.SphereGeometry(0.7, 6, 5), M.playerRound);
-        p.mesh.scale.set(1, 1, 6.5); playerRounds.push(p);
+        p.mesh.scale.set(1, 1, 6.5); p.mesh.castShadow = false; playerRounds.push(p);
     }
+    buildRoundBatch(root, M.playerRound, playerRounds);
     const enemyRounds = [];
     for (let i = 0; i < ENEMY_ROUND_POOL; i++) enemyRounds.push(buildOrbSlot(root, M));
     const missiles = [];

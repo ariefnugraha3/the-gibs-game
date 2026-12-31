@@ -103,7 +103,7 @@ import { buildInteriorFloorMat, buildInteriorWallMat } from '../../utility/inter
 import {
     buildStageDoors, updateStageDoors, resolveDoors, doorsWalkable,
     doorBlocksShot, doorClampShot,
-    buildSplitDoor, setSplitDoorOpen, splitDoorDebug, playDoorSFX,
+    buildSplitDoor, sealDoor, setSplitDoorOpen, splitDoorDebug, playDoorSFX,
 } from '../../utility/doors.js';
 import {
     buildMachineBay, resetMachineBay, poseMachineBay, deploySpin, killMachineBay,
@@ -111,7 +111,7 @@ import {
 } from './machineDeploy.js';
 import { playSFX, hum, engHydraulic, sfxClamp, sfxRamp, sfxSlam, sfxAlarm, sfxPowerUp } from '../../../../utils/sfx.js';
 import { buildStairwellUp, stairwellUpFootprint } from '../../utility/stairwell.js';
-import { buildLiftBank } from '../../utility/lift.js';
+import { buildLiftBank, placeLiftBank } from '../../utility/lift.js';
 import { buildCampaignCityscape, enterCityEnv } from '../../utility/cityscape.js';
 import {
     registerOccluder, updateStageOccluders, resetStageOccluders, clearStageOccluders,
@@ -538,7 +538,7 @@ function buildBlastDoor(w) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
         m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
     };
-    const rig = buildSplitDoor(g, gun, 0, (H - 1) / 2, 0, w, H - 1, D);
+    const rig = buildSplitDoor(g, gun, 0, (H - 1) / 2, 0, w, H - 1, D, { later: true });
     const leafW = w / 2;
     for (let i = 0; i < rig.leaves.length; i++) {
         const leaf = rig.leaves[i], sign = i ? 1 : -1;
@@ -553,6 +553,7 @@ function buildBlastDoor(w) {
         box(leaf, ink, 5, 8, 0.9, innerX, 0, D / 2 + 0.3);
         box(leaf, teal, 3, 4, 0.8, innerX, 0, D / 2 + 0.6);
     }
+    sealDoor(rig.panel);
     g.userData.doorRig = rig;
     return g;
 }
@@ -717,8 +718,7 @@ export function buildWorld() {
     const liftWallX3 = S3.x0 + 9 * S3.CELL;          // muka timur tembok barat (col8)
     const liftZ3 = S3.z0 + 16.5 * S3.CELL;           // pusat pasangan (dekat spawn r16)
     const lift = buildLiftBank({ facing: 'east', H: S3.H, open: true, gap: 30 });
-    lift.position.set(liftWallX3, 0, liftZ3);
-    s3WorldRoot.add(lift);
+    placeLiftBank(S3_OCC, s3WorldRoot, lift, liftWallX3, liftZ3, S3.H);
 
     // === 2 MESIN PEMBUAT ROBOT (blocker DI-BAKE nav, robot memutar) + BAY-nya ===
     // Blocker-nya SENGAJA dimasukkan di sini (sebelum bake nav) walau saat main

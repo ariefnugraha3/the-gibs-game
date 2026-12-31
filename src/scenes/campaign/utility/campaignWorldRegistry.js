@@ -3,6 +3,7 @@
 // memindahkan kamera sementara ke tiap dunia karena renderer.compile melewati
 // root tersembunyi atau objek di luar frustum.
 
+import { prelinkDone } from '../../../core/prelink.js';
 import { scene, viewCam, renderer } from '../../../core/renderer.js';
 import { setActiveStageLights, stageLightsDebug } from '../../../world/lighting.js';
 import { gfxReady } from '../../../core/gfx.js';
@@ -122,6 +123,7 @@ const noopPrewarmYield = async () => { };
 
 export async function prewarmCampaignWorldRootsProgressive(afterStep = noopPrewarmYield) {
     if (!renderer || !viewCam || !scene || !records.size) return 0;
+    await prelinkDone();
     const restoreLights = stageLightsDebug().active;
     const restorePos = viewCam.position.clone();
     const restoreQuat = new THREE.Quaternion().copy(viewCam.quaternion);

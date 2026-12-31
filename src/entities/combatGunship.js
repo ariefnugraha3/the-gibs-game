@@ -34,7 +34,7 @@ import { queueBoom } from './robots.js';
 import { explodeAt, spawnGroundPuff } from './effects.js';
 import { spawnGibs } from './gore.js';
 import { segPointDist2, clamp } from '../utils/math.js';
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import { makeTexture } from '../utils/textures.js';
 import {
@@ -171,7 +171,7 @@ function telegraphTexture() {
 
 export function buildCombatGunshipMesh(scale = 4.8) {
     const group = new THREE.Group(); group.name = 'NUSA-Combat-Gunship';
-    const M = {
+    const M = dress({
         armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         plate: new THREE.MeshLambertMaterial({ color: PAL.panel }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
@@ -191,7 +191,7 @@ export function buildCombatGunshipMesh(scale = 4.8) {
             opacity: 0.5, depthWrite: false, toneMapped: false }),
         flash: new THREE.MeshBasicMaterial({ color: PAL.amber, transparent: true,
             opacity: 0, toneMapped: false }),
-    };
+    });
 
     // ===== LAMBUNG STATIS (dilas jadi beberapa mesh saja di akhir) =====
     const hull = new THREE.Group();
@@ -273,7 +273,7 @@ export function buildCombatGunshipMesh(scale = 4.8) {
     mk(hull, new THREE.BoxGeometry(3.10, 0.18, 0.40), M.warn, 1.60, 1.22, 0);
 
     // Lambung dilas: puluhan pelat -> segelintir mesh, transform & material tetap.
-    group.add(mergeObjectInPlace(hull));
+    group.add(mergeObjectInPlace(hull, { pack: false }));
 
     // ===== BAGIAN BERGERAK =====
     // Rotor berbilah lima di dalam selubung + cakram blur.

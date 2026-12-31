@@ -84,7 +84,7 @@ import {
     doorBlocksShot, doorClampShot, setDoorLocked, overrideDoorLocks, resetDoorLocks,
 } from '../../utility/doors.js';
 import { buildStairwellUp, stairwellUpFootprint } from '../../utility/stairwell.js';
-import { buildLiftBank, liftBankFootprint } from '../../utility/lift.js';
+import { buildLiftBank, placeLiftBank, liftBankFootprint } from '../../utility/lift.js';
 import { buildCampaignCityscape, enterCityEnv } from '../../utility/cityscape.js';
 import { beginStageTransition, campaignJumpToStage } from '../../utility/transition.js';
 import { stage2Scene, buildWorld as buildStage2World } from '../stage2/index.js';   // robotnya kini ditempatkan stage2.enter sendiri
@@ -882,8 +882,7 @@ export function buildWorld() {
     const LIFT_GAP1 = 36;
     s1LiftPos = { x: liftWallX + 8, z: liftZ };      // titik peringatan (di depan pintu)
     const lift = buildLiftBank({ facing: 'east', H: S1.H, open: false, gap: LIFT_GAP1 });
-    lift.position.set(liftWallX, 0, liftZ);
-    s1WorldRoot.add(lift);
+    placeLiftBank(S1_OCC, s1WorldRoot, lift, liftWallX, liftZ, S1.H);
     const lf1 = liftBankFootprint('east', LIFT_GAP1);
     blockers.push({
         x: liftWallX + lf1.cx, z: liftZ + lf1.cz, hx: lf1.hx, hz: lf1.hz,

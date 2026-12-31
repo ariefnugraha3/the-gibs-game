@@ -9893,7 +9893,10 @@ T(`S7 KOTA: sisi kamera tak pernah menembus permukaan dek [tertinggi ${s7City.ma
 // bukan jumlah mesh mentah (kota padat memang mahal secara mesh, murah secara
 // draw call), dan potongan yang tak terlihat masih bisa di-frustum-cull.
 T(`S7 KOTA: biaya draw call tetap kecil walau padat [${s7City.welded} dilas dari ${s7City.raw} mentah, ${s7City.chunks} potongan]`,
-    s7City.raw > 1200 && s7City.welded < 210 && s7City.welded < s7City.raw / 8
+    // Tanpa WebGL2 (dan di sini) tiap bahan = satu gambar per potongan. Dengan
+    // WebGL2 semua bahan satu potongan dikemas jadi satu geometri, jadi batasnya
+    // = bahan per potongan, dan semua bahannya harus bisa dikemas.
+    s7City.raw > 1200 && s7City.welded < s7City.chunks * 26 && s7City.welded < s7City.raw / 8
     && s7City.chunkMeters <= 150);
 // Kota ini dibangun saat loading bersama seluruh dunia campaign: memakai RNG
 // global akan menggeser penempatan acak stage lain (aturan sama dgn lanskap
@@ -13454,21 +13457,26 @@ for (const [name, build] of Object.entries(propBuilders)) {
     // bentuk fiksi: (1) KACA MIRING (dulu greenhouse berdinding tegak lurus =
     // terbaca mobil kotak tahun 90-an), (2) BATANG LAMPU selebar bodi + muka
     // tertutup tanpa gril (bahasa desain EV yang sudah umum sejak 2020-an).
+    // 2026-12-31: bodi, kabin dan atap kini satu bentuk mulus (utils/carKit.js),
+    // jadi rebahnya kaca dibaca dari penampang kabinnya, bukan dari sudut papan.
     for (const nm of ['Sedan', 'SUV']) {
         const g = styleGroups.find(e => e[0] === nm)[1];
-        let tilted = 0, bodyW = 0, barW = 0;
+        let shape = null, barW = 0;
         g.traverse(o => {
+            if (o.userData && o.userData.carShape) shape = o.userData.carShape;
             if (!o.isMesh || !o.geometry || o.geometry.type !== 'box') return;
             const a = o.geometry.args;
-            if (o.material && o.material.transparent && Math.abs(o.rotation.z) > 0.2) tilted++;
-            if (a[0] > 4) bodyW = Math.max(bodyW, a[2]);        // balok terpanjang = bodi
             const em = o.material && o.material.emissive && o.material.emissive.getHex
                 ? o.material.emissive.getHex() : 0;
             if (em && a[0] < 0.2) barW = Math.max(barW, a[2]);  // pelat lampu tipis & menyala
         });
-        T('mobil ' + nm + ': kaca MIRING + batang lampu selebar bodi (' + tilted
-            + ' panel kaca miring, lampu ' + (bodyW ? (barW / bodyW * 100).toFixed(0) : '?')
-            + '% lebar bodi)', tilted >= 1 && bodyW > 0 && barW > bodyW * 0.85);
+        // cab: [y, setengah panjang, setengah lebar, x tengah] di kaki dan puncak kaca
+        const [lo, hi] = shape ? shape.cab : [[0, 0, 0, 0], [1, 0, 0, 0]];
+        const rake = ((lo[3] + lo[1]) - (hi[3] + hi[1])) / (hi[0] - lo[0]);
+        T('mobil ' + nm + ': kaca MIRING + batang lampu selebar bodi (rebah kaca depan '
+            + rake.toFixed(2) + ', lampu ' + (shape ? (barW / shape.W * 100).toFixed(0) : '?')
+            + '% lebar bodi)', !!shape && rake > 0.2 && hi[2] < lo[2]
+            && barW > shape.W * 0.85 && barW <= shape.W);
     }
 
     // Rombak prop low-poly 2026-07-16: PROP & kendaraan BERULANG wajib ringan

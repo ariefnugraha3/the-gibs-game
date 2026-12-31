@@ -21,6 +21,9 @@
 // geometry, jadi `canMerge()` gagal dan fungsi ini JATUH KEMBALI ke `parent.add`
 // biasa — perilaku headless identik dengan sebelum optimasi (tes layout tetap sah).
 
+import { gfxReady } from '../core/gfx.js';
+import { packable, packMaterial, lookRow } from '../core/looktable.js';
+
 // Bisa menggabung? (butuh BufferGeometry + BufferAttribute betulan)
 export function canMerge() {
     return typeof THREE !== 'undefined'
@@ -31,6 +34,10 @@ export function canMerge() {
 // Kunci kelompok = PENAMPILAN material (dua material identik dari builder berbeda
 // harus jatuh ke kelompok yang sama supaya benar-benar tergabung; beda sedikit pun
 // — peta normal, specular, sisi — harus terpisah supaya render tak berubah).
+const texTag = (m) => {
+    const u = m.userData;
+    return u && (u.tex !== undefined || u.top !== undefined || u.kind !== undefined || u.surf) ? [u.tex, u.top, u.kind, u.surf].join() : '';
+};
 export function materialKey(m) {
     const hex = (c) => (c && typeof c.getHex === 'function') ? c.getHex() : 0;
     const tex = (t) => t ? (t.uuid || 'tex') : '-';
@@ -41,7 +48,7 @@ export function materialKey(m) {
         m.side || 0, tex(m.map), tex(m.normalMap), tex(m.emissiveMap), tex(m.alphaMap),
         m.toneMapped === false ? 0 : 1, m.depthWrite === false ? 0 : 1,
         m.blending != null ? m.blending : 1, m.shininess != null ? m.shininess : '-',
-        hex(m.specular), m.flatShading ? 1 : 0, m.vertexColors ? 1 : 0, m.wireframe ? 1 : 0,
+        hex(m.specular), m.flatShading ? 1 : 0, m.vertexColors ? 1 : 0, m.wireframe ? 1 : 0, texTag(m),
     ].join('|');
 }
 
@@ -82,26 +89,60 @@ export function classifyForBatch(o) {
 }
 
 // Geometry dunia: salin, buang index (biar bisa disambung lurus), panggang matriks.
-function bakeGeometry(mesh) {
+function bakeGeometry(mesh, mat = mesh.matrixWorld) {
     const src = mesh.geometry;
     const g = src.index ? src.toNonIndexed() : src.clone();
-    g.applyMatrix4(mesh.matrixWorld);
+    g.applyMatrix4(mat);
     return g;
 }
 
+// SATU DRAW CALL UNTUK SEMUA WARNA: material buram tanpa peta memakai satu
+// material tabel; tiap titik membawa nomor baris bahannya (core/looktable.js).
+// Kelompoknya hanya dipisah menurut sisi dan flag bayangan.
+const packs = [null, null, null];
+const packKey = (o, on) => on && gfxReady() && packable(o.material)
+    ? `pack${o.material.side || 0}${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}` : null;
+const newBucket = (o, key) => ({
+    mat: key ? (packs[o.material.side || 0] = packs[o.material.side || 0] || packMaterial(o.material.side || 0)) : o.material,
+    pack: !!key, geos: [], cast: false, receive: false,
+});
+function addGeo(b, o, mat) {
+    const g = bakeGeometry(o, mat);
+    if (b.pack) {
+        if (o.material.flatShading) g.computeVertexNormals();
+        g.userData = { row: lookRow(o.material) };
+    }
+    b.geos.push(g);
+    b.cast = b.cast || o.castShadow;
+    b.receive = b.receive || o.receiveShadow;
+}
+// urutan gambar di dalam satu mesh: yang tinggi (dekat kamera) dulu, lantai lebar
+// terakhir, supaya piksel yang tertutup tidak ikut dihitung
+function frontFirst(geos) {
+    const rank = (g) => {
+        g.computeBoundingBox();
+        const b = g.boundingBox, flat = Math.min(b.max.x - b.min.x, b.max.z - b.min.z) > 60 && b.max.y - b.min.y < 8;
+        return (flat ? -1e5 : 0) + b.max.y;
+    };
+    return geos.map(g => [rank(g), g]).sort((a, b) => b[0] - a[0]).map(e => e[1]);
+}
+
 // Sambung daftar geometry (semua sudah non-index & terpanggang) jadi satu.
-function concatGeometries(geos) {
+function concatGeometries(geos, pack = false) {
     let n = 0;
+    if (pack) geos = frontFirst(geos);
+    const look = pack ? new Uint16Array(geos.reduce((s, g) => s + g.attributes.position.count, 0) * 2) : null;
     for (const g of geos) n += g.attributes.position.count;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
-    const withUV = geos.every(g => g.attributes.uv && g.attributes.uv.array);
+    const withUV = pack || geos.every(g => g.attributes.uv && g.attributes.uv.array);
     const uv = withUV ? new Float32Array(n * 2) : null;
     let o3 = 0, o2 = 0;
     for (const g of geos) {
         const c = g.attributes.position.count;
         pos.set(g.attributes.position.array, o3);
         nor.set(g.attributes.normal.array, o3);
-        if (uv) uv.set(g.attributes.uv.array, o2);
+        if (uv && g.attributes.uv && g.attributes.uv.array) uv.set(g.attributes.uv.array, o2);
+        if (look) for (let i = 0; i < c; i++) look[o2 + i * 2] = g.userData.row;
         o3 += c * 3; o2 += c * 2;
         g.dispose();
     }
@@ -109,6 +150,7 @@ function concatGeometries(geos) {
     out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (look) out.setAttribute('look', new THREE.BufferAttribute(look, 2));
     out.computeBoundingSphere();
     return out;
 }
@@ -147,12 +189,10 @@ export function addMergedStatic(parent, objects) {
         root.traverse(o => {
             const how = classifyForBatch(o);
             if (how === 'merge') {
-                const key = materialKey(o.material);
+                const pk = packKey(o, true), key = pk || materialKey(o.material);
                 let b = buckets.get(key);
-                if (!b) { b = { mat: o.material, geos: [], cast: false, receive: false }; buckets.set(key, b); }
-                b.geos.push(bakeGeometry(o));
-                b.cast = b.cast || o.castShadow;
-                b.receive = b.receive || o.receiveShadow;
+                if (!b) buckets.set(key, b = newBucket(o, pk));
+                addGeo(b, o);
             } else if (how === 'mergeLine') {
                 const key = materialKey(o.material);
                 let b = lineBuckets.get(key);
@@ -163,7 +203,7 @@ export function addMergedStatic(parent, objects) {
     }
     const out = [];
     for (const b of buckets.values()) {
-        const mesh = new THREE.Mesh(concatGeometries(b.geos), b.mat);
+        const mesh = new THREE.Mesh(concatGeometries(b.geos, b.pack), b.mat);
         mesh.castShadow = b.cast;
         mesh.receiveShadow = b.receive;
         mesh.matrixAutoUpdate = false;       // statis: jangan hitung ulang matriks tiap frame
@@ -225,19 +265,16 @@ export function addMergedStaticShadowAware(parent, objects) {
             // `mergeLine` ikut jalur `keep`: tetap dipasang apa adanya. Menjatuhkannya
             // diam-diam adalah cara paling mudah menghilangkan geometri tanpa sadar.
             if (how !== 'merge') { if (how !== 'skip') loose.push(o); return; }
-            const key = (o.castShadow ? 1 : 0) + '' + (o.receiveShadow ? 1 : 0)
+            const pk = packKey(o, true), key = pk || (o.castShadow ? 1 : 0) + '' + (o.receiveShadow ? 1 : 0)
                 + '|' + materialKey(o.material);
             let b = buckets.get(key);
-            if (!b) {
-                b = { mat: o.material, geos: [], cast: !!o.castShadow, receive: !!o.receiveShadow };
-                buckets.set(key, b);
-            }
-            b.geos.push(bakeGeometry(o));
+            if (!b) buckets.set(key, b = newBucket(o, pk));
+            addGeo(b, o);
         });
     }
     const out = [];
     for (const b of buckets.values()) {
-        const mesh = new THREE.Mesh(concatGeometries(b.geos), b.mat);
+        const mesh = new THREE.Mesh(concatGeometries(b.geos, b.pack), b.mat);
         mesh.castShadow = b.cast;
         mesh.receiveShadow = b.receive;
         mesh.matrixAutoUpdate = false;
@@ -263,7 +300,8 @@ export function addMergedStaticShadowAware(parent, objects) {
 //   - material tetap INSTANS MILIK OBJEK ITU (fade tetap per-objek),
 //   - kaca transparan & PointLight anak TIDAK digabung, hanya dipindahkan.
 // Mengembalikan grup baru (pakai INI saat `scene.add`, bukan objek aslinya).
-export function mergeObjectInPlace(obj) {
+// `opts.pack:false` = pertahankan satu mesh per material (rig yang nanti digabung batchRig).
+export function mergeObjectInPlace(obj, opts = {}) {
     if (!canMerge() || !obj) return obj;
     obj.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
@@ -283,15 +321,10 @@ export function mergeObjectInPlace(obj) {
             g.applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
             b.geos.push(g);
         } else if (how === 'merge') {
-            const key = materialKey(o.material);
+            const pk = packKey(o, opts.pack !== false), key = pk || materialKey(o.material);
             let b = buckets.get(key);
-            if (!b) { b = { mat: o.material, geos: [], cast: false, receive: false }; buckets.set(key, b); }
-            const src = o.geometry;
-            const g = src.index ? src.toNonIndexed() : src.clone();
-            g.applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
-            b.geos.push(g);
-            b.cast = b.cast || o.castShadow;
-            b.receive = b.receive || o.receiveShadow;
+            if (!b) buckets.set(key, b = newBucket(o, pk));
+            addGeo(b, o, rel.multiplyMatrices(inv, o.matrixWorld));
         } else if (how === 'keep') keep.push(o);
     });
     if (!buckets.size && !lineBuckets.size) return obj;
@@ -302,8 +335,9 @@ export function mergeObjectInPlace(obj) {
     out.visible = obj.visible;
     out.name = obj.name;
     out.userData = obj.userData;
+    if (out.userData) out.userData.weld = true;
     for (const b of buckets.values()) {
-        const mesh = new THREE.Mesh(concatGeometries(b.geos), b.mat);
+        const mesh = new THREE.Mesh(concatGeometries(b.geos, b.pack), b.mat);
         mesh.castShadow = b.cast;
         mesh.receiveShadow = b.receive;
         mesh.matrixAutoUpdate = false;
@@ -321,4 +355,21 @@ export function mergeObjectInPlace(obj) {
         out.add(o);
     }
     return out;
+}
+
+// benda kecil yang identik (amunisi, uang, medkit): digabung sekali, lalu tiap
+// salinan memakai geometri yang sama. tanpa webgl2 dibangun utuh seperti biasa.
+const stamps = new Map();
+export function stamp(key, build) {
+    if (!canMerge() || !gfxReady()) return build();
+    let t = stamps.get(key);
+    if (!t) stamps.set(key, t = mergeObjectInPlace(build()));
+    const g = new THREE.Group();
+    for (const c of t.children) {
+        const m = new THREE.Mesh(c.geometry, c.material);
+        m.castShadow = c.castShadow; m.receiveShadow = c.receiveShadow;
+        m.matrixAutoUpdate = false;
+        g.add(m);
+    }
+    return g;
 }

@@ -2,7 +2,7 @@
 // Entity visual saja: tiga robot penumpang tetap entity robot standar dan
 // ditempel scene ke passengerOffsets. Chassis sengaja tidak mempunyai HP.
 
-import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, dress } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
 import { batchRig } from '../utils/rigBatch.js';
 import { hum, engPickup } from '../utils/sfx.js';
@@ -27,7 +27,7 @@ function mk(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
 
 export function buildEnemyPickupMesh(scale = 7) {
     const group = new THREE.Group(); group.name = 'NUSA-Raven-K';
-    const M = {
+    const M = dress({
         armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
@@ -37,7 +37,7 @@ export function buildEnemyPickupMesh(scale = 7) {
             opacity: 0.78, emissive: PAL.techDim, emissiveIntensity: 0.08 }),
         lamp: new THREE.MeshLambertMaterial({ color: PAL.hazard, emissive: PAL.hazard,
             emissiveIntensity: 0 }),
-    };
+    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
 
     // Sasis, kap berlapis, kabin miring, dan bak terbuka berpanel tinggi.
     mk(group, new THREE.BoxGeometry(6.15, 0.55, 2.45), M.dark, 0, 0.72, 0);

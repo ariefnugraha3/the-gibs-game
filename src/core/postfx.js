@@ -1,8 +1,9 @@
 // rantai efek layar buatan sendiri: scene hdr -> ao + sinar lampu (setengah
-// resolusi) -> bloom kawase -> tonemap + grading -> fxaa + penajam.
+// resolusi) -> bloom kawase -> satu lintasan akhir: fxaa, tonemap, grading, penajam.
 // menggantikan EffectComposer; antarmukanya sengaja sama (render/setSize/setPixelRatio).
 
 import { gfxGlobals } from './gfx.js';
+import { beginView, endView } from './viewlist.js';
 
 const FS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 export const VOL_LIGHTS = 8;
@@ -62,7 +63,7 @@ void main() {
 		}
 	}
 	#endif
-	gl_FragColor = vec4( sc * uK.z, ao );
+	gl_FragColor = vec4( sqrt( min( sc * uK.z, vec3( 4.0 ) ) * 0.25 ), ao );
 }`;
 
 const DOWN = /* glsl */`
@@ -100,12 +101,16 @@ void main() {
 	gl_FragColor = vec4( c / 12.0 * uMix + texture2D( tAdd, vUv ).rgb, 1.0 );
 }`;
 
+// satu pass akhir: anti-gerigi + penajam langsung pada hdr, lalu gabung
+// sinar/ao/bloom, tonemap, grading dan butiran film
 const COMP = /* glsl */`
 varying vec2 vUv;
 uniform sampler2D tMap;
 uniform sampler2D tHalf;
 uniform sampler2D tBloom;
 uniform vec2 uHp;
+uniform vec2 uPx;
+uniform float uSharp;
 uniform vec4 uA;
 uniform vec4 uB;
 uniform vec4 uC;
@@ -118,21 +123,40 @@ vec3 aces( vec3 v ) {
 	v = mat3( 1.60475, - 0.10208, - 0.00327, - 0.53108, 1.10813, - 0.07276, - 0.07367, - 0.00605, 1.07602 ) * v;
 	return clamp( v, 0.0, 1.0 );
 }
+// terang perseptual murah dari nilai hdr
+float lm( vec3 c ) { float l = dot( c, vec3( 0.3, 0.59, 0.11 ) ) * uA.x; return sqrt( l / ( l + 0.55 ) ); }
+vec3 tx( vec2 o ) { return texture2D( tMap, vUv + o ).rgb; }
 void main() {
 	vec2 q = vUv - 0.5;
 	float r2 = dot( q, q );
-	vec3 c = max( texture2D( tMap, vUv ).rgb, vec3( 0.0 ) );
+	vec3 c = tx( vec2( 0.0 ) );
+	#ifdef USE_AA
+	{
+		float m = lm( c ), nw = lm( tx( - uPx ) ), ne = lm( tx( vec2( uPx.x, - uPx.y ) ) );
+		float sw = lm( tx( vec2( - uPx.x, uPx.y ) ) ), se = lm( tx( uPx ) );
+		float mn = min( m, min( min( nw, ne ), min( sw, se ) ) ), mx = max( m, max( max( nw, ne ), max( sw, se ) ) );
+		if ( mx - mn > max( 0.035, mx * 0.11 ) ) {
+			vec2 d = vec2( - ( ( nw + ne ) - ( sw + se ) ), ( nw + sw ) - ( ne + se ) );
+			float rd = max( ( nw + ne + sw + se ) * 0.03125, 0.0078125 );
+			d = clamp( d / ( min( abs( d.x ), abs( d.y ) ) + rd ), - 8.0, 8.0 ) * uPx;
+			vec3 a = 0.5 * ( tx( d * - 0.166667 ) + tx( d * 0.166667 ) );
+			vec3 b = a * 0.5 + 0.25 * ( tx( d * - 0.5 ) + tx( d * 0.5 ) );
+			float lb = lm( b );
+			c = ( lb < mn || lb > mx ) ? a : b;
+		} else c *= max( 0.0, 1.0 + ( m * 4.0 - nw - ne - sw - se ) * 0.5 * uSharp / max( m, 0.1 ) );
+	}
+	#endif
 	#ifdef USE_CA
 		vec2 of = q * r2 * 0.0065;
-		c.r = max( texture2D( tMap, vUv + of ).r, 0.0 );
-		c.b = max( texture2D( tMap, vUv - of ).b, 0.0 );
+		c.r = texture2D( tMap, vUv + of ).r;
+		c.b = texture2D( tMap, vUv - of ).b;
 	#endif
 	#ifdef USE_HALF
 		vec4 h = ( texture2D( tHalf, vUv + uHp * vec2( - 0.75, - 0.75 ) ) + texture2D( tHalf, vUv + uHp * vec2( 0.75, - 0.75 ) )
 			+ texture2D( tHalf, vUv + uHp * vec2( - 0.75, 0.75 ) ) + texture2D( tHalf, vUv + uHp * vec2( 0.75, 0.75 ) ) ) * 0.25;
 		float lum0 = dot( c, vec3( 0.3, 0.55, 0.15 ) );
 		c *= mix( h.a, 1.0, smoothstep( 0.6, 2.2, lum0 ) );
-		c += h.rgb;
+		c += h.rgb * h.rgb * 4.0;
 	#endif
 	#ifdef USE_BLOOM
 		c += texture2D( tBloom, vUv ).rgb * uA.y;
@@ -147,34 +171,7 @@ void main() {
 	c = c * uD.rgb + uD.w;
 	float g = fract( sin( dot( gl_FragCoord.xy + uSeed, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5;
 	c += g * uA.w * ( 1.0 - l * 0.6 );
-	c = mix( c, uE.rgb, uE.w );
-	c = clamp( c, 0.0, 1.0 );
-	gl_FragColor = vec4( c, dot( c, vec3( 0.299, 0.587, 0.114 ) ) );
-}`;
-
-const FXAA = /* glsl */`
-varying vec2 vUv;
-uniform sampler2D tMap;
-uniform vec2 uPx;
-uniform float uSharp;
-void main() {
-	vec4 m = texture2D( tMap, vUv );
-	float nw = texture2D( tMap, vUv + vec2( - 1.0, - 1.0 ) * uPx ).a, ne = texture2D( tMap, vUv + vec2( 1.0, - 1.0 ) * uPx ).a;
-	float sw = texture2D( tMap, vUv + vec2( - 1.0, 1.0 ) * uPx ).a, se = texture2D( tMap, vUv + vec2( 1.0, 1.0 ) * uPx ).a;
-	float mn = min( m.a, min( min( nw, ne ), min( sw, se ) ) ), mx = max( m.a, max( max( nw, ne ), max( sw, se ) ) );
-	vec3 c = m.rgb;
-	if ( mx - mn > max( 0.035, mx * 0.11 ) ) {
-		vec2 d = vec2( - ( ( nw + ne ) - ( sw + se ) ), ( nw + sw ) - ( ne + se ) );
-		float rd = max( ( nw + ne + sw + se ) * 0.03125, 0.0078125 );
-		d = clamp( d / ( min( abs( d.x ), abs( d.y ) ) + rd ), - 8.0, 8.0 ) * uPx;
-		vec4 a = 0.5 * ( texture2D( tMap, vUv + d * - 0.166667 ) + texture2D( tMap, vUv + d * 0.166667 ) );
-		vec4 b = a * 0.5 + 0.25 * ( texture2D( tMap, vUv + d * - 0.5 ) + texture2D( tMap, vUv + d * 0.5 ) );
-		c = ( b.a < mn || b.a > mx ) ? a.rgb : b.rgb;
-	} else if ( uSharp > 0.0 ) {
-		float avg = ( nw + ne + sw + se ) * 0.25;
-		c = clamp( c * ( 1.0 + ( m.a - avg ) * uSharp / max( m.a, 0.08 ) ), 0.0, 1.0 );
-	}
-	gl_FragColor = vec4( c, 1.0 );
+	gl_FragColor = vec4( clamp( mix( c, uE.rgb, uE.w ), 0.0, 1.0 ), 1.0 );
 }`;
 
 export function postFxSupported(renderer) {
@@ -232,6 +229,7 @@ export class PostFx {
         if (q.ao || q.vol) cd.USE_HALF = '';
         if (q.bloom) cd.USE_BLOOM = '';
         if (q.ca) cd.USE_CA = '';
+        if (q.fxaa) cd.USE_AA = '';
         this.lp = new Float32Array(VOL_LIGHTS * 4); this.lc = new Float32Array(VOL_LIGHTS * 4);
         this.mats = {
             half: this.mat(HALF, { tDepth: null, uPr: new V4(), uPx: new V2(), uK: new V4(), uLp: this.lp, uLc: this.lc }, hd),
@@ -239,10 +237,9 @@ export class PostFx {
             down: this.mat(DOWN, { tMap: null, uPx: new V2(), uTh: new V2() }),
             up: this.mat(UP, { tMap: null, tAdd: null, uPx: new V2(), uMix: 1 }),
             comp: this.mat(COMP, {
-                tMap: null, tHalf: null, tBloom: null, uHp: new V2(), uA: new V4(), uB: new V4(),
+                tMap: null, tHalf: null, tBloom: null, uHp: new V2(), uPx: new V2(), uSharp: q.sharp, uA: new V4(), uB: new V4(),
                 uC: new V4(), uD: new V4(1, 1, 1, 0), uE: new V4(), uSeed: 0,
             }, cd),
-            fxaa: this.mat(FXAA, { tMap: null, uPx: new V2(), uSharp: q.sharp }),
         };
     }
 
@@ -258,18 +255,20 @@ export class PostFx {
         this.sig = sig;
         if (this.rt) this.free();
         const type = this.q.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
-        const mk = (w, h, t, depth) => {
+        const mk = (w, h, t, depth, deep) => {
             const r = new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), {
                 minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
                 format: THREE.RGBAFormat, type: t, depthBuffer: !!depth, stencilBuffer: false,
             });
             r.texture.generateMipmaps = false;
+            if (deep) r.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
+            if (t === THREE.HalfFloatType) this.slim(r);
             return r;
         };
-        const rt = { scene: mk(W, H, type, true), mips: [] };
-        if (this.q.ao || this.q.vol) {
-            rt.scene.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
-            rt.half = mk(W >> 1, H >> 1, type);
+        const deep = this.q.ao || this.q.vol;
+        const rt = { scene: mk(W, H, type, true, deep), mips: [] };
+        if (deep) {
+            rt.half = mk(W >> 1, H >> 1, THREE.UnsignedByteType);
         }
         let mw = W >> 1, mh = H >> 1;
         for (let i = 0; i < this.q.bloom && mw > 6 && mh > 6; i++) {
@@ -277,8 +276,18 @@ export class PostFx {
             if (i < this.q.bloom - 1) rt.mips[i].up = mk(mw, mh, type);
             mw >>= 1; mh >>= 1;
         }
-        if (this.q.fxaa || this.scale < 0.999) rt.ldr = mk(W, H, THREE.UnsignedByteType);
         this.rt = rt; this.W = W; this.H = H;
+    }
+
+    // tanpa alpha: 32 bit per piksel, separuh lebar pita rgba16f. three r128 menolak
+    // format ini untuk target render, jadi penyimpanannya ditetapkan ulang lewat gl
+    slim(rt) {
+        const r = this.renderer, gl = r.getContext(), prev = r.getRenderTarget();
+        if (!gl.getExtension('EXT_color_buffer_float')) return;
+        r.setRenderTarget(rt);
+        r.state.bindTexture(gl.TEXTURE_2D, r.properties.get(rt.texture).__webglTexture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R11F_G11F_B10F, rt.width, rt.height, 0, gl.RGB, gl.HALF_FLOAT, null);
+        r.setRenderTarget(prev);
     }
 
     free() {
@@ -286,7 +295,6 @@ export class PostFx {
         if (r.scene.depthTexture) r.scene.depthTexture.dispose();
         r.scene.dispose();
         if (r.half) r.half.dispose();
-        if (r.ldr) r.ldr.dispose();
         for (const m of r.mips) { if (m.up) m.up.dispose(); m.dispose(); }
         this.rt = null;
     }
@@ -318,7 +326,8 @@ export class PostFx {
         const rt = this.rt, m = this.mats;
         const prev = r.getRenderTarget();
         r.setRenderTarget(rt.scene);
-        r.render(this.scene, this.cam);
+        beginView(this.scene, this.cam);
+        try { r.render(this.scene, this.cam); } finally { endView(); }
         const auto = r.shadowMap.autoUpdate;
         r.shadowMap.autoUpdate = false;
         if (rt.half) {
@@ -359,12 +368,8 @@ export class PostFx {
         c.uC.value.set(lk.high[0], lk.high[1], lk.high[2], lk.contrast);
         c.uD.value.set(...this.gain); c.uE.value.set(...this.wash);
         this.seed = (this.seed + 7.31) % 311; c.uSeed.value = this.seed;
-        this.pass(m.comp, rt.ldr || null);
-        if (rt.ldr) {
-            m.fxaa.uniforms.tMap.value = rt.ldr.texture;
-            m.fxaa.uniforms.uPx.value.set(1 / this.W, 1 / this.H);
-            this.pass(m.fxaa, null);
-        }
+        c.uPx.value.set(1 / this.W, 1 / this.H);
+        this.pass(m.comp, null);
         r.shadowMap.autoUpdate = auto;
         r.setRenderTarget(prev);
     }

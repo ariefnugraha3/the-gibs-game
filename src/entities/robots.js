@@ -22,7 +22,7 @@ import { spawnCorpse, bisectCorpse, gibRobot, spawnGibs, spawnBloodDecal } from 
 import { spawnDrop } from './drops.js';
 import { startPlayerDeath, isPlayerDying } from '../core/game.js';
 import { addHitStop } from '../core/timeScale.js';   // HIT-STOP saat cakar mendarat
-import { PAL } from '../world/palette.js';           // token warna "GIBS 2045" (rangka mesin)
+import { PAL, skin } from '../world/palette.js';           // token warna "GIBS 2045" (rangka mesin)
 import { batchRig, releaseRigs, exposeRig } from '../utils/rigBatch.js';
 import { taper, chamfer, box, tube } from '../utils/shapes.js';
 
@@ -164,19 +164,19 @@ const RG = {
 // MERIAM kanan + antena; melee (C/boss) bertangan cakar.
 export function buildRobotMesh(cls = 'C', raw = false) {
     const L = CLASS_LOOK[cls] || CLASS_LOOK.C;
-    const mat = (hex) => new THREE.MeshLambertMaterial({
+    const mat = (hex, gloss, metal) => skin(new THREE.MeshLambertMaterial({
         color: new THREE.Color(hex).offsetHSL(0, 0, rand(-0.045, 0.035))   // aus/kusam, tiap unit beda
-    });
-    const armor = mat(L.armor);           // pelat warna kelas (C hijau / B kuning / A merah)
+    }), 'armor', [gloss, metal, 0.7, 0.5]);
+    const armor = mat(L.armor, 0.62, 0.7);           // pelat warna kelas (C hijau / B kuning / A merah)
     // RANGKA DIGELAPKAN 2026-08-11 (permintaan user, sepaket dgn CLASS_LOOK):
     // dulu PAL.steel 0x7c848c — abu-abu terang yang menutupi torso, kepala,
     // kedua lengan & kedua betis, jadi ia penyumbang KECERAHAN kedua terbesar
     // setelah pelat armor. PAL.gunmetal adalah token "logam utama prop/mesin",
     // jadi robot kini sewarna mesin lain di dunia ini. Kontras ke sendi
     // (PAL.ink) sengaja disisakan supaya siluetnya tetap terbaca dari atas.
-    const metal = mat(PAL.gunmetal);      // rangka logam mesin
-    const joint = mat(PAL.ink);           // sendi/aktuator gelap
-    const dark = mat(0x14171b);           // laras/telapak/ransel
+    const metal = mat(PAL.gunmetal, 0.55, 0.6);      // rangka logam mesin
+    const joint = mat(PAL.ink, 0.6, 0.5);           // sendi/aktuator gelap
+    const dark = mat(0x14171b, 0.5, 0.4);           // laras/telapak/ransel
     // Inti daya menyala warna kelas (Lambert emissive = program sama, tanpa recompile)
     const glow = new THREE.MeshLambertMaterial({ color: 0x0c0e10, emissive: new THREE.Color(L.glow) });
     // Mata/visor (+ ujung antena penembak) = MERAH utk semua kelas — program Lambert-emissif sama

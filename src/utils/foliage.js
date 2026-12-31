@@ -5,27 +5,42 @@ const cache = new Map();
 const wave = (x, y, z, s) => Math.sin(x * 3.1 + s) * Math.sin(y * 2.7 + s * 1.7) + Math.sin(z * 3.4 + s * 2.3) * Math.cos(x * 2.2 - s) * 0.8
     + 0.45 * Math.sin((x + z) * 6.1 + s * 3.1) * Math.sin(y * 5.3 - s);
 
+const TUFTS = 22;
+
 function lump(seed, detail) {
     const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes && g.attributes.position;
-    if (!p || !g.attributes.normal) return g;
-    const P = p.array, N = g.attributes.normal.array;
-    for (let i = 0; i < P.length; i += 3) {
-        const l = Math.hypot(P[i], P[i + 1], P[i + 2]) || 1, x = P[i] / l, y = P[i + 1] / l, z = P[i + 2] / l;
+    if (!p || !g.attributes.normal || !g.setAttribute) return g;
+    const pos = [], nor = [], uv = [], P = p.array, ix = g.index;
+    const put = (x, y, z, nx, ny, nz) => {
+        const l = Math.hypot(nx, ny, nz) || 1;
+        pos.push(x, y, z); nor.push(nx / l, ny / l, nz / l); uv.push(0.5, 0.5);
+    };
+    const n = ix ? ix.count : p.count, V = [];
+    for (let k = 0; k < n; k++) {
+        const i = (ix ? ix.getX(k) : k) * 3, l = Math.hypot(P[i], P[i + 1], P[i + 2]) || 1, x = P[i] / l, y = P[i + 1] / l, z = P[i + 2] / l;
         // bawah tajuk rata, tepinya bergelombang
-        const r = (0.86 + 0.13 * wave(x, y, z, seed)) * (y < -0.25 ? 1 - (-0.25 - y) * 0.42 : 1);
-        P[i] = x * r; P[i + 1] = y * r; P[i + 2] = z * r;
+        const r = (0.84 + 0.085 * wave(x, y, z, seed)) * (y < -0.25 ? 1 - (-0.25 - y) * 0.42 : 1);
+        V.push([x * r, y * r, z * r]);
     }
-    for (let i = 0; i < P.length; i += 9) {
-        const ax = P[i + 3] - P[i], ay = P[i + 4] - P[i + 1], az = P[i + 5] - P[i + 2];
-        const bx = P[i + 6] - P[i], by = P[i + 7] - P[i + 1], bz = P[i + 8] - P[i + 2];
-        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-        const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-        for (let k = i; k < i + 9; k += 3) {
-            const x = nx * 0.55 + P[k] * 0.6, y = ny * 0.55 + P[k + 1] * 0.6 + 0.18, z = nz * 0.55 + P[k + 2] * 0.6, q = Math.hypot(x, y, z) || 1;
-            N[k] = x / q; N[k + 1] = y / q; N[k + 2] = z / q;
-        }
+    for (let i = 0; i < V.length; i += 3) {
+        const [a, b, c] = [V[i], V[i + 1], V[i + 2]];
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(f[0], f[1], f[2]) || 1;
+        for (const q of [a, b, c]) put(q[0], q[1], q[2], f[0] / l * 0.22 + q[0], f[1] / l * 0.22 + q[1] + 0.2, f[2] / l * 0.22 + q[2]);
     }
-    return g;
+    // rumpun daun: belah ketupat yang mencuat supaya tepi tajuk tidak bulat licin
+    for (let k = 0; k < TUFTS; k++) {
+        const y = 0.92 - 1.5 * (k + 0.5) / TUFTS, a = k * 2.39996 + seed, q = Math.sqrt(1 - y * y), x = Math.cos(a) * q, z = Math.sin(a) * q;
+        const j = Math.sin(k * 5.1 + seed * 3) * 0.5 + 0.5, r0 = 0.66, r1 = 0.96 + 0.12 * j, rm = 0.86, w = 0.2 + 0.08 * j;
+        const tx = -Math.sin(a), tz = Math.cos(a), dip = -0.08 - 0.1 * j;
+        const A = [x * r0, y * r0, z * r0], B = [x * rm + tx * w, y * rm + 0.05, z * rm + tz * w], C = [x * r1, y * r1 + dip, z * r1], D = [x * rm - tx * w, y * rm + 0.05, z * rm - tz * w];
+        for (const t of [[A, B, C], [A, C, D], [A, C, B], [A, D, C]]) for (const v of t) put(v[0], v[1], v[2], x, y + 0.35, z);
+    }
+    const o = new THREE.BufferGeometry();
+    o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    o.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    o.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return o;
 }
 
 // tajuk setinggi h dan selebar 2r, berpusat di titik nol seperti ConeGeometry(r, h)

@@ -39,9 +39,11 @@
 // light per stage harus tetap — lihat invarian "no mid-game shader recompiles").
 
 import { CAMP_M } from '../../../../core/config.js';
-import { PAL } from '../../../../world/palette.js';
+import { PAL, skin } from '../../../../world/palette.js';
 import { addMergedStatic, materialKey } from '../../../../utils/meshBatch.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
+import { gfxReady } from '../../../../core/gfx.js';
+import { putCar } from '../../../../utils/carKit.js';
 
 const m = v => v * CAMP_M;                 // meter -> unit dunia
 
@@ -91,8 +93,9 @@ const pick = (seed, k, arr) => arr[Math.min(arr.length - 1,
 //     potongan, jadi menambah warna baru harganya nyata. Semua token PAL. ---
 export function bandungMaterials() {
     const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
+    const wall = (color, lit = 0.4) => skin(lam(color), 'facade', [0.3, 0, lit, 0.6]);
     return {
-        soil: lam(PAL.wood),
+        soil: skin(lam(PAL.wood), 'soil'),
         asphalt: lam(PAL.rubber),
         kerb: lam(PAL.concrete),
         grass: lam(PAL.leaf),
@@ -100,24 +103,27 @@ export function bandungMaterials() {
         // masjid, Braga, Gedung Sate) — jangan diurut ulang. Dua entri paling
         // gelap ada supaya deret rumah tidak seluruhnya berdinding pucat:
         // albedo terang tetap terbaca "disorot" walau lampunya redup.
-        wall: [lam(PAL.panel), lam(PAL.concrete), lam(PAL.steel),
-            lam(PAL.white), lam(PAL.gunmetal), lam(PAL.ink)],
+        wall: [wall(PAL.panel), wall(PAL.concrete), wall(PAL.steel),
+            wall(PAL.white), wall(PAL.gunmetal), wall(PAL.ink)],
         trim: lam(PAL.ink),
-        genteng: lam(PAL.hazard),                 // atap tanah liat khas Indonesia
+        genteng: skin(lam(PAL.hazard), 'roof'),                 // atap tanah liat khas Indonesia
         // Atap dak = ABU GELAP, bukan hitam: di kamera top-down ATAP-lah yang
         // paling banyak mengisi layar, dan PAL.rubber membuat separuh latar
         // jadi bidang hitam mati.
-        deck: lam(PAL.gunmetal),
+        deck: skin(lam(PAL.gunmetal), 'concrete'),
         glass: lam(PAL.screenBg),
+        pane: skin(lam(PAL.screenBg), -1, [0.95, 0.1, 0, 0.2]),
+        cars: [PAL.gunmetal, PAL.steel, PAL.white, PAL.hazard, PAL.leaf]
+            .map(c => skin(lam(c), -1, [0.72, 0.25, 0.3, 0.85])),
         lit: lam(PAL.screenBg, { emissive: PAL.amber, emissiveIntensity: 0.45 }),
-        civic: lam(PAL.screenBg, { emissive: PAL.tech, emissiveIntensity: 0.26 }),
+        civic: skin(lam(PAL.screenBg, { emissive: PAL.tech, emissiveIntensity: 0.12 }), 'window'),
         sign: lam(PAL.amber, { emissive: PAL.amber, emissiveIntensity: 0.55 }),
         lamp: lam(PAL.amber, { emissive: PAL.amber, emissiveIntensity: 0.8 }),
         metal: lam(PAL.steel),
         dark: lam(PAL.gunmetal),
         white: lam(PAL.white),
         red: lam(PAL.hazard),
-        trunk: lam(PAL.wood),
+        trunk: skin(lam(PAL.wood), 'bark'),
         leaf: lam(PAL.leaf),
     };
 }
@@ -174,13 +180,8 @@ function tree(put, M, x, gy, z, scale) {
 // Kendaraan parkir: satu balok badan + kabin + bayangan roda. Angkot hijau
 // (PAL.leaf) sengaja ikut dalam palet — ia ikon jalanan Bandung.
 function parkedCar(put, M, x, gy, z, yaw, seed, k) {
-    const body = pick(seed, k, [M.dark, M.metal, M.white, M.red, M.leaf]);
-    const van = rnd(seed, k + 1) < 0.3;
-    const len = van ? m(4.6) : m(4.1), wid = m(1.75);
-    bx(put, body, len, m(0.95), wid, x, gy + m(0.6), z, yaw);
-    bx(put, van ? body : M.glass, len * 0.5, m(0.75), wid * 0.92,
-        x + Math.cos(yaw) * len * 0.05, gy + m(1.42), z - Math.sin(yaw) * len * 0.05, yaw);
-    bx(put, M.trim, len * 0.92, m(0.3), wid * 1.02, x, gy + m(0.2), z, yaw);
+    const kind = pick(seed, k + 1, ['van', 'hatch', 'sedan', 'hatch', 'suv', 'van']);
+    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt }, kind, x, gy, z, yaw, CAMP_M * 0.95);
 }
 
 // Tiang lampu jalan kota (TANPA PointLight — lihat catatan kepala berkas).
@@ -249,7 +250,7 @@ function districtRuko(put, M, d) {
             zFront + toward * m(0.75));
         awn.rotation.x = toward * 0.28;
         // Jendela lantai atas
-        for (let f = 1; f < floors; f++)
+        if (!gfxReady()) for (let f = 1; f < floors; f++)
             bx(put, rnd(d.seed, lot.i * 7 + 5 + f) < 0.55 ? M.lit : M.glass,
                 lot.w * 0.66, m(1.4), m(0.22),
                 lot.x, d.gy + m(3.5) * f + m(1.9), zFront + toward * m(0.14));
@@ -341,7 +342,7 @@ function districtSekolah(put, M, d) {
         Math.min(m(2), Math.max(m(0.7), d.maxTop != null
             ? d.maxTop - (d.gy + h) : m(2))), d.cx, d.gy + h, zBack);
     // Baris jendela kelas dua lantai
-    for (let f = 0; f < 2; f++)
+    if (!gfxReady()) for (let f = 0; f < 2; f++)
         for (let i = 0; i < 6; i++)
             bx(put, rnd(d.seed, i * 3 + f) < 0.4 ? M.lit : M.glass,
                 d.span * 0.1, m(1.3), m(0.22),
@@ -418,7 +419,7 @@ function districtGedung(put, M, d) {
     bx(put, wall, bw, h, dep, d.cx, d.gy + h / 2, zc);
     // Pita jendela per lantai (satu balok per lantai, bukan per jendela)
     const toward = -d.side;
-    for (let f = 0; f < floors; f++) {
+    if (!gfxReady()) for (let f = 0; f < floors; f++) {
         const y = d.gy + m(1.6) + f * m(3.6);
         if (y > d.gy + h - m(1)) break;
         bx(put, rnd(d.seed, 20 + f) < 0.45 ? M.lit : M.glass,

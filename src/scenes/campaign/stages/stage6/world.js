@@ -13,7 +13,7 @@
 
 import { camera } from '../../../../core/renderer.js';
 import { registerStageLight } from '../../../../world/lighting.js';
-import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { PAL, skin, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { addMergedStatic } from '../../../../utils/meshBatch.js';
 import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.js';
 import { resolveBlockers, blockersGroundHeight } from '../../../../utils/collision.js';
@@ -490,7 +490,7 @@ function buildWorld() {
     worldRoot = new THREE.Group(); worldRoot.name = 'stage6-arrival';
     const M = {
         concrete: new THREE.MeshLambertMaterial({ color: PAL.concrete }),
-        floor: new THREE.MeshLambertMaterial({ color: PAL.panel }),
+        floor: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'terrazzo', [0.56, 0, 0, 0.6]),
         deck: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         body: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         panel: new THREE.MeshLambertMaterial({ color: PAL.panel }),
