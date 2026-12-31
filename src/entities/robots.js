@@ -4,6 +4,7 @@
 // hook scene.robotAI(z, dt, step) — modul ini menangani bagian yang sama di
 // semua scene: cakaran, animasi rig, dan hit test peluru.
 
+import { ankleAt, footAt, makeGait, setStride, solveLeg } from '../utils/gait.js';
 import { CFG, CAMP_M } from '../core/config.js';
 import { recordAchievementRobotKill, recordAchievementHit } from '../core/achievements.js';
 import { player, robots, bullets, enemyBullets, addScore, stats, _dir, godMode, dodgeInvuln, GEO, MAT, makeEnemyBulletMesh } from '../core/state.js';
@@ -279,9 +280,12 @@ export function buildRobotMesh(cls = 'C', raw = false) {
         rz(mk(RG.shoulder, joint, 0, 0, 0, sh, false), Math.PI / 2);
         mk(RG.arm, metal, 0, -1.0, 0, sh);
         rz(mk(RG.elbow, joint, 0, -1.85, 0, sh, false), Math.PI / 2);
-        mk(RG.fore, armor, 0, -2.85, 0, sh);
-        mk(RG.foreRib, dark, 0, -3.3, 0, sh, false);
-        mk(RG.wrist, joint, 0, -3.85, 0, sh, false);
+        // lengan cakar punya siku; lengan senapan tetap satu ruas supaya moncongnya tak bergeser
+        const el = new THREE.Group(); el.position.set(0, gunArm ? 0 : -1.85, 0); sh.add(el);
+        const e0 = -el.position.y;
+        mk(RG.fore, armor, 0, -2.85 + e0, 0, el);
+        mk(RG.foreRib, dark, 0, -3.3 + e0, 0, el, false);
+        mk(RG.wrist, joint, 0, -3.85 + e0, 0, el, false);
         let mz = null, gunG = null;
         if (gunArm) {
             // Grup senapan di "tangan": +Z lokal grup = arah -Y lengan (menjulur)
@@ -302,13 +306,13 @@ export function buildRobotMesh(cls = 'C', raw = false) {
             mz.position.set(0, 0.12, 3.7);   // ujung laras = titik spawn peluru musuh
             gunG.add(mz);
         } else {
-            mk(RG.palm, metal, 0, -4.15, 0, sh, false);
+            mk(RG.palm, metal, 0, -4.15 + e0, 0, el, false);
             for (const [cx, cz, ax, az] of [[-0.26, 0.2, -0.22, -0.16], [0.26, 0.2, -0.22, 0.16], [0, -0.24, 0.34, 0]]) {
-                const c = mk(RG.claw, dark, cx, -4.95, cz, sh, false);
+                const c = mk(RG.claw, dark, cx, -4.95 + e0, cz, el, false);
                 c.rotation.set(Math.PI + ax, 0, az);
             }
         }
-        return { sh, mz, gun: gunG };
+        return { sh, mz, gun: gunG, el: gunArm ? null : el };
     };
     const isRanged = ranged;
     const dual = cls === 'A';   // kelas A: dua senapan
@@ -323,20 +327,38 @@ export function buildRobotMesh(cls = 'C', raw = false) {
         // senapan (utk animasi juggle idle kelas A); null utk lengan cakar.
         // eyeMat = material MATA/antena merah (instance per robot — aman dinyalakan
         // sendiri): berdenyar saat ancang-ancang cakar (telegraf, 2026-07-27).
-        rig: { inner, thighL: legL.hip, thighR: legR.hip, shinL: legL.knee, shinR: legR.knee, ankleL: legL.ankle, ankleR: legR.ankle, armL, armR, head: headG, muzzle: aR.mz, muzzleL: aL.mz, gunR: aR.gun, gunL: aL.gun, eyeMat: eye }
+        rig: { inner, thighL: legL.hip, thighR: legR.hip, shinL: legL.knee, shinR: legR.knee, ankleL: legL.ankle, ankleR: legR.ankle, armL, armR, elbowL: aL.el, elbowR: aR.el, head: headG, muzzle: aR.mz, muzzleL: aL.mz, gunR: aR.gun, gunL: aL.gun, eyeMat: eye }
     };
 }
 
-// ===== KURVA GAIT ROBOT (2026-07-28) =====
-// Sudut langkah `th` melingkar: hip = -sin(th)xSW, jadi th=+pi/2 kaki paling
-// DEPAN (mendarat), th=pi melintas di bawah badan MENOPANG, th=3pi/2 paling
-// BELAKANG (menolak), th=0 melintas di bawah badan MENGAYUN (di udara).
-// `angBumpR` = bump gaussian MELINGKAR - dipakai menyusun lutut dari dua
-// puncak terpisah (lipatan dalam saat mengayun + peredaman saat menopang),
-// menggantikan `Math.max(0, -sin)` yang menekuk lutut di saat yang salah.
+// ===== LANGKAH ROBOT (utils/gait.js) =====
+// `phase`: 0 = kaki kanan tepat menopang, PI = kaki kiri. Tapak yang menginjak
+// bergerak persis secepat tanah; sudut kaki dihitung dari letak tapaknya.
 const TAU_R = Math.PI * 2;
 const wrapAngR = (a) => { a %= TAU_R; if (a > Math.PI) a -= TAU_R; else if (a < -Math.PI) a += TAU_R; return a; };
-const angBumpR = (th, c, w) => { const d = wrapAngR(th - c); return Math.exp(-(d * d) / (2 * w * w)); };
+export const ROBOT_LEG = { hipY: 5.7, hipX: 1, thigh: 3, shin: 2.5, ankle: 0.32, ball: 1.15, heel: 0.9 };
+const robotGait = makeGait(ROBOT_LEG, {
+    reach: 6.2, walkReach: 5.4, minDuty: 0.2, ahead: 0.35, toeOff: 0.6, lift: 1.5, trail: 8,
+    s: [-3.3, -1.2, 1.7, 2.9], y: [1.7, 2.1, 1.35, 0.7], p: [0.95, 0.75, 0.15, -0.16],
+});
+const _rf = { s: 0, y: 0, dz: 0, pitch: 0, down: false }, _rl = { hipX: 0, hipZ: 0, knee: 0 };
+// Pergelangan (x, y, z) di ruang rig yang tegak -> sudut kaki di dalam `inner` yang
+// sedang condong, memuntir, dan miring.
+function robotLegTo(r, i, x, y, z, pitch, w) {
+    const n = r.inner, hip = i ? r.thighR : r.thighL, knee = i ? r.shinR : r.shinL, ank = i ? r.ankleR : r.ankleL;
+    x -= n.position.x; y -= n.position.y; z -= n.position.z;
+    let c = Math.cos(n.rotation.x), s = Math.sin(n.rotation.x);
+    const y1 = y * c + z * s, z1 = z * c - y * s;
+    c = Math.cos(n.rotation.y); s = Math.sin(n.rotation.y);
+    const x2 = x * c - z1 * s, z2 = z1 * c + x * s;
+    c = Math.cos(n.rotation.z); s = Math.sin(n.rotation.z);
+    const x3 = x2 * c + y1 * s, y3 = y1 * c - x2 * s;
+    solveLeg(ROBOT_LEG, x3 - (i ? 1 : -1) * ROBOT_LEG.hipX, y3 - ROBOT_LEG.hipY, z2, _rl);
+    const a = clamp(pitch - n.rotation.x - _rl.hipX - _rl.knee, -0.7, 0.9);
+    const to = (g, k, v) => { g.rotation[k] += (v - g.rotation[k]) * w; };
+    to(hip, 'x', _rl.hipX); to(hip, 'z', _rl.hipZ); to(knee, 'x', _rl.knee);
+    to(ank, 'x', a); to(ank, 'z', -_rl.hipZ - n.rotation.z);
+}
 const HEAD_BASE_Y = 10.3;   // headG.position.y saat dibangun (dipulihkan tiap frame)
 
 // Animasi jalan/lompat prosedural pada pivot rig robot manusia.
@@ -362,6 +384,9 @@ export function animateRobotRig(z, dt) {
         r.thighL.rotation.x = -1.1; r.thighR.rotation.x = -1.1;
         r.shinL.rotation.x = 1.3; r.shinR.rotation.x = 1.3;
         r.armL.rotation.x = -1.7; r.armR.rotation.x = -1.7;
+        for (const e of [r.elbowL, r.elbowR]) if (e) e.rotation.x = -0.5;
+        for (const g of [r.ankleL, r.ankleR]) g.rotation.set(0.35, 0, 0);
+        r.thighL.rotation.z = r.thighR.rotation.z = 0;
         r.inner.position.y = 0;
         return;
     }
@@ -388,10 +413,10 @@ export function animateRobotRig(z, dt) {
         r.inner.position.y += (0 - r.inner.position.y) * damp;
         // Kanal gait baru (2026-07-28) ikut luruh - kalau tidak, robot yang
         // berhenti membeku miring / menjejak di pose langkah terakhirnya.
-        if (r.ankleL) {
-            r.ankleL.rotation.x += (0 - r.ankleL.rotation.x) * damp;
-            r.ankleR.rotation.x += (0 - r.ankleR.rotation.x) * damp;
-        }
+        for (const g of [r.ankleL, r.ankleR]) { g.rotation.x += (0 - g.rotation.x) * damp; g.rotation.z += (0 - g.rotation.z) * damp; }
+        r.thighL.rotation.z += (0 - r.thighL.rotation.z) * damp;
+        r.thighR.rotation.z += (0 - r.thighR.rotation.z) * damp;
+        z._gaitW = Math.max(0, (z._gaitW === undefined ? 1 : z._gaitW) - dt * 8);
         r.inner.position.x += (0 - r.inner.position.x) * damp;
         r.head.position.y += (HEAD_BASE_Y - r.head.position.y) * damp;
         r.inner.rotation.z = z._bank || 0;   // berbelok di tempat tetap MIRING
@@ -403,93 +428,58 @@ export function animateRobotRig(z, dt) {
         z.phase += dt * 1.5;
         const s2 = Math.sin(z.phase);
         if (!z.ranged) {
-            r.armL.rotation.x = -1.15 + s2 * 0.06;
-            r.armR.rotation.x = -1.15 - s2 * 0.06;
+            r.armL.rotation.x += (-1.15 + s2 * 0.06 - r.armL.rotation.x) * damp;
+            r.armR.rotation.x += (-1.15 - s2 * 0.06 - r.armR.rotation.x) * damp;
         }
+        for (const e of [r.elbowL, r.elbowR]) if (e) e.rotation.x += (-0.55 - e.rotation.x) * damp;
         r.head.rotation.z = s2 * 0.04;
     } else {
-        // ===== SIKLUS JALAN - ROMBAK TOTAL 2026-07-28 (permintaan user: gerak
-        // robot "sangat simple, seperti boneka yang tidak natural") =====
-        // Yang lama: pinggul sinus murni, lutut `max(0, -sin)`, bob `abs(sin)`
-        // yang MENDORONG BADAN NAIK, dan kadens yang membuat langkah sepanjang
-        // ~14 unit padahal kakinya cuma 5,7 unit - telapak menggeser di lantai
-        // (FOOT SLIDING), penyebab utama kesan "boneka digeser". Sekarang:
-        //  (1) KADENS dari laju NYATA sehingga panjang langkah sepadan kaki;
-        //  (2) LUTUT dari dua bump (lipat dalam saat mengayun, meredam saat
-        //      menopang) - bukan lagi menekuk di saat yang salah;
-        //  (3) PERGELANGAN menjejak saat menolak & mendatar saat mendarat;
-        //  (4) BOB 2x frekuensi langkah dan SELALU <= 0 (berat JATUH saat
-        //      menopang, bukan melenting ke atas);
-        //  (5) OLENG LATERAL - massa berpindah ke kaki tumpu (badan miring &
-        //      bergeser ke sisi itu): ini yang membuat mesin berkaki dua terbaca
-        //      BERAT, bukan melayang;
-        //  (6) BAHU MELAWAN PINGGUL + condong ke depan saat mengejar;
-        //  (7) KEPALA distabilkan melawan bob (sensor tetap mengincar) + oleng;
-        //  (8) VARIASI PER UNIT (`gaitVar`) - kerumunan tak lagi melangkah
-        //      SERENTAK seperti barisan boneka yang sama.
+        // ===== LARI MESIN =====
+        // Tapak menginjak tanpa tergelincir, tumit terangkat ke belakang, lutut
+        // melipat lalu menjulur. Kelas berat (B/A) menopang lebih lama, badannya
+        // turun lebih dalam dan bergeser lebih jauh ke kaki tumpu.
+        // `gaitVar` = kadens tiap unit sedikit beda, jadi kerumunan tak serentak.
         if (z.gaitVar === undefined) z.gaitVar = 0.88 + Math.random() * 0.26;
-        const mass = z.scl || 1;                       // kelas B/A lebih besar = lebih berat
-        const runK = clamp((z.speed - 0.5) / 0.5, 0, 1);
-        // LANGKAH DIPERBERAT 2026-07-28 (permintaan user: "terlalu lincah, bikin
-        // agak kaku sedikit"): kadens DITURUNKAN dan panjang langkah DINAIKKAN —
-        // hasilnya langkah panjang & mantap, bukan kaki yang mencincang cepat.
-        // Rasio langkah:jangkauan kaki tetap dijaga (uji anti foot-sliding).
-        z.phase += dt * (7.5 + z.speed * 7) * z.gaitVar / mass;
-        if (z.phase > TAU_R) z.phase -= TAU_R;         // jaga presisi sin() jangka panjang
-        const ph = z.phase;
-        const SW = (0.68 + 0.2 * runK) * z.gaitVar;    // ayunan pinggul (langkah lebih panjang)
-        const KN_SWING = 0.8 + 0.18 * runK;            // lipatan lutut di tengah ayunan (KAKI LEBIH TEGANG)
-        const KN_STANCE = 0.34 + 0.2 * runK;           // peredaman lutut saat menopang (lebih kaku)
-        // Satu kaki: hip + lutut + pergelangan dari sudut langkah `th`.
-        const leg = (th, hip, knee, ankle) => {
-            // Pangkat < 1 MERATAKAN puncak ayunan: kaki mencapai ujung langkah
-            // lalu SEDIKIT MENAHAN sebelum berbalik — ciri aktuator servo, bukan
-            // ayunan sinus yang mengalir terus (bagian dari "agak kaku").
-            const sw = Math.sin(th);
-            hip.rotation.x = -Math.sign(sw) * Math.pow(Math.abs(sw), 0.8) * SW;
-            const k = KN_SWING * angBumpR(th, 0.15, 0.8) + KN_STANCE * angBumpR(th, Math.PI, 0.75);
-            knee.rotation.x = k;
-            if (ankle) ankle.rotation.x = -0.28 * k                        // telapak ikut lutut
-                + 0.26 * angBumpR(th, 4.55, 0.55)                          // MENJEJAK saat menolak (diperkaku)
-                - 0.15 * angBumpR(th, 1.62, 0.5);                          // MENDATAR menyongsong pendaratan
-        };
-        leg(ph, r.thighL, r.shinL, r.ankleL);
-        leg(ph + Math.PI, r.thighR, r.shinR, r.ankleR);
-        // Berat JATUH tiap kaki menopang (2x per siklus) - selalu <= 0, dan
-        // BESARNYA DITURUNKAN DARI GEOMETRI: badan hanya boleh turun sejauh kaki
-        // tumpu benar-benar MEMENDEK saat lututnya meredam (betis 2,7 unit di
-        // ruang lokal rig; skala kelas ada di grup luar, jadi jangan dikali
-        // `mass` lagi). Angka bob yang dikarang bebas akan menenggelamkan telapak
-        // ke dalam lantai - inilah kenapa ia diikat ke sudut lutut.
-        const kStance = KN_STANCE * (angBumpR(ph, Math.PI, 0.75) + angBumpR(ph + Math.PI, Math.PI, 0.75));
-        const bob = -2.7 * (1 - Math.cos(kStance));
-        r.inner.position.y = bob;
-        // OLENG LATERAL ke kaki tumpu (kaki kanan di +x menopang saat cos(ph)=1).
-        const wt = Math.cos(ph);
-        r.inner.position.x = wt * (0.18 + 0.14 * runK);
-        r.inner.rotation.z = -wt * (0.045 + 0.045 * runK) * mass + (z._bank || 0);
-        // BAHU melawan pinggul + CONDONG mengejar (dititipkan ke z._gait* supaya
-        // rantai cakar di bawah meluruh KE pose ini, bukan ke nol - kalau ke nol
-        // ia menghapus condong/puntiran ini tiap frame).
-        z._gaitTwist = -Math.sin(ph) * (0.04 + 0.04 * runK);
-        z._gaitLean = 0.03 + 0.07 * runK;              // lebih TEGAP (dulu menyeruduk ke depan)
-        z._gaitHeadX = -0.02 - 0.03 * runK;            // kepala tetap mengincar walau badan condong
-        // KEPALA: distabilkan melawan bob + oleng halus mengikuti langkah.
-        r.head.position.y = HEAD_BASE_Y - bob * 0.4;   // sensor ikut sedikit terguncang (kaku)
-        r.head.rotation.z = Math.sin(ph) * 0.03 + Math.sin(ph * 0.5) * 0.025;
-        if (!z.ranged) {
-            // Lengan cakar: mengayun TERTINGGAL sedikit di belakang kaki (inersia
-            // lengan mesin) + mengembang keluar di puncak ayunan.
-            const sw = Math.sin(ph - 0.55);
-            const AR = 0.15 + 0.12 * runK;             // ayunan lengan diredam (cakar ditahan siaga)
-            r.armL.rotation.x = -1.15 + sw * AR;
-            r.armR.rotation.x = -1.15 - sw * AR;
-            r.armL.rotation.z = 0.05 + sw * 0.04;
-            r.armR.rotation.z = -0.05 + sw * 0.04;
+        const mass = z.scl || 1;
+        const runK = clamp((z.speed - 0.5) / 0.4, 0, 1);
+        const cad = (7.5 + z.speed * 7) * z.gaitVar / mass;
+        z.phase = (z.phase + dt * cad) % TAU_R;        // jaga presisi sin() jangka panjang
+        const ph = z.phase, sw = Math.sin(ph), wt = Math.cos(ph), osc = 0.5 + 0.5 * Math.cos(2 * ph);
+        const w = z._gaitW = Math.min(1, (z._gaitW === undefined ? 1 : z._gaitW) + dt * 9);
+        const blend = 1 - Math.pow(1 - w, 2), heavy = clamp((mass - 1) * 5, 0, 1);
+        setStride(robotGait, z.speed * 60 / mass, cad / TAU_R, runK, 1);
+        // badan TURUN saat menopang (tak pernah melenting di atas tinggi berdiri)
+        const dip = (0.26 + 0.16 * runK + 0.12 * heavy) * osc, bob = -(0.3 + 0.1 * heavy) - dip;
+        const to = (g, k, v) => { g[k] += (v - g[k]) * blend; };
+        to(r.inner.position, 'y', bob);
+        // massa berpindah ke kaki tumpu (kaki kanan di +x menopang saat cos(ph)=1)
+        to(r.inner.position, 'x', wt * (0.16 + 0.16 * heavy));
+        to(r.inner.rotation, 'z', -wt * (0.04 + 0.04 * heavy) + (z._bank || 0));
+        // Bahu melawan panggul + condong mengejar, dititipkan ke z._gait* supaya
+        // rantai cakar di bawah meluruh KE pose ini, bukan ke nol.
+        z._gaitTwist = -sw * (0.1 + 0.06 * runK) * (z.ranged ? 0.6 : 1);
+        z._gaitLean = z.ranged ? 0.1 + 0.05 * runK : 0.13 + 0.07 * runK;
+        z._gaitHeadX = -z._gaitLean * 0.7;             // sensor tetap mengincar walau badan condong
+        for (let i = 0; i < 2; i++) {
+            footAt(robotGait, (ph - (i ? 0 : Math.PI)) / TAU_R + robotGait.duty / 2, _rf);
+            robotLegTo(r, i, (i ? 1 : -1) * (0.72 + 0.2 * heavy), _rf.y, _rf.s + _rf.dz, _rf.pitch, blend);
+            if (i) z._downR = _rf.down; else z._downL = _rf.down;
         }
+        // KEPALA: distabilkan melawan bob + oleng halus mengikuti langkah.
+        r.head.position.y = HEAD_BASE_Y + dip * 0.4;
+        r.head.rotation.z = wt * 0.03;
+        // Lengan cakar memompa melawan kaki dgn siku terlipat; saat menyerang
+        // rantai cakar mengambil alih dari pose ini.
+        const lag = Math.sin(ph - 0.3), AR = 0.42 + 0.2 * runK;
+        const pump = (arm, elbow, s, out) => {
+            if (!z.ranged) { to(arm.rotation, 'x', -0.42 + s * AR); to(arm.rotation, 'z', out * (0.2 + 0.06 * s)); }
+            if (elbow) to(elbow.rotation, 'x', z.ranged ? -1.2 + s * 0.35 : -1.0 + s * 0.38);
+        };
+        pump(r.armL, r.elbowL, lag, -1);
+        pump(r.armR, r.elbowR, -lag, 1);
         // HENTAKAN KAKI: tandai saat telapak MENDARAT (th melewati pi/2 & 3pi/2)
         // supaya suara langkah (player.js) jatuh TEPAT di kaki yang menapak.
-        const beat = Math.floor((ph + Math.PI / 2) / Math.PI) & 1;
+        const beat = Math.floor(ph / Math.PI + robotGait.duty) & 1;
         if (z._stepBeat !== beat) { z._stepBeat = beat; z.stepPulse = 1; }
     }
     if (z.stepPulse > 0) z.stepPulse = Math.max(0, z.stepPulse - dt * 5);
@@ -519,7 +509,8 @@ export function animateRobotRig(z, dt) {
         // napas mereda (laras "mengunci") — pemain punya isyarat untuk mencari
         // perlindungan. 0 saat cooldown masih panjang atau belum membidik.
         const lock = A * clamp(1 - (z.fireCd || 0) / 0.3, 0, 1);
-        const swing = (z.moving === false ? s * 0.05 : s * 0.35) * (1 - 0.85 * lock);
+        // berlari dengan laras siaga di depan pinggang, bukan terseret ke lantai
+        const g = z._gaitW || 0, swing = s * (0.05 + 0.15 * g) * (1 - 0.85 * lock), hang = -0.12 - 0.5 * g;
         const AIM = -1.52;                                        // lengan mengacung horizontal
         // RECOIL: hentakan TAJAM lalu pantulan teredam (dulu satu bump sinus
         // yang naik-turun kalem). u = 0 tepat saat meletus -> 1 saat pulih.
@@ -528,13 +519,13 @@ export function animateRobotRig(z, dt) {
         const kick = 0.46 * env * Math.cos(u * 15);               // ayunan laras teredam
         const fired = z.recoilSide === -1 ? -1 : 1;               // laras yang meletus (A: bergantian)
         // Kanan: selalu bersenapan (B & A) — naik saat membidik + recoil miliknya
-        r.armR.rotation.x = (-0.12 - swing) * (1 - A) + AIM * A - (fired > 0 ? kick : kick * 0.25);
+        r.armR.rotation.x = (hang - swing) * (1 - A) + AIM * A - (fired > 0 ? kick : kick * 0.25);
         r.armR.rotation.z = 0;
         // Kiri: A = senapan kedua (ikut mengacung, recoil saat gilirannya);
         // B = TETAP DI BAWAH (hanya mengayun mengikuti langkah).
         r.armL.rotation.x = z.kind === 'A'
-            ? (-0.12 + swing) * (1 - A) + AIM * A - (fired < 0 ? kick : kick * 0.25)
-            : -0.12 + swing;
+            ? (hang + swing) * (1 - A) + AIM * A - (fired < 0 ? kick : kick * 0.25)
+            : -0.12 - 0.2 * g + swing * (1 + 1.6 * g);
         r.armL.rotation.z = 0;
         // MATA: pendar naik saat mengunci bidik, lalu MENYAMBAR terang tepat
         // saat meletus — denyutnya menandai ritme tembakan dari kejauhan.
@@ -570,34 +561,30 @@ export function animateRobotRig(z, dt) {
     const offArm = z.clawSide > 0 ? r.armL : r.armR;
     const sSide = z.clawSide > 0 ? 1 : -1;    // sisi puntiran torso
     const zOut = z.clawSide > 0 ? -1 : 1;     // arah "keluar" rotation.z lengan itu
-    // Kaki penopang: saat menyerang, kaki BERHENTI melangkah dan menopang —
-    // sisi lengan penyerang menahan di belakang, sisi seberang menjejak ke depan
-    // (2026-07-27; sebelumnya kaki tetap memakai pose jalan sehingga serangan
-    // terlihat "dari pinggang ke atas" saja).
-    const legBack = sSide > 0 ? r.thighR : r.thighL;
-    const legFwd = sSide > 0 ? r.thighL : r.thighR;
-    const shinBack = sSide > 0 ? r.shinR : r.shinL;
-    const shinFwd = sSide > 0 ? r.shinL : r.shinR;
+    const atkElb = z.clawSide > 0 ? r.elbowR : r.elbowL, offElb = z.clawSide > 0 ? r.elbowL : r.elbowR;
+    // kuda-kuda: letak tapak belakang / depan, angkat tapak depan, tumit belakang
+    let sb = 0, sf = 0, up = 0, heel = 0;
     if (z.windT > 0) {
         const k = 1 - z.windT / (z.windDur || 0.5);
         const e = 1 - Math.pow(1 - Math.min(1, k * 1.35), 3);   // easeOut: cepat tercocok lalu MENAHAN
         const tremor = Math.sin(z.phase * 30) * 0.05 * e;       // gemetar menahan tenaga di puncak
-        atkArm.rotation.x = -1.15 + (-1.75 + tremor) * e;       // -> -2.9: tercocok di atas-belakang
-        atkArm.rotation.z = zOut * 0.85 * e;                    // mengembang keluar
-        offArm.rotation.x = -1.15 + 0.75 * e;                   // lengan lain turun (kontra)
+        const g = z._wind || (z._wind = { a: atkArm.rotation.x, o: offArm.rotation.x, z: atkArm.rotation.z });
+        atkArm.rotation.x = g.a + (-2.9 + tremor - g.a) * e;    // tercocok di atas-belakang
+        atkArm.rotation.z = g.z + (zOut * 0.85 - g.z) * e;      // mengembang keluar
+        offArm.rotation.x = g.o + (-0.4 - g.o) * e;             // lengan lain turun (kontra)
+        if (atkElb) { atkElb.rotation.x += (-1.0 * e - atkElb.rotation.x) * Math.min(1, dt * 16); offElb.rotation.x += (-0.9 - offElb.rotation.x) * Math.min(1, dt * 12); }
         r.inner.rotation.y = sSide * 0.42 * e;                  // torso memuntir ke sisi lengan
         r.inner.rotation.x = -0.14 * e;                         // condong sedikit ke belakang
         r.inner.position.y += (-0.55 * e - r.inner.position.y) * Math.min(1, dt * 10); // kuda-kuda merunduk
         r.head.rotation.x = 0.2 * e;                            // kepala menunduk mengincar
-        // KAKI MEMUAT: kaki belakang menekuk dalam (per menekan pegas), kaki
-        // depan melangkah sedikit ke depan menahan berat.
-        legBack.rotation.x = 0.55 * e; shinBack.rotation.x = 0.95 * e;
-        legFwd.rotation.x = -0.35 * e; shinFwd.rotation.x = 0.30 * e;
+        sb = -1.9 * e; sf = 1.7 * e; heel = 0.45 * e;
         // MATA MENYALA makin terang menjelang sabetan = telegraf yang terbaca
         // dari jauh (bukan cuma pose lengan).
         if (r.eyeMat) r.eyeMat.emissiveIntensity = 1 + 2.2 * e;
     } else if (z.clawT > 0) {
-        z.clawT -= dt;
+        z.clawT -= dt; z._wind = null;
+        // siku melecut lurus saat menyabet, lalu melipat lagi
+        if (atkElb) { const q = 1 - Math.max(0, z.clawT) / CLAW_TIME, k = q < 0.38 ? Math.pow(q / 0.38, 2) : 1 - (q - 0.38) / 0.62; atkElb.rotation.x = q < 0.38 ? -1 + 0.92 * k : -0.55 + 0.47 * k; }
         const k = 1 - Math.max(0, z.clawT) / CLAW_TIME;
         if (k < 0.38) {
             const s = Math.pow(k / 0.38, 3);                    // cubic ease-in: sabetan MELEDAK
@@ -609,10 +596,8 @@ export function animateRobotRig(z, dt) {
             r.inner.position.z = 2.6 * s;                       // TERJANGAN maju (dulu 1.7 — kurang komit)
             r.inner.position.y += (-0.8 - r.inner.position.y) * Math.min(1, dt * 14);
             r.head.rotation.x = 0.2 - 0.1 * s;
-            // KAKI MENOLAK: kaki belakang meluruskan (mendorong badan maju),
-            // kaki depan menahan pendaratan terjangan.
-            legBack.rotation.x = 0.55 - 1.05 * s; shinBack.rotation.x = 0.95 - 0.75 * s;
-            legFwd.rotation.x = -0.35 - 0.35 * s; shinFwd.rotation.x = 0.30 + 0.55 * s;
+            // kaki belakang menolak dari ujung telapak, kaki depan melangkah menahan terjangan
+            sb = -1.9; sf = 1.7 + 2.5 * s; up = 0.8 * Math.sin(Math.PI * s); heel = 0.45 + 0.4 * s;
             if (r.eyeMat) r.eyeMat.emissiveIntensity = 3.2 - 2.2 * s;   // padam lagi setelah menyabet
         } else {
             const s = (k - 0.38) / 0.62, ss = s * s * (3 - 2 * s);   // smoothstep settle
@@ -626,11 +611,11 @@ export function animateRobotRig(z, dt) {
             r.inner.rotation.x = 0.32 * (1 - ss) + j * 0.5;
             r.inner.position.z = 2.6 * (1 - ss);
             r.head.rotation.x = 0.1 * (1 - ss) + j;
-            legBack.rotation.x = -0.5 * (1 - ss); shinBack.rotation.x = 0.2 * (1 - ss);
-            legFwd.rotation.x = -0.7 * (1 - ss); shinFwd.rotation.x = 0.85 * (1 - ss);
+            sb = -1.9 * (1 - ss); sf = 4.2 * (1 - ss); up = 0.5 * Math.sin(Math.PI * ss); heel = 0.85 * (1 - ss);
             if (r.eyeMat) r.eyeMat.emissiveIntensity = 1 + (1 - ss);
         }
     } else {
+        z._wind = null;
         // Di luar serangan: luruskan sisa puntiran/lunge/tunduk dengan halus
         // (walk/idle tidak menulis inner.rotation & head.rotation.x).
         // Luruh MENUJU pose jalan (bukan nol): sejak gait 2026-07-28 menulis
@@ -647,6 +632,13 @@ export function animateRobotRig(z, dt) {
             r.eyeMat.emissiveIntensity += (1 - r.eyeMat.emissiveIntensity) * d2;
             if (Math.abs(r.eyeMat.emissiveIntensity - 1) < 0.01) r.eyeMat.emissiveIntensity = 1;
         }
+    }
+
+    if (z.windT > 0 || z.clawT > 0) {           // kedua tapak tetap di lantai selama menyerang
+        const w = Math.min(1, dt * 24), back = sSide > 0 ? 1 : 0;
+        ankleAt(ROBOT_LEG, heel, _rf);
+        robotLegTo(r, back, (back ? 1 : -1) * 1.15, _rf.y, sb + _rf.dz, heel, w);
+        robotLegTo(r, 1 - back, (back ? -1 : 1) * 1.15, ROBOT_LEG.ankle + up, sf, 0, w);
     }
 
     // ===== PENYERAPAN HENTAKAN BADAN penembak (2026-07-27) =====
@@ -699,6 +691,10 @@ function animateRobotIdle(z, r, dt) {
     r.thighR.rotation.x += (0 - r.thighR.rotation.x) * smooth(6);
     r.shinL.rotation.x += (0 - r.shinL.rotation.x) * smooth(6);
     r.shinR.rotation.x += (0 - r.shinR.rotation.x) * smooth(6);
+    for (const g of [r.ankleL, r.ankleR]) { g.rotation.x += (0 - g.rotation.x) * smooth(6); g.rotation.z += (0 - g.rotation.z) * smooth(6); }
+    for (const g of [r.thighL, r.thighR]) g.rotation.z += (0 - g.rotation.z) * smooth(6);
+    for (const e of [r.elbowL, r.elbowR]) if (e) e.rotation.x += (-0.3 - e.rotation.x) * smooth(6);
+    z._gaitW = 0;
 
     // -- KEPALA celingak-celinguk kiri-kanan (sapuan ke target acak + jeda).
     z.scanHold -= dt;

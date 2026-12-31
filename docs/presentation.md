@@ -111,29 +111,6 @@ The signed value feeds **every** channel from one place, so no body part runs on
 
 All amplitudes live in `CFG.weapons.recoil` and are multiplied by each weapon's existing `cameraKick`, so the pistol snaps, the rifle chatters, and the shotgun and launcher genuinely heave. Guarded by the `TEMBAK:` asserts in the smoke suite (curve shape including the negative overshoot, config-driven amplitude per channel, casing ejected/landed, heavy-only smoke, climb accumulation and decay, neutrality when idle, suppression during a roll).
 
-## Run cycle (rewritten 2026-07-27)
-
-The first gait was four lines: hip = a pure sine, knee = `max(0, ∓sin)`, a small torso bob. From the top-down camera it read as **a doll being slid along the floor** — the user's words were "masih terlihat sangat kaku". Three things were missing, and all three are what the eye actually uses to recognise a running human.
-
-**1. The support leg was perfectly straight.** In the old curve the knee peaked exactly where the hip was most forward, so the leg carrying the body was rigid while the front leg curled up as it reached for the ground — backwards on both counts. `legCycle(th, ah, ak)` now builds the knee from two wrapped-gaussian bumps over the step angle (`sin(th)` = how far forward that leg is):
-
-| `th` | moment | hip | knee |
-| --- | --- | --- | --- |
-| +π/2 | foot plants | max forward | ~0 — the leg reaches out |
-| ≈ 2.80 | mid-stance | passing under | **0.6 rad — absorbing** |
-| −π/2 | toe-off | max back | ~0.1 — straight push |
-| ≈ −0.65 | mid-swing | under the body | **1.55 rad — heel to butt** |
-
-The swing bump is deliberately **asymmetric** (narrow toward toe-off, wide toward the plant) so the knee stays straight while pushing off and folds deep while the foot is in the air.
-
-**2. The body had no weight.** `bodyBob` runs at **2× the step frequency** with its minimum exactly at mid-stance — the same instant the absorption bump peaks, so the knee bends precisely as the weight drops. It is written to `avatarGroup.position.y` (pivot = the feet) and is always ≤ 0, so the avatar never floats above its standing height. The **head is counter-stabilised** by 55% of the bob (`headG.position.y`), the reflex that keeps a runner's gaze level. The whole body also **leans into the travel direction** (`rotateX`/`rotateZ` on the root, applied after the yaw), and the torso adds its own forward pitch. **Halved on 2026-07-28** (user: *"terlalu over condongnya"*) — root and torso together used to stack ~18° at full sprint, which read as charging head-first; they now stack ~10° (root `0.05+0.13·runK` → `0.03+0.07·runK`, torso `0.03+0.11·runK` → `0.02+0.05·runK`). Still clearly a run, but the head no longer outruns the feet. Visual-only constants, so they stay in code; the smoke assert is about *direction* (forward when advancing, backward when backpedalling), not magnitude, so it survives retunes like this.
-
-**3. Both hands are on the weapon, so there is no arm swing to give.** The substitute is **shoulder-vs-pelvis counter-rotation**: `upperG.rotation.y = twistCur + torsoCounter`, where `torsoCounter` opposes the leg swing — and since the weapon is a child of `upperG`, that is what swings the rifle left and right. On top of it the weapon gets its own **inertia bounce**: it lags upward as the body drops, and the muzzle nods. The bounce goes through `props[key].position/rotation` — the same channel recoil already uses — so **`gunGrp` and `avatarGunTip` never move and the bullet spawn point stays calibrated**. The grip anchors receive the identical offset and pitch, so the palms stay welded to the grip and forend.
-
-**Running while shooting** is the fourth state, and it is a damping term rather than a separate pose: `FIRE` (derived from `gunRecoil`) cuts the weapon bounce and the shoulder counter-swing by ~70%, so the legs keep sprinting while the rifle is **held still on the aim line** — which is exactly what separates "running" from "running and gunning".
-
-All of it is visual only: bullet direction still comes from `camera` and the player's logical position is untouched. Amplitudes scale with `runK` (from real horizontal speed) and with `dirAmp` (strafing takes shorter steps); the cadence scales with speed too. `avatarGaitDebug()` exposes `{phase, runK, bob, counter, gunY, gunX, lean, headY, handRY}`, and the smoke suite asserts the properties that distinguish this curve from the old one: the knee never inverts, the stance leg flexes at the body's lowest point, the knee is extended (not curled) at the most-forward step, the bob is 2×/step and never positive, the hand moves with the weapon on every frame, cadence and lean follow speed and direction, everything decays to 0 on stop, and the bounce is damped while firing.
-
 ## Riding a vehicle — carried gait and the inertia lurch (2026-08-19, user request)
 
 > *"buat agar ketika berbelok, major gibran tidak menampilkan animasi jalan. tampilkan animasi seperti terhempas. tau kan? aksi reaksi newton"*
@@ -154,30 +131,15 @@ Manning a vehicle now also blocks the **AFK idle poses**. With the gait pinned a
 
 Smoke drives all four properties in a live Stage 8 run: the run cycle stays at exactly zero while steering, the first frames of a swerve tilt him against the acceleration, holding the steer at constant speed returns him upright while the vehicle is still moving sideways, and releasing throws him back the other way. Reverting the carried flag reports `runK 0.62` — the walk cycle the report was about.
 
-## Combat roll (dodge, rewritten 2026-07-27)
+## Player run and combat roll (rewritten 2026-12-31, user request)
 
-**Shift rolls, and it no longer looks like a mannequin spinning.** The 2026-07-12 version rotated the whole rig 360° on a smoothstep with a leg tuck — from the top-down camera that reads as *"just rotating 360°"* (user's words). The rewrite keeps the two things that were load-bearing and changes everything else.
+Supersedes the leg curves and the airborne tuck described in older paragraphs. Movement speed, dodge distance, duration, i-frames and `avatarGunTip` are unchanged.
 
-**Kept:** the full **360°** (only a whole turn guarantees the body starts *and* ends upright facing the cursor with no pop) about the horizontal axis ⟂ the roll direction, orbiting the **waist-height pivot** `DODGE_PIV` 5.2 so the body turns about its centre of mass instead of scraping the floor.
+**Run.** `utils/gait.js` drives the legs from the feet: the planted boot moves back exactly at ground speed and the joints are solved from it, forwards, sideways and backwards. The ankle is a real pivot (`boot()` in `gibranModel.js`). The body is lowest while a leg carries it and leans from filtered acceleration: into the start, back when braking, inward in a turn. `bendWaist` keeps the head and weapon steady above it. `legMode(kind, sec)` crossfades run, step, idle and roll. The footstep sound plays when a boot lands (`footStrikeCount()`), not on a timer.
 
-**Changed — all driven off `dodgeProgress`, so everything follows `CFG.dodge.durationSec` automatically** (`dodgeCurves(p)` is the single source for the arm, torso and leg blocks):
+**Roll.** A shoulder roll on the ground, never a somersault in the air. `dodgeProgress` drives five poses: coil, push, tuck, plant, rise. `lowestPoint` finds the lowest part of the body every frame and puts it on the floor, so back, shoulder and boots really touch. The body turns to face the dodge and rolls forward; a dodge away from the aim (more than about 120 degrees) becomes a backward roll that keeps facing the enemy. The turn is one full circle in both cases, and the free hand reaches for the floor.
 
-| ~p | phase | what reads on screen |
-| --- | --- | --- |
-| 0–0.14 | **coil** | drops into a crouch, spine arches **back**, hands pull down and behind. **Zero rotation** — the anticipation beat the old one didn't have. |
-| 0.14–0.30 | **launch** | legs snap, body leaves the ground, rotation bites |
-| 0.30–0.68 | **air** | tightest tuck — knees to chest *and* **torso folded to the knees** — at peak rotation rate |
-| 0.68–0.88 | **extend** | uncurls, legs reach for the floor, lead hand reaches down, the 360° completes |
-| 0.88–1.0 | **plant** | foot contact, knees absorb, torso pitches forward |
-| +0.22 s | **recover** | rises out of the crouch back to stance — runs *after* `dodgeActive` (and the i-frames) end |
-
-The rotation uses **smootherstep over the window 0.10–0.88** rather than smoothstep over the whole span: it holds, explodes, then settles. The single biggest visual fix is the **torso curl** (`upperG.rotation.x` to ~1.0 rad at the apex) — without it the rig is rigid, which is exactly what "just a 360° spin" meant. Second is the **shoulder bank** (`DODGE_BANK` 0.62 rad about the roll axis, zero at both ends so the landing is level), which turns a straight-over-the-head flip into a diagonal shoulder roll. The bank side comes from the roll direction relative to the aim (sideways rolls go over the leading shoulder); for a pure forward/backward roll the side **alternates** each dodge so two in a row don't look identical. Legs are asymmetric (inner leg tucks tighter and extends first), the arms blend through four poses (`DA_COIL` → `DA_TUCK` → `DA_REACH` → `DA_BALANCE`), the head tucks its chin, and the **rifle is pulled across the chest** during the tuck (left at `GUN_OFF` it stabs through the floor when the body inverts).
-
-**Curve continuity is the thing to preserve if you touch this.** Every phase's end value equals the next phase's start value, including the handoff into RECOVER — which is why `plant` is a monotonic ramp to 1 at p=1 rather than a sine bump (a bump returns to 0 and the recovery then starts from full weight, a visible 0.38 rad torso snap). RECOVER **crossfades** into the normal pose rather than adding on top, so the gait can take over immediately; it *assigns* `upperG.rotation.x` and the body height because the living pose chain only ever writes `upperG.rotation.y` — a leftover curl would otherwise stick forever.
-
-**Travel profile** (`dodgeSpeedShape` in player.js): the old `(1 − p)` linear ease-out was fastest on the very first frame — it felt shoved, not launched, and didn't line up with any animation beat. Now it holds ≈0 for the first 8%, ramps hard to a peak ~1.55× the old one, then decays quadratically. **Total distance is preserved**: the shape is normalised so its area is 0.5, the area of the old `(1 − p)` curve, so `CFG.dodge.speed` keeps its tuned meaning. A side effect worth knowing: this also **fixed a frame-rate dependence** — the old discrete sum travelled 27.5 u at 30 fps vs 29.2 u at 144 fps, while the new one lands on 29.7 u at every rate. Worst-case single step is 6.1 u at 30 fps, far under the ~24 u a player would need to tunnel a 14-unit wall cell.
-
-**Feedback:** a dust puff + whoosh (`sfxMeleeSwing`) on push-off, a dust puff + footstep + a small `addCamShake(1.4)` on landing — the old roll was silent and left no mark.
+Guarded by the `lari:` and roll asserts in smoke, measured through `avatarLegRig()`, `avatarGaitDebug()` and `avatarDodgeDebug()`.
 
 ## Player death sequence (dramatized 2026-07-26)
 
@@ -231,12 +193,14 @@ the tank-boss cutscene.
 
 **HUD — stainless steel (full redesign 2026-12-31, user request; supersedes the layout in the older paragraphs below, whose JS contracts still hold).** Everything is in `css/hud.css`, loaded after `style.css`.
 
-- **`#hudDeck`** (1040×108, bottom centre): one machined console. `#deckPlate` is a static inline SVG (bevels, engraved line, bolts, brushed grain) on its own layer; the live parts sit on top. Left wing `#barsHud` = armour / health / stamina bars and the big `#healthNum`; raised centre `#inventoryHud` = three weapon bays + medkit, the active one lit amber; right wing `#ammoBox` = `#ammoCount`, weapon name, `#ammoFill` gauge (count / `maxAmmoFor`) and reserve.
+- **`#hudDeck`** (1040×108, bottom centre): one machined console. `#deckPlate` is a static inline SVG (bevels, engraved line, bolts, brushed grain) on its own layer; the live parts sit on top. Left wing `#barsHud` = armour / health / stamina bars; health and stamina are bars only, no numbers (user request, `#healthNum` is gone); raised centre `#inventoryHud` = three weapon bays + medkit, the active one lit amber; right wing `#ammoBox` = `#ammoCount`, weapon name, `#ammoFill` gauge (count / `maxAmmoFor`) and reserve.
 - **Top edge:** `#waveText` hangs from the screen edge, `#scoreBox` is the money plate in the right corner, `#radar` (canvas, 17 px padding) is the glass inside a turned-steel ring with etched ticks and four screws. The radar inside stays flat: no gradient, no sweep, screen-aligned.
 - **`#bossHud`** is a pointed steel rail (name + health only). `#stageRadioDialogue` and `#introDialogue` share one steel frame with a speaker grille. `#pickupFeed` tags carry an LED in the colour JS sets. `#medkitBar`, `#downloadBar`, `#cutsceneSkip`, `#pauseMenu`, `#instructions`, `.keyCap` use the same recipe.
 - **Recipe:** metal = `var(--steelGrain), var(--steelTone)`; wells = `var(--glass)` + `var(--sunk)`; labels on metal = `var(--etch)` + `var(--etchLight)`. Amber is the only accent; stamina is PAL teal, health is red.
 - **Scale:** `--hud` is the only size switch (0.42 to 1.8 by media query). Each piece scales from its own screen edge.
 - **Stage 10:** `hudDeck.className = 'aircraft'` hides the plate and moves airframe and bomb to the bottom corners, because the aircraft flies at the bottom centre.
+- **Readable type (user request):** labels on metal are at least 16 px at `--hud` 1, always Gasalt Black (weight 700) with a 0.9 px stroke; button text 24 px, key caps 18 px, dialogue at least 17 px and bold. Do not add smaller text.
+- **Objective plate:** `drawObjective()` runs from the main loop next to the radar, so the text is right from the first frame of a stage; an empty plate is hidden.
 - **Cost:** no backdrop-filter, no per-frame filter except the low-health pulse; `put()` in `hud.js` skips a text write when nothing changed.
 
 **Radio pose and control (2026-12-31, user report):** `setAvatarRadioPose` may stay on for any line, but it is drawn only while `cinematicActive`. During play the body keeps walking and aiming.

@@ -8,7 +8,7 @@ import { camera, SCREEN_UP } from './renderer.js';
 import { activeScene } from './sceneManager.js';
 import {
     scoreText, ammoWeapon, ammoCount, ammoMags, ammoHint, ammoBox,
-    healthFill, healthNum, armorRow, armorFill, armorNum,
+    healthFill, armorRow, armorFill, armorNum,
     waveText, radar, radarCtx, invSlots, statsHud, scoreBox, inventoryHud,
     barsHud, hudDeck, ammoFill, healthRow, healthLabel, staminaRow, aircraftBombBox,
     aircraftBombCount, aircraftBombHint
@@ -38,7 +38,6 @@ function syncHudProfile() {
     statsHud.className = aircraft ? 'aircraftHud' : '';
     healthRow.className = aircraft ? 'barRow aircraftHealth' : 'barRow';
     healthLabel.innerText = aircraft ? 'AIRFRAME INTEGRITY' : 'HEALTH';
-    healthNum.style.display = aircraft ? 'none' : '';
     return profile;
 }
 
@@ -74,10 +73,9 @@ export function updateUI() {
         aircraftBombHint.innerText = ordnance.hint || 'SPACE / RMB';
     }
     // Health bar (maks = player.maxHp EFEKTIF — bisa naik via item Vitality):
-    // warna merah tetap (CSS) — JS menulis LEBAR + angka + kelas 'low' (<= 25%).
+    // warna merah tetap (CSS) — JS menulis LEBAR + kelas 'low' (<= 25%).
     const mhp = player.maxHp || CFG.player.maxHp;
     healthFill.style.width = Math.max(0, player.hp / mhp * 100) + '%';
-    healthNum.innerText = aircraftHud ? '' : Math.max(0, Math.ceil(player.hp));
     healthFill.classList.toggle('low', player.hp <= mhp * 0.25);
     // Bar ARMOR (2026-07-13): tampil hanya saat memakai armor; lebar =
     // durability sisa / durability penuh tier (baja kebiruan, CSS).
@@ -90,7 +88,12 @@ export function updateUI() {
     // Radar minimap disembunyikan sampai dimiliki (Survival: dibeli di shop).
     radar.style.display = player.hasRadar ? '' : 'none';
     updateInventory();
-    // Survival: nomor wave. Campaign: sisa robot di stage aktif.
+    drawObjective();
+}
+
+// Dipanggil juga dari loop utama: stage yang baru masuk tidak selalu memanggil
+// updateUI, jadi platnya dulu kosong sampai tembakan pertama.
+export function drawObjective() {
     if (activeScene && activeScene.hudStatus) put(waveText, activeScene.hudStatus());
 }
 
@@ -106,7 +109,6 @@ export function hudProfileDebug() {
         staminaVisible: staminaRow.style.display !== 'none',
         armorVisible: armorRow.style.display !== 'none',
         healthLabel: healthLabel.innerText,
-        healthNumber: healthNum.innerText,
         healthClass: healthRow.className,
         barsClass: barsHud.className,
         statsClass: statsHud.className,

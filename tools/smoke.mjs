@@ -837,11 +837,18 @@ zIdleC.state = 'chasing'; zIdleC.moving = true;
 for (let i = 0; i < 60; i++) robotsMod.animateRobotRig(zIdleC, 0.05);
 T('keluar idle: pindaian kepala meluruh', Math.abs(zIdleC.rig.head.rotation.y) < 0.05);
 
-// === SIKLUS JALAN ROBOT (ROMBAK TOTAL 2026-07-28, permintaan user: gerak robot
-// "sangat simple, seperti boneka yang tidak natural"). Kurva lama = pinggul
-// sinus murni + lutut max(0,-sin) + bob abs(sin) yang mendorong badan NAIK +
-// kadens yang membuat langkah 2,4x lebih panjang dari jangkauan kaki (foot
-// sliding). Semua assert di bawah GAGAL pada kurva lama = uji mutasi. ===
+// Letak bola kaki dari sudut sendi yang benar-benar terpasang (pinggul -> lutut ->
+// pergelangan), dalam ruang induk pinggul. Dipakai uji langkah robot dan player.
+const rotEuler = (e, [x, y, z]) => {              // Rx * Ry * Rz
+    let c = Math.cos(e.z || 0), s = Math.sin(e.z || 0), t = x * c - y * s; y = x * s + y * c; x = t;
+    c = Math.cos(e.y || 0); s = Math.sin(e.y || 0); t = x * c + z * s; z = z * c - x * s; x = t;
+    c = Math.cos(e.x || 0); s = Math.sin(e.x || 0); t = y * c - z * s; z = y * s + z * c;
+    return [x, t, z];
+};
+const inJoint = (g, v) => { const q = rotEuler(g.rotation, v); return [q[0] + g.position.x, q[1] + g.position.y, q[2] + g.position.z]; };
+const ballOf = (hip, knee, ank, L) => inJoint(hip, inJoint(knee, inJoint(ank, [0, -L.ankle, L.ball])));
+
+// === LANGKAH ROBOT BERBASIS TAPAK (2026-12-31) ===
 {
     const CC = cfgMod.CFG.robot.classes.C;
     const mkWalker = (cls) => {
@@ -872,44 +879,47 @@ T('keluar idle: pindaian kepala meluruh', Math.abs(zIdleC.rig.head.rotation.y) <
     T('ROBOT RIG: pivot PERGELANGAN KAKI ada (telapak bisa menjejak, bukan mesh kaku di betis)',
         !!(rW.ankleL && rW.ankleR && rW.ankleL.parent === rW.shinL));
 
-    // (a) ANTI FOOT SLIDING: panjang langkah harus sepadan jangkauan kaki.
-    //     Kadens & ayunan dari kode, laju & panjang kaki dari CFG/geometri rig.
-    const speedU = CC.speed * 60;                                  // unit/dtk (gerak dikali `step`)
-    const ph0 = zW.phase = 0;
-    robotsMod.animateRobotRig(zW, 0.1);
-    const cad = (zW.phase - ph0) / 0.1;                            // rad/dtk terukur
-    const strideStep = speedU * Math.PI / cad;                     // jarak per LANGKAH
-    const legLen = rW.thighL.position.y;                           // pinggul ke lantai (geometri rig)
-    // Pose di sudut langkah kunci: mendarat / tengah ayunan / menolak.
-    const plant = at(Math.PI / 2), swing = at(0.15), toe = at(Math.PI * 1.5);
-    // Jangkauan telapak DIUKUR dari pose nyata (bukan menyalin rumus kode):
-    // sudut pinggul saat mendarat + saat menolak x panjang kaki. Tahan retune.
-    const reach = legLen * (Math.abs(Math.sin(plant.hipL)) + Math.abs(Math.sin(toe.hipL)));
-    T('ROBOT JALAN: langkah SEPADAN jangkauan kaki (' + strideStep.toFixed(1) + ' vs '
-        + reach.toFixed(1) + ' unit) — tak lagi menggeser di lantai',
-        strideStep < reach * 1.5);
-    T('ROBOT JALAN: kaki mengayun LEBAR (langkah panjang & mantap, bukan mencincang)',
-        Math.abs(plant.hipL) > 0.5 && Math.abs(toe.hipL) > 0.5);
+    // (a) TAPAK YANG MENGINJAK DIAM DI LANTAI: diukur dari sudut sendi, ketiga kelas.
+    let cad = 0;
+    for (const cls of ['C', 'B', 'A']) {
+        const zz = mkWalker(cls); zz.gaitVar = 1;
+        const r = zz.rig, sc = zz.scl, H = 1 / 240;
+        let x = 0, prevDown = false, z0 = 0, slip = 0, lift = 0, sink = 0, stances = 0, land = 0, swingKnee = 0, bobTop = -9, bobLow = 9, travel = 0, xDown = 0;
+        for (let i = 0; i < 480; i++) {
+            const ph0 = zz.phase;
+            robotsMod.animateRobotRig(zz, H);
+            if (cls === 'C' && i === 5) cad = (zz.phase - ph0) / H;
+            x += zz.speed * 60 * H / sc;
+            if (i < 60) { prevDown = zz._downL; continue; }
+            const b = inJoint(r.inner, ballOf(r.thighL, r.shinL, r.ankleL, robotsMod.ROBOT_LEG));
+            bobTop = Math.max(bobTop, r.inner.position.y); bobLow = Math.min(bobLow, r.inner.position.y);
+            if (zz._downL) {
+                if (!prevDown) { stances++; z0 = NaN; land = Math.max(land, r.shinL.rotation.x); xDown = x; }
+                travel = Math.max(travel, x - xDown);
+                const pitch = r.thighL.rotation.x + r.shinL.rotation.x + r.ankleL.rotation.x + r.inner.rotation.x;
+                if (stances && pitch > -0.01) {              // telapak sudah rata / tumit naik
+                    if (Number.isNaN(z0)) z0 = b[2] + x;
+                    slip = Math.max(slip, Math.abs(b[2] + x - z0));
+                    lift = Math.max(lift, b[1]); sink = Math.min(sink, b[1]);
+                }
+            } else swingKnee = Math.max(swingKnee, r.shinL.rotation.x);
+            prevDown = zz._downL;
+        }
+        T(`ROBOT LARI ${cls}: tapak yang menginjak DIAM di lantai (geser ${slip.toFixed(2)} dari ${travel.toFixed(1)} unit tempuh, tinggi ${sink.toFixed(2)}..${lift.toFixed(2)})`,
+            stances >= 3 && travel > 3 && slip < 0.35 && lift < 0.3 && sink > -0.3);
+        T(`ROBOT LARI ${cls}: lutut menjulur saat mendarat (${land.toFixed(2)}) lalu melipat dalam di ayunan (${swingKnee.toFixed(2)})`,
+            land < 0.9 && swingKnee > land + 0.6 && swingKnee < 2.6);
+        T(`ROBOT LARI ${cls}: badan turun saat menopang, tak pernah melenting di atas tinggi berdiri (${bobLow.toFixed(2)}..${bobTop.toFixed(2)})`,
+            bobTop <= 0 && bobTop - bobLow > 0.25);
+    }
+    T('ROBOT RIG: lengan cakar punya siku, lengan senapan satu ruas (moncong tak bergeser)',
+        !!rW.elbowL && !!rW.elbowR && !mkWalker('B').rig.elbowR && !!mkWalker('B').rig.elbowL
+        && !mkWalker('A').rig.elbowL && !mkWalker('A').rig.elbowR);
 
-    // (b) LUTUT di saat yang BENAR: lurus saat mendarat & menolak, melipat dalam
-    //     di tengah ayunan (kurva lama justru menekuk saat kaki di belakang).
-    // Bentuk kurva (relatif), BUKAN besaran mutlak: seberapa tegang kaki robot
-    // itu selera (user menurunkannya 2026-07-28 agar "agak kaku"); yang WAJIB
-    // tetap benar adalah WAKTU-nya — lutut melipat di tengah ayunan, lurus saat
-    // mendarat & menolak (kurva lama justru menekuk saat kaki di belakang).
-    T('ROBOT JALAN: lutut LURUS saat mendarat & menolak, MELIPAT di tengah ayunan ('
-        + plant.kneeL.toFixed(2) + ' / ' + toe.kneeL.toFixed(2) + ' / ' + swing.kneeL.toFixed(2) + ')',
-        swing.kneeL > plant.kneeL + 0.35 && swing.kneeL > toe.kneeL + 0.35
-        && plant.kneeL < 0.35 && toe.kneeL < 0.5
-        && plant.hipL < -0.3 && toe.hipL > 0.3);
-    T('ROBOT JALAN: PERGELANGAN MENJEJAK saat menolak & mendatar menyongsong pendaratan',
-        at(4.55).ankL > 0.15 && plant.ankL < 0.05);
-
-    // (c) BOB: 2x per siklus, TEPAT saat kaki menopang, dan TIDAK PERNAH positif
-    //     (kurva lama abs(sin) selalu >= 0 = badan melenting ke ATAS).
+    // (b) Titik terendah badan jatuh tepat di tengah topangan, dua kali per siklus.
     const bStanceR = at(0).bob, bStanceL = at(Math.PI).bob, bMid = at(Math.PI / 2).bob;
-    T('ROBOT JALAN: berat JATUH tiap kaki menopang (2x/siklus, sedalam lutut memendek) & badan TAK PERNAH melenting ke atas',
-        bStanceR < -0.2 && bStanceL < -0.2 && bMid <= 0 && Math.abs(bMid) < Math.abs(bStanceR) * 0.2);
+    T('ROBOT LARI: badan TERENDAH tepat saat satu kaki menopang (2x per siklus)',
+        bStanceR < bMid - 0.2 && Math.abs(bStanceR - bStanceL) < 1e-6);
 
     // (d) OLENG LATERAL: massa berpindah ke kaki tumpu (geser + miring ke sisi itu).
     const wR = at(0), wL = at(Math.PI);
@@ -1052,14 +1062,19 @@ T('salto selesai tanpa throw', playerMod.dodgeActive === false);
         r60.first < r60.peak * 0.2 && r60.peak > DG.speed * 1.3);
     // --- Pose: yang dulu hilang = badan tak pernah menggulung (kaku berputar)
     const tr = r60.trace;
+    const feetY0 = camera.position.y - cfgMod.CFG.player.eyeHeight;
     const maxTorso = Math.max(...tr.map(s => s.torso));
-    const minTorso = Math.min(...tr.map(s => s.torso));
     T('tubuh MENGGULUNG: torso melipat ke lutut di udara (' + maxTorso.toFixed(2) + ' rad)', maxTorso > 0.8);
-    T('antisipasi: torso melengkung ke BELAKANG dulu saat memuat tenaga', minTorso < -0.15);
+    T('antisipasi: badan merendah dan membungkuk SEBELUM berputar',
+        tr.some(s => s.p < 0.18 && Math.abs(s.turn) < 0.25 && s.torso > 0.2 && s.y < feetY0 - 0.4));
+    const floor = tr.filter(s => s.p > 0.42 && s.p < 0.66), topHi = Math.max(...floor.map(s => s.top));
+    T(`berguling di LANTAI, bukan salto di udara (titik tertinggi tubuh ${topHi.toFixed(1)}, berdiri 12)`,
+        floor.length >= 5 && topHi < 7.2);
+    T('putaran genap satu lingkaran: mulai dan selesai tegak', Math.abs(Math.abs(tr[tr.length - 1].turn) - Math.PI * 2) < 0.02);
+    T('menjauhi bidikan = guling MUNDUR (badan tetap menghadap musuh)', tr.every(s => s.back) && tr[tr.length - 1].turn < 0);
     const air = tr.filter(s => s.p > 0.3 && s.p < 0.6);
     T('kaki ASIMETRIS selama menggulung (bukan dua kaki identik)',
         air.some(s => Math.abs(s.hipL - s.hipR) > 0.15 && Math.abs(s.kneeL - s.kneeR) > 0.15));
-    const feetY0 = camera.position.y - cfgMod.CFG.player.eyeHeight;
     T('MERENDAH saat memuat & saat lutut meredam pendaratan',
         tr.some(s => s.p < 0.2 && s.y < feetY0 - 0.4) && tr[tr.length - 1].y < feetY0 - 0.8);
     // --- Fase RECOVER: berjalan SETELAH dodge (i-frame sudah mati) lalu bersih
@@ -1204,15 +1219,18 @@ wMod.updateWeaponTimers(0.5);   // selesaikan ayunan -> meleeT <= 0 (jangan cema
     // --- CAKAR ROBOT C: mata, kaki, terjangan, getaran
     const zc = zHit, rg = zc.rig;
     zc.clawSide = 1; zc.clawT = 0; zc.windT = zc.windDur = cfgMod.CFG.robot.clawWindupSec || 0.5;
-    let maxEye = 0, maxLeg = 0;
+    let maxEye = 0, maxLeg = 0, footLo = 9, footHi = -9;
+    const soles = () => { for (const [h, n, a] of [[rg.thighL, rg.shinL, rg.ankleL], [rg.thighR, rg.shinR, rg.ankleR]]) { const y = inJoint(rg.inner, ballOf(h, n, a, robotsMod.ROBOT_LEG))[1]; footLo = Math.min(footLo, y); footHi = Math.max(footHi, y); } };
     for (let i = 0; i < 30 && zc.windT > 0; i++) {
         zc.windT -= 1 / 60;
         robotsMod.animateRobotRig(zc, 1 / 60);
         maxEye = Math.max(maxEye, rg.eyeMat.emissiveIntensity);
+        if (i > 12) soles();
         maxLeg = Math.max(maxLeg, Math.abs(rg.thighR.rotation.x), Math.abs(rg.thighL.rotation.x));
     }
     T('ancang-ancang: MATA robot MENYALA sbg telegraf (' + maxEye.toFixed(2) + '×)', maxEye > 2);
     T('ancang-ancang: KAKI ikut memuat (bukan cuma badan atas)', maxLeg > 0.25);
+    T(`ancang-ancang: kedua tapak BERTUMPU di lantai (${footLo.toFixed(2)}..${footHi.toFixed(2)})`, footLo > -0.3 && footHi < 0.3);
     zc.windT = 0; zc.clawT = robotsMod.CLAW_TIME;
     let maxLunge = 0, prevArm = rg.armR.rotation.x, flips = 0, prevD = 0;
     for (let i = 0; i < 40 && zc.clawT > 0; i++) {
@@ -1823,13 +1841,36 @@ T('backpedal: kaki TIDAK berbalik membelakangi kursor',
     T('lari: lutut TIDAK PERNAH terbalik (sendi lutut hanya menekuk satu arah)',
         run.every(s => s.kneeL >= -1e-9 && s.kneeR >= -1e-9));
 
-    // Kurva LAMA menempelkan puncak tekukan lutut TEPAT di pinggul paling MAJU
-    // (knee = max(0,−sin), hip = sin) — kaki depan menekuk saat seharusnya
-    // MENJULUR menjemput lantai. Kurva baru: di pinggul paling maju lutut
-    // nyaris LURUS (menjemput tapak), puncaknya pindah ke tengah ayunan.
-    const fwdMost = run.reduce((a, b) => (b.hipL < a.hipL ? b : a), run[0]);
-    T('lari: di langkah paling MAJU lutut menjulur (bukan menekuk spt kurva lama)',
-        fwdMost.kneeL < 0.25);
+    // Tapak yang menginjak DIAM di lantai: dihitung dari sudut sendi pada laju lari asli.
+    {
+        const SPD = cfgMod.CFG.player.speed * 60, H = 1 / 240, rig = avMod.avatarLegRig(), L = avMod.avatarGaitDebug().legs;
+        camera.position.set(500, 11.4, 500);
+        let prev = false, z0 = NaN, slip = 0, lift = 0, sink = 0, stances = 0, travel = 0, zd = 0, land = 0, landN = 0, drive = 0, driveKnee = 0;
+        for (let i = 0; i < 720; i++) {
+            camera.position.z -= SPD * H;
+            inputMod.aimPoint.set(camera.position.x, 0, camera.position.z - 100000);
+            avMod.updatePlayerAvatar(H);
+            const g = avMod.avatarGaitDebug(), down = g.feet.L.down, x = 500 - camera.position.z;
+            if (i < 240) { prev = down; continue; }
+            const v = ballOf(rig.hipL, rig.kneeL, rig.ankL, L), b = rotEuler({ x: g.lean, y: 0, z: g.side }, v);
+            b[1] += avMod.avatarDodgeDebug().y - (camera.position.y - cfgMod.CFG.player.eyeHeight);
+            if (down) {
+                if (!prev) { stances++; z0 = NaN; zd = x; land += rig.kneeL.rotation.x; landN++; }
+                const pitch = rig.hipL.rotation.x + rig.kneeL.rotation.x + rig.ankL.rotation.x + g.lean;
+                travel = Math.max(travel, x - zd);
+                if (stances && pitch > -0.01) {
+                    if (Number.isNaN(z0)) z0 = b[2] + x;
+                    slip = Math.max(slip, Math.abs(b[2] + x - z0)); lift = Math.max(lift, b[1]); sink = Math.min(sink, b[1]);
+                }
+            }
+            if (rig.hipL.rotation.x < drive) { drive = rig.hipL.rotation.x; driveKnee = rig.kneeL.rotation.x; }
+            prev = down;
+        }
+        T(`lari: tapak yang menginjak DIAM di lantai (geser ${slip.toFixed(2)} dari ${travel.toFixed(1)} unit tempuh, tinggi ${sink.toFixed(2)}..${lift.toFixed(2)})`,
+            stances >= 3 && travel > 4 && slip < 0.5 && lift < 0.35 && sink > -0.35);
+        T(`lari: lutut terangkat TERLIPAT (${driveKnee.toFixed(2)}), lalu menjulur menjemput lantai (${(land / landN).toFixed(2)})`,
+            drive < -0.8 && driveKnee > 1 && land / landN < 0.75);
+    }
     const deepest = run.reduce((a, b) => (b.bob < a.bob ? b : a), run[0]);
     T('lari: di titik badan TERENDAH, kaki tumpu MEREDAM (lutut menekuk, bukan lurus)',
         Math.min(deepest.kneeL, deepest.kneeR) > 0.1);
@@ -1921,7 +1962,8 @@ T('backpedal: kaki TIDAK berbalik membelakangi kursor',
     wMod.updateShooting();               // gunRecoil = 1
     stateMod.mouse.isDown = false;
     const hot = sample(0, -3, 1)[0];
-    const calmAt = calm.find(s => Math.abs(Math.sin(s.phase) - Math.sin(hot.phase)) < 0.35) || calm[calm.length - 1];
+    const near = (s) => Math.abs(Math.sin(s.phase) - Math.sin(hot.phase));
+    const calmAt = calm.reduce((a, b) => near(b) < near(a) ? b : a);
     T('lari sambil MENEMBAK: denyut senjata & puntiran bahu diredam (senapan ditahan di garis bidik)',
         wMod.gunRecoil > 0.5 && Math.abs(hot.gunY) < Math.abs(calmAt.gunY) * 0.6
         && Math.abs(hot.counter) <= Math.abs(calmAt.counter) + 1e-9);
@@ -17483,7 +17525,6 @@ if (false) {
         && !flightHud10.staminaVisible && !flightHud10.armorVisible);
     T('S10 HUD: health menjadi AIRFRAME INTEGRITY yang lebih besar tanpa angka',
         flightHud10.healthLabel === 'AIRFRAME INTEGRITY'
-        && flightHud10.healthNumber === ''
         && flightHud10.healthClass.includes('aircraftHealth')
         && flightHud10.barsClass === 'aircraftHud');
     T('S10 HUD BOMB: stok ordnance pindah ke modul kanan-bawah dan hilang dari status atas',
@@ -17499,12 +17540,20 @@ if (false) {
         const page = fs.readFileSync(ROOT + '/index.html', 'utf8');
         const deck = page.slice(page.indexOf('id="hudDeck"'), page.indexOf('id="crosshair"'));
         const body = (sel) => (flightHudCss10.match(new RegExp(sel + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
+        const px = (sel) => +((body(sel).match(/font-size:\s*(?:clamp\()?(\d+)px/) || [])[1] || 0);
+        const kecil = [['\\.blabel', 16], ['#ammoWeapon', 16], ['#ammoMags', 16], ['#waveText', 16], ['#scoreLabel', 16],
+            ['\\.pauseBtn', 20], ['\\.keyCap', 16], ['\\.pickupMsg', 16], ['#stageRadioText', 16]].filter(([s, min]) => px('\n' + s) < min);
+        T('HUD BAJA: tulisan label, tombol dan dialog cukup besar' + (kecil.length ? ' -> ' + kecil.map(k => k[0] + ' ' + px('\n' + k[0])).join(', ') : ''), !kecil.length);
+        T('HUD BAJA: plat objektif disegarkan loop utama, bukan menunggu tembakan pertama',
+            /drawRadar\(\);\s*drawObjective\(\)/.test(fs.readFileSync(ROOT + '/src/main.js', 'utf8')) && /#waveText:empty/.test(flightHudCss10));
         T('HUD BAJA: vital, rak senjata dan amunisi satu konsol; uang di plat sendiri',
             page.includes('css/hud.css')
-            && ['deckPlate', 'barsHud', 'healthNum', 'inventoryHud', 'ammoBox', 'ammoFill', 'aircraftBombBox']
+            && ['deckPlate', 'barsHud', 'healthFill', 'staminaFill', 'inventoryHud', 'ammoBox', 'ammoFill', 'aircraftBombBox']
                 .every(id => deck.includes(`id="${id}"`))
             && !deck.includes('id="scoreBox"') && page.includes('id="scoreBox"')
             && fs.existsSync(ROOT + '/assets/images/hud/steel.png'));
+        T('HUD BAJA: HP dan stamina hanya bar, tanpa angka',
+            !page.includes('healthNum') && !page.includes('staminaNum'));
         T('HUD BAJA: ringan (tanpa backdrop-filter) dan ikut hilang saat cutscene serta epilog',
             !/backdrop-filter/.test(flightHudCss10)
             && /body\.cine #hudDeck, body\.cine #scoreBox/.test(flightHudCss10)

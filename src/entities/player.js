@@ -16,7 +16,7 @@ import { staminaFill } from '../core/dom.js';
 
 const STA_OK = '#45c2b1';   // teal PAL.tech; hijau dicadangkan untuk EXIT dan coolant
 import { medkitMode } from './weapons.js';
-import { showMoveMarker, hideMoveMarker } from './playerAvatar.js';
+import { showMoveMarker, hideMoveMarker, footStrikeCount } from './playerAvatar.js';
 
 // ----- Status milik player (live export; reassign hanya di modul ini) -----
 export let stamina = 100;
@@ -32,7 +32,7 @@ let dodgeT = 0;                     // sisa durasi dodge (detik)
 let dodgeCd = 0;                    // sisa cooldown anti-spam (detik)
 const _fwd = new THREE.Vector3();   // sementara: arah hadap utk dodge mundur
 
-let footT = 0;    // irama langkah kaki player (detik antar langkah)
+let footT = 0;    // hitungan tapak terakhir yang sudah dibunyikan
 let zStepT = 0;   // irama langkah robot (satu suara global, bukan per robot)
 
 // ----- Profil kecepatan GULINGAN (dirombak 2026-07-27) -------------------
@@ -281,14 +281,10 @@ export function updatePlayerMovement(dt, step) {
     // Langkah kaki berirama saat berjalan/berlari di tanah (WASD ataupun
     // gerak klik-kanan — `moving` sudah menghitung keduanya)
     if (player.onGround && moving && !dodgeActive) {
-        footT -= dt;
-        if (footT <= 0) {
-            playSFX(stepSoundAt(camera.position.x, camera.position.z));
-            footT = 0.42;   // irama langkah jalan (sprint dihapus)
-        }
-    } else {
-        footT = 0.12;   // langkah pertama cepat terdengar saat mulai bergerak
-    }
+        // tepat saat telapak avatar mendarat, bukan irama sendiri
+        const n = footStrikeCount();
+        if (n !== footT) { footT = n; playSFX(stepSoundAt(camera.position.x, camera.position.z), 0.8); }
+    } else footT = footStrikeCount();
 
     // Langkah robot: HEMAT PERFORMA — satu hentakan tiap jeda singkat, dari robot
     // terdekat yang kakinya SEDANG menapak. Kelasnya terdengar (C ringan, A berat)

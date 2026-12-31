@@ -27,6 +27,7 @@ import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { batchRig } from '../utils/rigBatch.js';
 import { hull, lathe, prism } from '../utils/meshKit.js';
 import { GibranModel, WEAPON_AT } from './gibranModel.js';
+import { footAt, makeGait, setStride, solveLeg } from '../utils/gait.js';
 
 export let avatarGroup = null;
 let electricT = 0, electricDuration = 0;
@@ -35,14 +36,30 @@ export function setAvatarElectricHit(sec = 0) { electricT = electricDuration = M
 export const avatarElectricDebug = () => electricT;
 export let avatarGunTip = null;   // Object3D ujung laras (dibaca weapons.js)
 let upperG = null, headG = null;  // badan ATAS (torso+kepala+lengan+senjata) & KEPALA — pemisahan atas/bawah 2026-07-12
-let hipL = null, hipR = null, kneeL = null, kneeR = null;
+let hipL = null, hipR = null, kneeL = null, kneeR = null, ankL = null, ankR = null;
 let handL = null, handR = null;                    // telapak/sarung tangan (grup, diposisikan ke anchor tiap frame)
 let armUpL = null, armLoL = null, armUpR = null, armLoR = null;   // segmen lengan tertarik
 let elbowL = null, elbowR = null;                  // bantalan siku (ditempatkan ke titik siku fake-IK)
 let phase = 0, lastX = 0, lastZ = 0;
 // Rantai hadap manusiawi: kaki (root) -> puntiran pinggang (upperG) -> toleh kepala (headG)
 let aimYaw = 0, legYaw = 0, twistCur = 0, headYawCur = 0;
-let gaitSign = 1, backped = false, realign = false;   // arah siklus langkah + histeresis backpedal + turn-in-place
+let backped = false, realign = false;   // histeresis backpedal + turn-in-place
+// ===== LANGKAH BERBASIS TAPAK (utils/gait.js) =====
+const LEG = { hipY: 6, hipX: 0.95, thigh: 2.7, shin: 2.5, ankle: 0.8, ball: 1.05, heel: 0.5 };
+const WAIST = 6;
+const gait = makeGait(LEG, {
+    reach: 5.6, walkReach: 5, minDuty: 0.13, ahead: 0.1, toeOff: 0.82, lift: 1.6, trail: 9,
+    s: [-3.2, -1.05, 1.6, 2.7], y: [2.4, 2.7, 1.7, 0.8], p: [1.3, 1.15, 0.3, -0.1],
+});
+let velX = 0, velZ = 0;               // laju tersaring: selisihnya dgn laju asli = dorongan/rem
+let leanX = 0, leanZ = 0;             // condong badan di ruang dunia (rad)
+let rollAdd = 0;                      // miring torso dari langkah (dilepas tiap awal frame)
+let headBase = 0, headLift = 0;       // penyeimbang kepala dari langkah
+let footBeat = 0, footStrikes = 0;    // hitungan tapak mendarat, dibaca suara langkah
+let legKind = '', legMixT = 0, legMixDur = 1;
+const legNow = new Float64Array(10), legFrom = new Float64Array(10);   // [pinggul x, z, lutut, telapak x, z] ×2
+let bodyDy = 0, bodyDyFrom = 0, torsoFrom = 0;
+export const footStrikeCount = () => footStrikes;
 // ===== KEMATIAN DRAMATIS 4 FASE (2026-07-26) — lihat poseDeath() di bawah =====
 let deathT = -1, deathDirX = 0, deathDirZ = 1;        // jam animasi (>= 0 = berjalan); arah jatuh
 let deathPhase = 'none';                              // 'impact'|'buckle'|'fall'|'settle'|'still'
@@ -191,33 +208,13 @@ const TIPS = {
     default: { x: 0, y: 0.15, z: 4.5 },
     launcher3: { x: 0.95, y: 2.45, z: 2.6 },
 };
-// Target tangan saat TUCK dodge & tangan kiri saat jaga (ruang upperG).
-const TUCK = { L: { x: -0.95, y: 7.2, z: 0.95 }, R: { x: 0.95, y: 7.0, z: 0.95 } };
+// Tangan kiri saat jaga (ruang upperG).
 const GUARD_L = { x: -1.7, y: 7.9, z: 1.3 };
 // TITIK GENGGAM pisau belati di ruang LOKAL pivot bahu (2026-07-29): telapak
 // tangan ditempatkan persis di sini tiap frame (dihitung manual — lihat
 // knifeHandTarget), dan mesh pisaunya di-parent ke sub-grup di titik ini.
 const KNIFE_GRIP = { y: -0.55, z: 1.15 };
 
-// ===== GULINGAN TEMPUR (dodge, dirombak 2026-07-27) =====================
-// Versi lama: badan KAKU diputar 360° ber-smoothstep + kaki menekuk — dari atas
-// hanya terbaca "berputar 360 derajat" (keluhan user). Sekarang gulingan punya
-// ANTISIPASI, LEDAKAN, TUBUH MELENGKUNG, MIRING LEWAT SATU BAHU, dan MENDARAT
-// yang diredam — semuanya turunan dari `dodgeProgress` (0..1) sehingga otomatis
-// ikut `CFG.dodge.durationSec` tanpa konstanta waktu tambahan.
-//   coil   p<0.14  : merendah mengumpulkan tenaga, badan melengkung ke BELAKANG,
-//                    tangan turun ke belakang — belum berputar sama sekali.
-//   launch ~0.14-0.30: kaki MELECUT, badan terangkat, putaran mulai menggigit.
-//   air    ~0.30-0.68: TUCK terketat (lutut ke dada + torso melipat), putaran di
-//                    laju PUNCAK — mayoritas 360° terjadi di sini.
-//   extend ~0.68-0.88: membuka, kaki menjulur mencari lantai, tangan depan
-//                    MENJANGKAU tanah, putaran menuntaskan 360°.
-//   plant  p>0.88  : kaki mendarat, lutut MEREDAM (badan merendah), torso
-//                    tertunduk ke depan lalu ditegakkan oleh fase RECOVER
-//                    (timer sendiri, berjalan SETELAH dodge & i-frame usai).
-// Sudut putar TETAP 360° penuh — itu yang menjamin badan mulai & selesai TEGAK
-// menghadap kursor tanpa 'pop'; yang berubah adalah DISTRIBUSI waktunya.
-const smootherstep = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * t * (t * (t * 6 - 15) + 10); };
 const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
 const clamp01 = (t) => t < 0 ? 0 : t > 1 ? 1 : t;
 
@@ -242,71 +239,196 @@ function fireCurve(u) {
 const fireDbg = { k: 0, pitch: 0, push: 0, torso: 0, twist: 0, dip: 0, shove: 0, climb: 0 };
 export const avatarFireDebug = () => ({ ...fireDbg });
 export const fireCurveAt = (u) => fireCurve(u);
-const DODGE_ROT_A = 0.10, DODGE_ROT_B = 0.88;   // jendela putaran di dalam p
-const DODGE_BANK = 0.62;    // miring maks lewat bahu (rad) — inti kesan "guling", bukan "salto"
-const DODGE_AIR = 3.4;      // tinggi busur melayang (unit)
-const DODGE_PIV = 5.2;      // tinggi pivot pinggang (dipertahankan dari versi lama)
-const LAND_DUR = 0.22;      // detik fase RECOVER setelah dodge selesai
-// Semua kurva fase dalam SATU tempat: dipakai blok lengan, rotasi, dan kaki.
-function dodgeCurves(p) {
-    const rot = smootherstep((p - DODGE_ROT_A) / (DODGE_ROT_B - DODGE_ROT_A));   // 0..1, ledakan di tengah
-    return {
-        rot,
-        coil: bump(p, 0, 0.16),                       // antisipasi merendah
-        tuck: Math.sin(Math.PI * clamp01((p - 0.06) / 0.78)),   // melengkung di udara
-        // MENDARAT: NAIK monoton ke 1 di p=1 (bukan bump yang balik ke 0) —
-        // ia harus menyambung MULUS ke fase RECOVER yang mulai dari bobot penuh.
-        // tuck tepat mencapai 0 di p=0.84, persis saat plant mulai: tak ada
-        // jendela kosong dan tak ada dua kurva yang bertabrakan.
-        plant: smoothstep((p - 0.84) / 0.16),
-        open: clamp01((p - 0.68) / 0.32),             // membuka menjelang mendarat
-    };
+// ===== GULINGAN TEMPUR =====
+// Turun rendah -> menolak dgn satu kaki dan menjulur -> bertumpu tangan lalu
+// menggelinding serong lewat bahu di LANTAI -> bangkit berlutut -> lari.
+// Tinggi badan tidak dikarang: titik terendah tubuh selalu diletakkan di lantai.
+const LAND_DUR = 0.26;      // detik bangkit dari lutut setelah dodge selesai
+const ROLL_BANK = 0.6;      // serong lewat bahu (rad)
+const ROLL_HOP = 0.7;       // tolakan singkat sebelum tangan menyentuh lantai
+let dodgeBack = false, rollYaw = 0;
+let elbowPump = 0;          // ayun siku ke depan-belakang saat lari
+const ROLL_HAND = {
+    tuck: { x: -0.9, y: 7.3, z: 2.0 }, reach: { x: -1.35, y: 11.7, z: 2.3 },
+    ear: { x: -1.9, y: 10.7, z: 1.3 }, floor: { x: -2.3, y: 6.7, z: 2.3 },
+};
+const landHand = { x: 0, y: 0, z: 0 };
+const rollDbg = { turn: 0, top: 0 };
+const rollC = { coil: 0, push: 0, tuck: 0, plant: 0, rise: 0, reach: 0, turn: 0, hug: 0 };
+function rollCurves(p) {
+    const C = rollC;
+    C.coil = smoothstep(p / 0.1) * (1 - smoothstep((p - 0.12) / 0.16));
+    C.push = dodgeBack ? 0 : bump(p, 0.1, 0.36);
+    C.tuck = smoothstep((p - 0.14) / 0.2) * (1 - smoothstep((p - 0.64) / 0.22));
+    C.plant = smoothstep((p - 0.68) / 0.18);
+    C.rise = smoothstep((p - 0.85) / 0.17);
+    C.reach = smoothstep((p - 0.08) / 0.12) * (1 - smoothstep((p - 0.32) / 0.14));
+    C.hug = smoothstep(p / 0.14) * (1 - smoothstep((p - 0.74) / 0.22));
+    C.turn = smoothstep((p - 0.08) / 0.78);
+    return C;
 }
-// Pose telapak per fase (ruang upperG; jarak dari bahu dijaga <= ~3.6 unit).
-const DA_COIL = { lx: -1.9, ly: 6.6, lz: -0.5, rx: 1.9, ry: 6.4, rz: -0.4 };      // menarik ke belakang-bawah
-const DA_TUCK = { lx: TUCK.L.x, ly: TUCK.L.y, lz: TUCK.L.z, rx: TUCK.R.x, ry: TUCK.R.y, rz: TUCK.R.z };
-const DA_REACH = { lx: -1.5, ly: 6.8, lz: 1.0, rx: 2.4, ry: 6.0, rz: 1.5 };       // tangan depan meraih lantai
-const DA_BALANCE = { lx: -2.9, ly: 7.4, lz: 0.2, rx: 2.9, ry: 7.2, rz: 0.6 };     // mengembang menjaga imbang
-// Campur 4 pose sesuai bobot fase (coil → tuck → reach → balance).
-function mixHands3(coilP, tuckP, reachP, balP, C) {
-    const a = mixHands(coilP, tuckP, C.tuck);        // coil -> tuck (naik bersama envelope tuck)
-    const b = mixHands(a, reachP, C.open * (1 - C.plant));
-    return mixHands(b, balP, C.plant);
+// [pinggul, lutut, telapak] kaki depan lalu kaki belakang
+const ROLL_LEG = {
+    coil: [-1.2, 1.75, -0.45, -1.05, 1.7, -0.4],
+    push: [-1.15, 1.35, 0.1, 0.42, 0.28, 0.6],
+    tuck: [-2.2, 2.35, 0.45, -1.8, 1.95, 0.5],
+    plant: [-1.5, 1.72, -0.22, -0.2, 1.85, -0.5],
+    rise: [-1.12, 1.18, -0.06, 0.3, 1.0, -0.2],
+};
+const rollLeg = new Float64Array(6);
+// Badan sebagai bola-bola kecil: [x, y, z, jari-jari], y >= 9.9 ikut tunduk kepala
+const BODY_PTS = [
+    [0, 11.15, 0.1, 1.2], [-1.75, 9.35, 0, 0.75], [1.75, 9.35, 0, 0.75],
+    [-0.75, 8.9, -1.95, 0.55], [0.75, 8.9, -1.95, 0.55], [-0.75, 6.9, -2, 0.5], [0.75, 6.9, -2, 0.5],
+    [-0.8, 5.75, -0.35, 0.8], [0.8, 5.75, -0.35, 0.8],
+];
+const _bx = [1, 0, 0], _by = [0, 1, 0], _bz = [0, 0, 1];
+function spinVec(v, ax, az, ang) {
+    const c = Math.cos(ang), s = Math.sin(ang), d = (ax * v[0] + az * v[2]) * (1 - c);
+    const x = v[0] * c - az * v[1] * s + ax * d, y = v[1] * c + (az * v[0] - ax * v[2]) * s, z = v[2] * c + ax * v[1] * s + az * d;
+    v[0] = x; v[1] = y; v[2] = z;
+}
+// Tinggi titik terendah tubuh terhadap pangkal avatar, setelah diputar basis _bx/_by/_bz
+let bodyHigh = 0;
+function lowestPoint(bend, chin, legsOnly) {
+    let low = 1e9; bodyHigh = -1e9;
+    const put = (x, y, z, r) => { const h = _bx[1] * x + _by[1] * y + _bz[1] * z - r; if (h < low) low = h; if (h + 2 * r > bodyHigh) bodyHigh = h + 2 * r; };
+    if (!legsOnly) {
+        const c = Math.cos(bend), s = Math.sin(bend), hc = Math.cos(chin), hs = Math.sin(chin);
+        for (const [x, y0, z0, r] of BODY_PTS) {
+            let y = y0, z = z0;
+            if (y0 > HEAD_PIVOT_Y) { const d = y0 - HEAD_PIVOT_Y; y = HEAD_PIVOT_Y + d * hc - z0 * hs; z = d * hs + z0 * hc; }
+            put(x, WAIST + (y - WAIST) * c - z * s, (y - WAIST) * s + z * c, r);
+        }
+    }
+    for (let i = 0; i < 2; i++) {
+        const o = i * 5, x = i ? LEG.hipX : -LEG.hipX, a = legNow[o], b = a + legNow[o + 2], f = b + legNow[o + 3];
+        const ky = LEG.hipY - LEG.thigh * Math.cos(a), kz = -LEG.thigh * Math.sin(a);
+        const ay = ky - LEG.shin * Math.cos(b), az = kz - LEG.shin * Math.sin(b), cf = Math.cos(f), sf = Math.sin(f);
+        put(x, ky, kz, 0.62);
+        put(x, ay - LEG.ankle * cf - 1.5 * sf, az - LEG.ankle * sf + 1.5 * cf, 0);
+        put(x, ay - LEG.ankle * cf + 0.62 * sf, az - LEG.ankle * sf - 0.62 * cf, 0);
+    }
+    return low;
+}
+function poseRoll(dt, feetY) {
+    const p = dodgeProgress, C = rollCurves(p), J = ROLL_LEG, back = dodgeBack ? -1 : 1;
+    for (let i = 0; i < 6; i++) {
+        let v = J.coil[i];
+        v += (J.push[i] - v) * C.push;
+        v += (J.tuck[i] - v) * C.tuck;
+        v += (J.plant[i] - v) * C.plant;
+        rollLeg[i] = v + (J.rise[i] - v) * C.rise;
+    }
+    const lead = dodgeSide > 0 ? 0 : 1;
+    for (let i = 0; i < 2; i++) {
+        const o = i * 5, q = i === lead ? 0 : 3;
+        legNow[o] = rollLeg[q]; legNow[o + 1] = (i ? 1 : -1) * -0.12 * C.tuck; legNow[o + 2] = rollLeg[q + 1];
+        legNow[o + 3] = rollLeg[q + 2]; legNow[o + 4] = 0;
+    }
+    legMode('roll', 0.07);
+    const w = writeLegs(dt);
+    let bend = (dodgeBack ? 0.75 : 0.5) * C.coil + 0.4 * C.push;
+    bend += (1.2 - bend) * C.tuck;
+    bend += (0.62 - 0.12 * C.rise - bend) * C.plant;
+    bend += (torsoFrom - bend) * w;
+    bendWaist(bend);
+    upperG.rotation.z = 0;
+    const chin = 0.85 * C.tuck - 0.3 * C.plant - 0.25 * C.coil;
+    lerpHeadPitch(chin, 1);
+
+    // condong lari sebelum dodge diteruskan ke putaran supaya awalnya tidak meletik
+    const turn = C.turn * TAU + (1 - smoothstep(p / 0.2)) * (leanX * dodgeDirX + leanZ * dodgeDirZ);
+    const bank = ROLL_BANK * Math.sin(Math.PI * C.turn) * dodgeSide;
+    const sy = Math.sin(legYaw), cy = Math.cos(legYaw);
+    _bx[0] = cy; _bx[1] = 0; _bx[2] = -sy; _by[0] = 0; _by[1] = 1; _by[2] = 0; _bz[0] = sy; _bz[1] = 0; _bz[2] = cy;
+    for (const v of [_bx, _by, _bz]) { spinVec(v, dodgeDirZ, -dodgeDirX, turn); spinVec(v, dodgeDirX, dodgeDirZ, bank); }
+    _tumbleAxis.set(dodgeDirZ, 0, -dodgeDirX);
+    _qT.setFromAxisAngle(_tumbleAxis, turn);
+    avatarGroup.quaternion.premultiply(_qT);
+    _rollAxis.set(dodgeDirX, 0, dodgeDirZ);
+    _qR.setFromAxisAngle(_rollAxis, bank);
+    avatarGroup.quaternion.premultiply(_qR);
+    // pusat gumpalan badan yang tetap berada di titik player
+    const cyy = 5.6 + 0.9 * C.tuck, czz = 1.2 * C.tuck;
+    avatarGroup.position.x -= _by[0] * cyy + _bz[0] * czz;
+    avatarGroup.position.z -= _by[2] * cyy + _bz[2] * czz;
+    const low = lowestPoint(bend, chin, false), hop = dodgeBack ? 0 : ROLL_HOP * bump(p, 0.16, 0.4);
+    bodyDy = hop - low;
+    avatarGroup.position.y = feetY + bodyDy;
+    rollDbg.turn = C.turn * TAU * back; rollDbg.top = bodyHigh + bodyDy;
 }
 
-// ===== SIKLUS LARI MANUSIAWI (dirombak 2026-07-27, permintaan user: gait lama
-// "masih terlihat sangat kaku") ==========================================
-// Versi lama: pinggul = sinus murni, lutut = setengah sinus (hanya menekuk di
-// separuh siklus), bob kecil di torso — dari atas terbaca sebagai BONEKA YANG
-// DIGESER: kaki tumpu selalu lurus (tak ada peredaman benturan), badan tak
-// punya berat, dan senapan diam mati di depan dada.
-//
-// Kurva baru meniru siklus lari nyata. Sudut fase `th` dipilih sehingga
-// `sin(th)` = "seberapa MAJU" kaki itu:
-//   th = +π/2  kaki paling DEPAN    -> tapak mendarat (heel strike), lutut lurus
-//   th ≈ +2.80 mid-stance           -> lutut MEREDAM, badan paling rendah
-//   th = −π/2  kaki paling BELAKANG -> tolakan (toe-off), lutut nyaris lurus
-//   th ≈ −0.65 tengah AYUNAN        -> tumit menendang ke pantat (tekukan puncak)
-// Puncak peredaman SENGAJA disetel di th≈2.80 supaya jatuh tepat bersamaan
-// dengan titik terendah bob badan (bob berfrekuensi 2× fase langkah) — lutut
-// menekuk PERSIS saat berat badan turun, bukan di waktu acak.
-// Dua "bump" gaussian melingkar dijumlahkan jadi kurva lutut; bump ayunan
-// SENGAJA asimetris (sempit di sisi tolakan, lebar di sisi jangkauan) supaya
-// lutut lurus saat menolak lalu menekuk dalam saat kaki melayang — itu yang
-// membedakan lari dari "kaki diayun-ayun".
+// ===== LANGKAH PLAYER =====
+// `phase`: 0 = kaki kanan tepat menopang, PI = kaki kiri. Badan terendah di
+// keduanya (bob 2x per siklus) dan melayang di antaranya.
 const TAU = Math.PI * 2;
-const angBump = (a, c, wLo, wHi) => {
-    const dd = wrapPI(a - c);
-    const d = dd / (dd < 0 ? wLo : wHi);
-    return Math.exp(-d * d);
-};
-// Satu kaki: [sudut pinggul, sudut lutut]. Konvensi rig: rotation.x pinggul
-// POSITIF = kaki ke BELAKANG, rotation.x lutut POSITIF = tumit terangkat.
-function legCycle(th, ah, ak) {
-    const hip = -ah * (Math.sin(th) + 0.14);        // +0.14 = bias condong khas lari
-    const knee = ak * (angBump(th, -0.65, 0.55, 1.05)          // tekukan BESAR di ayunan
-        + 0.44 * angBump(th, 2.80, 0.60, 0.90));               // peredaman saat menapak
-    return [hip, knee];
+const _f = { s: 0, y: 0, dz: 0, pitch: 0, down: false }, _lg = { hipX: 0, hipZ: 0, knee: 0 };
+
+// Letakkan pergelangan satu kaki (x, y, z di ruang kaki yang tegak: lantai y = 0)
+// lalu balikkan condong badan supaya tapak tetap di lantai saat badan rebah.
+function legTo(i, x, y, z, pitch, dy, lf, ls) {
+    const hip = i ? hipR : hipL, cf = Math.cos(lf), sf = Math.sin(lf), cs = Math.cos(ls), ss = Math.sin(ls);
+    y -= dy;
+    const y1 = y * cf + z * sf, z1 = z * cf - y * sf;
+    const x2 = x * cs + y1 * ss, y2 = y1 * cs - x * ss;
+    solveLeg(LEG, x2 - hip.position.x, y2 - hip.position.y, z1 - hip.position.z, _lg);
+    const o = i * 5;
+    legNow[o] = _lg.hipX; legNow[o + 1] = _lg.hipZ; legNow[o + 2] = _lg.knee;
+    legNow[o + 3] = clampA(pitch - lf - _lg.hipX - _lg.knee); legNow[o + 4] = -_lg.hipZ - ls;
+}
+const clampA = (a) => Math.max(-0.7, Math.min(1.05, a));
+
+function readLegs(to) {
+    to[0] = hipL.rotation.x; to[1] = hipL.rotation.z; to[2] = kneeL.rotation.x; to[3] = ankL.rotation.x; to[4] = ankL.rotation.z;
+    to[5] = hipR.rotation.x; to[6] = hipR.rotation.z; to[7] = kneeR.rotation.x; to[8] = ankR.rotation.x; to[9] = ankR.rotation.z;
+}
+// Ganti ragam gerak tidak boleh meletik: pose lama dilarutkan ke pose baru.
+function legMode(kind, sec) {
+    if (kind === legKind) return;
+    legKind = kind;
+    readLegs(legFrom);
+    bodyDyFrom = bodyDy; torsoFrom = upperG.rotation.x;
+    legMixT = legMixDur = sec;
+}
+function writeLegs(dt) {
+    let w = 0;
+    if (legMixT > 0) { legMixT = Math.max(0, legMixT - dt); w = smoothstep(legMixT / legMixDur); }
+    if (w > 0) for (let i = 0; i < 10; i++) legNow[i] += (legFrom[i] - legNow[i]) * w;
+    hipL.rotation.x = legNow[0]; hipL.rotation.z = legNow[1]; kneeL.rotation.x = Math.max(0, legNow[2]);
+    ankL.rotation.x = legNow[3]; ankL.rotation.z = legNow[4];
+    hipR.rotation.x = legNow[5]; hipR.rotation.z = legNow[6]; kneeR.rotation.x = Math.max(0, legNow[7]);
+    ankR.rotation.x = legNow[8]; ankR.rotation.z = legNow[9];
+    return w;
+}
+function hipsHome() {
+    hipL.position.set(-LEG.hipX, LEG.hipY, 0); hipR.position.set(LEG.hipX, LEG.hipY, 0);
+}
+// Pose diam/adegan memakai telapak lurus dgn betis; `legKind` dikosongkan supaya
+// langkah berikutnya melarut dari pose itu.
+function restAnkles(dt) {
+    const k = Math.max(0, 1 - dt * 10);
+    for (const a of [ankL, ankR]) { a.rotation.x *= k; a.rotation.z *= k; }
+    legKind = ''; velX = velZ = leanX = leanZ = 0; bodyDy = 0;
+}
+// Condong mengikuti laju dan DORONGAN: laju tersaring tertinggal dari laju asli,
+// selisihnya memberi rebah saat mulai lari, rem saat berhenti, dan rebah ke dalam
+// saat berbelok.
+function updateLean(dt, vx, vz) {
+    const k = 1 - Math.exp(-7 * dt), q = 1 - Math.exp(-14 * dt);
+    velX += (vx - velX) * k; velZ += (vz - velZ) * k;
+    if (vx === 0 && vz === 0 && Math.hypot(velX, velZ) < 0.5) velX = velZ = 0;
+    let tx = (velX * 0.1 + (vx - velX) * 0.13) / 90, tz = (velZ * 0.1 + (vz - velZ) * 0.13) / 90;
+    const m = Math.hypot(tx, tz);
+    if (m > 0.2) { tx *= 0.2 / m; tz *= 0.2 / m; }
+    leanX += (tx - leanX) * q; leanZ += (tz - leanZ) * q;
+    if (m === 0 && Math.hypot(leanX, leanZ) < 2e-3) leanX = leanZ = 0;
+}
+// Torso menunduk di PINGGANG, bukan di telapak kaki.
+function bendWaist(a) {
+    upperG.rotation.x = a;
+    upperG.position.y = WAIST * (1 - Math.cos(a));
+    upperG.position.z = -WAIST * Math.sin(a);
 }
 
 // ===== Pemisahan badan ATAS/BAWAH (2026-07-12) =====
@@ -332,7 +454,7 @@ export function initPlayerAvatar(sc) {
     // Badan ATAS di grup sendiri (2026-07-12): yaw LOKAL upperG = puntiran
     // pinggang (bidik − kaki, dijepit ±MAX_TWIST); headG = toleh ekstra kepala.
     // upperG/headG di origin root (hanya berotasi) — semua konstanta koordinat
-    // lama (SHOULDER/GUN_OFF/GRIPS/TUCK) tetap berlaku apa adanya.
+    // lama (SHOULDER/GUN_OFF/GRIPS) tetap berlaku apa adanya.
     upperG = new THREE.Group();
     avatarGroup.add(upperG);
     headG = new THREE.Group();
@@ -359,14 +481,17 @@ export function initPlayerAvatar(sc) {
     // ----- Kaki: pivot pinggul -> paha; pivot lutut -> betis + pelindung + boot -----
     const mkLeg = (sx) => {
         const side = sx < 0 ? -1 : 1;
-        const hip = new THREE.Group(); hip.position.set(sx, 6.0, 0); avatarGroup.add(hip);
+        const hip = new THREE.Group(); hip.position.set(sx, LEG.hipY, 0); avatarGroup.add(hip);
         model.thigh(slot(hip, side * 0.18, -0.05, 0), side);
-        const knee = new THREE.Group(); knee.position.set(0, -2.6, 0); hip.add(knee);
+        const knee = new THREE.Group(); knee.position.set(0, -LEG.thigh, 0); hip.add(knee);
         model.shin(slot(knee, side * 0.18, -0.18, 0), side);
-        return { hip, knee };
+        const ankle = new THREE.Group(); ankle.position.set(0, -LEG.shin, 0); knee.add(ankle);
+        model.boot(slot(ankle, side * 0.18, 0, 0));
+        return { hip, knee, ankle };
     };
-    const lL = mkLeg(-0.95), lR = mkLeg(0.95);
+    const lL = mkLeg(-LEG.hipX), lR = mkLeg(LEG.hipX);
     hipL = lL.hip; kneeL = lL.knee; hipR = lR.hip; kneeR = lR.knee;
+    ankL = lL.ankle; ankR = lR.ankle;
 
     // ----- Badan ATAS + kepala: rompi, chest rig, ransel, syal amber, helm + visor -----
     const body = slot(upperG, 0, 5.4, 0);
@@ -822,18 +947,25 @@ export const avatarDeathDebug = () => ({
 // pivot kaki bukan ekspor publik — jadi nilai pose diambil dari sini.
 // Nilai kurva SIKLUS LARI frame terakhir (smoke test 2026-07-27): fase langkah,
 // intensitas lari, bob badan, puntiran-balik bahu, dan denyut senjata.
-let gaitDbg = { phase: 0, runK: 0, bob: 0, counter: 0, gunY: 0, gunX: 0, lean: 0 };
+let gaitDbg = { phase: 0, runK: 0, bob: 0, counter: 0, gunY: 0, gunX: 0, lean: 0, side: 0 };
+const footDbg = { L: { s: 0, y: 0, down: false }, R: { s: 0, y: 0, down: false } };
 export const avatarGaitDebug = () => ({
     ...gaitDbg,
+    feet: { L: { ...footDbg.L }, R: { ...footDbg.R } }, duty: gait.duty, len: gait.len, legs: { ...LEG },
+    headPitch: headG ? headG.rotation.x : 0,
     headY: headG ? headG.position.y : 0,
     handRY: handR ? handR.position.y : 0,
 });
 
+// pivot kaki hidup: uji menghitung letak tapak dari sudut sendi yang sebenarnya
+export const avatarLegRig = () => ({ hipL, kneeL, ankL, hipR, kneeR, ankR });
 export const avatarDodgeDebug = () => ({
     side: dodgeSide, land: landT,
     torso: upperG ? upperG.rotation.x : 0,
     hipL: hipL ? hipL.rotation.x : 0, hipR: hipR ? hipR.rotation.x : 0,
     kneeL: kneeL ? kneeL.rotation.x : 0, kneeR: kneeR ? kneeR.rotation.x : 0,
+    ankL: ankL ? ankL.rotation.x : 0, ankR: ankR ? ankR.rotation.x : 0,
+    turn: rollDbg.turn, top: rollDbg.top, back: dodgeBack,
     y: avatarGroup ? avatarGroup.position.y : 0,
 });
 // Durasi tiap fase (konstanta visual) — dipakai uji supaya tak menebak stempel waktu.
@@ -1139,7 +1271,7 @@ function placeArm(side, hx, hy, hz) {
     const out = (side === 'L' ? -1 : 1) * (0.12 + slack * 0.22);
     const ex = S.x + dx * 0.5 + out;
     const ey = S.y + dy * 0.5 - (0.3 + slack * 0.6);
-    const ez = S.z + dz * 0.5 - 0.1;
+    const ez = S.z + dz * 0.5 - 0.1 + (side === 'L' ? elbowPump : -elbowPump);
     if (side === 'L') {
         placeSeg(armUpL, S.x, S.y, S.z, ex, ey, ez);
         placeSeg(armLoL, ex, ey, ez, hx, hy, hz);
@@ -1362,6 +1494,9 @@ export function updatePlayerAvatar(dt) {
     if (!avatarGroup) return;
     upperG.rotation.x -= electricPitch; upperG.rotation.z -= electricRoll;
     electricPitch = electricRoll = 0;
+    upperG.rotation.z -= rollAdd; rollAdd = 0; upperG.position.z = 0;
+    hipsHome();
+    elbowPump = 0;
     const feetY = camera.position.y - eyeHCur;
     const px = camera.position.x, pz = camera.position.z;
     avatarGroup.position.set(px, feetY, pz);
@@ -1386,18 +1521,18 @@ export function updatePlayerAvatar(dt) {
 
     // ===== FAST-ROPE intro (2026-07-17): pose meluncur turun dari tali —
     // early-return sebelum rantai-hadap/aim (seperti cabang mati). =====
-    if (rappelActive) { poseRappel(dt); return; }
+    if (rappelActive) { restAnkles(dt); poseRappel(dt); return; }
 
     // ===== MATI (dramatisasi 2026-07-26): keruntuhan 4 fase + senjata terlepas
     // terbang — early-return sebelum rantai-hadap/aim (avatar TETAP tampil,
     // tanpa ledakan/gib). Detail kurva ada di poseDeath. =====
-    if (deathT >= 0) { poseDeath(dt, feetY); return; }
+    if (deathT >= 0) { restAnkles(dt); poseDeath(dt, feetY); return; }
 
     // ===== RADIO CUTSCENE Stage 4: pose komunikasi mengambil alih aim/gait/AFK
     // selama dialog penutup, tetapi posisi root + armor tetap diperbarui di atas.
     // hanya saat pemain tak memegang kendali: dialog di tengah permainan tidak
     // boleh membekukan badan yang masih digerakkan keyboard dan mouse
-    if (radioPoseDrawn()) { poseRadio(dt); return; }
+    if (radioPoseDrawn()) { restAnkles(dt); poseRadio(dt); return; }
 
     // ===== RANTAI HADAP MANUSIAWI (2026-07-12 — menggantikan lookAt seluruh
     // badan): KAKI (root) menghadap ARAH GERAK, TORSO (upperG) memuntir ke
@@ -1417,9 +1552,11 @@ export function updatePlayerAvatar(dt) {
     // otomatis berputar menebas robot yang menempel walau kursor di arah lain.
     if (meleeT > 0 && (meleeDirX || meleeDirZ)) aimYaw = Math.atan2(meleeDirX, meleeDirZ);
     // Kecepatan horizontal NYATA (WASD ataupun klik-kanan) + arah geraknya.
-    const vx = dt > 0 ? (px - lastX) / dt : 0, vz = dt > 0 ? (pz - lastZ) / dt : 0;
+    let vx = dt > 0 ? (px - lastX) / dt : 0, vz = dt > 0 ? (pz - lastZ) / dt : 0;
     // `carriedPose`: pivotnya dibawa kendaraan, bukan berjalan (lihat deklarasi).
-    const sp = carriedPose ? 0 : Math.hypot(vx, vz);
+    // Lompatan posisi (pindah stage) juga bukan langkah.
+    if (carriedPose || Math.hypot(vx, vz) > 420) vx = vz = 0;
+    const sp = Math.hypot(vx, vz);
     lastX = px; lastZ = pz;
     const moving = sp > 1;
     const inMelee = meleeT > 0;
@@ -1459,6 +1596,7 @@ export function updatePlayerAvatar(dt) {
     afkPoseT += dt;
 
     if (mode !== 'none') {
+        restAnkles(dt);
         if (props) propKey = '__afk';   // paksa evaluasi ulang prop saat keluar AFK
         const base = currentWeapon;     // medkitMode diblok -> selalu senjata
         const key = props && props[base + '3']
@@ -1547,21 +1685,32 @@ export function updatePlayerAvatar(dt) {
         gunGrpRef.position.set(GUN_OFF.x, GUN_OFF.y, GUN_OFF.z);
         gunGrpRef.rotation.set(0, 0, 0);
     }
-    if (headG.rotation.x !== 0 || headG.position.y !== 0) lerpHeadPitch(0, Math.min(1, dt * 8));
+    updateLean(dt, vx, vz);
+    // Sisi bahu tumpuan gulingan: menyamping = bahu terdepan; maju/mundur murni
+    // bergantian supaya dua gulingan berturut-turut tidak identik.
+    if (dodgeActive && !dodgePrev) {
+        const cr = Math.sin(aimYaw) * dodgeDirZ - Math.cos(aimYaw) * dodgeDirX;
+        dodgeSide = Math.abs(cr) > 0.25 ? -Math.sign(cr) : (dodgeSideAlt = -dodgeSideAlt);
+        // menjauhi bidikan = guling mundur; selain itu badan berputar ke arah gulingan
+        const dy = Math.atan2(dodgeDirX, dodgeDirZ);
+        dodgeBack = Math.abs(wrapPI(dy - aimYaw)) > 2.1;
+        rollYaw = dodgeBack ? wrapPI(dy + Math.PI) : dy;
+        landT = 0;
+    } else if (!dodgeActive && dodgePrev) landT = LAND_DUR;
+    dodgePrev = dodgeActive;
 
     // ===== RANTAI HADAP (dipindah ke sini dari atas 2026-07-14 — HANYA jalan bila
     // AFK tak mengambil alih [blok di atas return duluan]): kaki menghadap arah
     // gerak, torso memuntir ke kursor, kepala menoleh lebih dulu. =====
     if (dodgeActive || inMelee) {
-        legYaw = approachAngle(legYaw, aimYaw, dt * 20);
-        gaitSign = 1; backped = false; realign = false;
+        legYaw = approachAngle(legYaw, dodgeActive ? rollYaw : aimYaw, dt * (dodgeActive ? 26 : 20));
+        backped = false; realign = false;
     } else if (moving) {
         moveYawNow = Math.atan2(vx, vz);
         const rel = wrapPI(moveYawNow - aimYaw);
         // histeresis maju<->mundur supaya gait tak berkedip di sekitar ambang ~105°
         if (backped) { if (Math.abs(rel) < 1.75) backped = false; }
         else if (Math.abs(rel) > 1.92) backped = true;
-        gaitSign = backped ? -1 : 1;
         // kaki menghadap arah gerak (kebalikannya saat backpedal), dijepit agar
         // puntiran pinggang tak melewati batas anatomi
         let legTarget = backped ? wrapPI(moveYawNow + Math.PI) : moveYawNow;
@@ -1583,73 +1732,67 @@ export function updatePlayerAvatar(dt) {
     headYawCur = approachAngle(headYawCur, hdTarget, dt * 24);
     headG.rotation.y = headYawCur;
 
-    // ===== SIKLUS LARI: hitung SEMUA kurvanya DI SINI (sebelum blok prop &
-    // target tangan) karena senjata + telapak ikut berdenyut bersama badan.
-    // Semuanya murni visual — arah tembak tetap dari `camera`, posisi logika
-    // player tak tersentuh. Rincian kurva kaki ada di legCycle() di atas.
-    // Yang ditambahkan dibanding gait lama:
-    //   1. LUTUT dua-puncak (ayunan + peredaman menapak) — kaki tumpu tak lagi
-    //      lurus kaku sepanjang langkah.
-    //   2. BOB BADAN 2× frekuensi langkah, TERDALAM tepat di mid-stance = berat
-    //      badan yang dulu hilang; kepala DISTABILKAN ~setengahnya (refleks
-    //      manusia menjaga pandangan tetap datar).
-    //   3. CONDONG seluruh badan ke arah lari (poros di kaki) + miring ke dalam
-    //      saat menyamping; torso menambah condong sendiri.
-    //   4. BAHU MELAWAN PINGGUL — karena KEDUA tangan memegang senjata, puntiran
-    //      balik torso inilah pengganti ayunan lengan (dan ia mengayunkan
-    //      senapan kiri-kanan seperti orang berlari sungguhan).
-    //   5. SENJATA BERDENYUT karena INERSIA: tertinggal naik saat badan turun +
-    //      moncong mengangguk; ANCHOR GENGGAM digeser dgn ofset yang sama
-    //      sehingga telapak tetap menempel di grip/forend.
-    //   6. LARI SAMBIL MENEMBAK: begitu senjata meletus (`gunRecoil`), denyut
-    //      senjata & puntiran bahu DIPADAMKAN ~70% — kaki tetap berlari tapi
-    //      senapan DITAHAN stabil di garis bidik. =====
+    // ===== LARI: semua kanal dihitung di sini karena senjata dan telapak tangan
+    // ikut berdenyut bersama badan. Arah tembak tetap dari `camera`.
+    // Saat menembak (`FIRE`) denyut senjata dan bahu diredam: laras ditahan.
     const FIRE = clamp01(gunRecoil * 2.2);   // 1 = baru saja melepas tembakan
-    let runK = 0, bodyBob = 0, leanF = 0, leanS = 0, torsoPitch = 0, torsoCounter = 0;
-    let gunDX = 0, gunDY = 0, gunPitch = 0;
-    let hipXL = 0, hipXR = 0, kneeXL = 0, kneeXR = 0, hipZ = 0;
-    if (moving && !dodgeActive) {
+    const kind = dodgeActive ? 'roll' : moving ? 'run' : realign ? 'step' : 'idle';
+    const sinY = Math.sin(legYaw), cosY = Math.cos(legYaw);
+    const leanF = leanX * sinY + leanZ * cosY, leanS = -(leanX * cosY - leanZ * sinY);
+    let runK = 0, bodyBob = 0, torsoPitch = 0, torsoCounter = 0;
+    let gunDX = 0, gunDY = 0, gunPitch = 0, gunRoll = 0;
+    headBase = 0; headLift = 0;
+    if (kind === 'run') {
         const relL = wrapPI(moveYawNow - legYaw);
         const fComp = Math.cos(relL), lComp = Math.sin(relL);
         runK = clamp01((sp - 8) / 62);                       // 0 = merayap, 1 = lari penuh
-        // KADENS: naik mengikuti kecepatan, tapi PUNCAKNYA DIPATOK 13 rad/dtk
-        // (= 2,07 siklus/dtk) — angka yang sama dengan kurva lama. Perombakan
-        // 2026-07-27 sempat menaikkannya ke 15,5 dan user langsung menangkapnya:
-        // "movement speed-nya terasa lebih cepat" padahal CFG.player.speed tak
-        // pernah disentuh. Kaki yang berputar lebih cepat dari laju sebenarnya =
-        // FOOT SLIDING (telapak menggeser tiap langkah) DAN membuat laju terbaca
-        // lebih tinggi dari yang sesungguhnya. Bob + condong badan (di bawah)
-        // sengaja DIPERTAHANKAN: keduanya menghidupkan gait tanpa berbohong soal
-        // kecepatan. Player berlari 90 unit/dtk -> runK = 1 -> tepat 13.
-        phase += dt * gaitSign * (6.0 + 7.0 * runK);
-        phase = ((phase % TAU) + TAU) % TAU;                 // jaga presisi sin() jangka panjang
-        const dirAmp = Math.max(0.32, Math.abs(fComp));      // menyamping = langkah lebih pendek
-        const legL = legCycle(phase, (0.30 + 0.50 * runK) * dirAmp, (0.50 + 1.05 * runK) * dirAmp);
-        const legR = legCycle(phase + Math.PI, (0.30 + 0.50 * runK) * dirAmp, (0.50 + 1.05 * runK) * dirAmp);
-        hipXL = legL[0]; kneeXL = legL[1];
-        hipXR = legR[0]; kneeXR = legR[1];
-        const sw = Math.sin(phase);
-        // Bidang FRONTAL: shuffle menyamping (kedua kaki membuka ke sisi gerak,
-        // perilaku lama) + sedikit CROSSOVER (kaki mengayun mendekat ke garis
-        // tengah badan) supaya langkahnya tidak terlihat seperti rel sejajar.
-        hipZ = sw * ((0.24 + 0.30 * runK) * lComp + 0.07 * dirAmp);
-        bodyBob = -(0.28 + 0.62 * runK) * dirAmp * (0.5 + 0.5 * Math.cos(2 * phase));
-        leanF = (0.03 + 0.07 * runK) * fComp;                // condong ke arah lari (dikurangi 2026-07-28)
-        leanS = -(0.04 + 0.09 * runK) * lComp;               // miring ke dalam saat menyamping
-        // CONDONG DIKURANGI ~45% (2026-07-28, permintaan user: "terlalu over
-        // condongnya"). Dulu badan+torso menumpuk ~18° di lari penuh sehingga
-        // avatar terlihat menyeruduk ke depan; kini ~10° total: masih terbaca
-        // sebagai berlari (bukan berjalan tegak seperti sebelum gait dirombak),
-        // tapi kepala tak lagi mendahului kaki. Torso 0.11 -> 0.05, badan 0.13 -> 0.07.
+        // kadens dipatok 13 rad/dtk di lari penuh: lebih cepat terbaca "melaju lebih kencang"
+        const cad = 6.0 + 7.0 * runK;
+        phase = (phase + dt * cad) % TAU;
+        setStride(gait, sp, cad / TAU, runK, fComp);
+        const sw = Math.sin(phase), wt = Math.cos(phase), osc = 0.5 + 0.5 * Math.cos(2 * phase);
+        const amp = 0.16 + 0.36 * runK, steady = 1 - 0.7 * FIRE;
+        bodyBob = -(0.08 + 0.14 * runK) - amp * osc;
         torsoPitch = (0.02 + 0.05 * runK) * Math.max(0, fComp) * (1 - 0.55 * FIRE);
-        torsoCounter = -(0.05 + 0.11 * runK) * sw * (1 - 0.7 * FIRE);
-        const steady = 1 - 0.7 * FIRE;                       // menembak = senjata ditahan
-        gunDY = -bodyBob * 0.42 * steady;                    // inersia: senapan tertinggal naik
+        // panggul ikut kaki yang maju dan turun di sisi kaki yang melayang
+        const py = 0.24 * runK * sw * fComp, drop = 0.1 * runK * wt;
+        hipL.position.set(-LEG.hipX * Math.cos(py), LEG.hipY - drop, LEG.hipX * Math.sin(py));
+        hipR.position.set(LEG.hipX * Math.cos(py), LEG.hipY + drop, -LEG.hipX * Math.sin(py));
+        const wide = 0.95 - 0.42 * runK * Math.max(0, fComp);
+        for (let i = 0; i < 2; i++) {
+            footAt(gait, (phase - (i ? 0 : Math.PI)) / TAU + gait.duty / 2, _f);
+            const side = i ? 1 : -1, d = i ? footDbg.R : footDbg.L;
+            // melangkah menyamping: kaki yang melayang lewat di depan kaki tumpu
+            const pass = _f.down ? 0 : Math.abs(lComp) * (_f.y - LEG.ankle) * 0.4;
+            legTo(i, side * wide + lComp * _f.s, _f.y, fComp * _f.s + _f.dz + pass, _f.pitch, bodyBob, leanF, leanS);
+            if (_f.down && !d.down) footStrikes++;
+            d.s = _f.s; d.y = _f.y; d.down = _f.down;
+        }
+        // bahu melawan panggul, torso menumpu ke kaki yang menginjak
+        torsoCounter = -(0.05 + 0.12 * runK) * sw * (1 - 0.7 * FIRE);
+        rollAdd = -0.045 * runK * wt * steady;
+        elbowPump = 0.42 * runK * sw * steady;
+        gunDY = amp * osc * 0.42 * steady;                   // inersia: senapan tertinggal naik
         gunDX = (0.07 + 0.13 * runK) * sw * steady;
         gunPitch = -(0.02 + 0.07 * runK) * Math.cos(2 * phase) * steady;
+        gunRoll = -0.07 * runK * sw * steady;
+        headBase = -(leanF + torsoPitch) * 0.6;              // pandangan tetap datar
+        headLift = amp * osc * 0.5;
+    } else if (kind !== 'roll') {
+        // Berhenti: sisa laju mendorong lutut menekuk dan badan rebah melawan arah
+        const brake = Math.max(0, Math.hypot(vx - velX, vz - velZ) / 90 - 0.03);
+        bodyBob = -0.6 * Math.min(1, brake);
+        if (kind === 'step') phase = (phase + dt * 9) % TAU;
+        const still = kind === 'idle' && bodyBob === 0 && leanF === 0 && leanS === 0;
+        for (let i = 0; i < 2; i++) {
+            const lift = kind === 'step' ? Math.max(0, Math.sin(phase + (i ? Math.PI : 0))) : 0;
+            if (still) legNow.fill(0, i * 5, i * 5 + 5);
+            else legTo(i, i ? LEG.hipX : -LEG.hipX, LEG.ankle + lift * 0.75, lift * 0.3, lift * 0.25, bodyBob, leanF, leanS);
+        }
+        footDbg.L.down = footDbg.R.down = true;
     }
     gaitDbg.phase = phase; gaitDbg.runK = runK; gaitDbg.bob = bodyBob;
-    gaitDbg.counter = torsoCounter; gaitDbg.gunY = gunDY; gaitDbg.gunX = gunDX; gaitDbg.lean = leanF;
+    gaitDbg.counter = torsoCounter; gaitDbg.gunY = gunDY; gaitDbg.gunX = gunDX; gaitDbg.lean = leanF; gaitDbg.side = leanS;
 
     // Prop terlihat = medkit saat medkitMode, selain itu senjata aktif — dengan
     // VARIAN LEVEL 3 (2026-07-12): senjata yang di-upgrade sampai Lv3 di shop
@@ -1715,23 +1858,10 @@ export function updatePlayerAvatar(dt) {
         const a = fireDbg.pitch + gunPitch;
         props[key].rotation.x = a;
         props[key].rotation.y = fA * (RC.gunYaw || 2.4) * (shotSide || 1);   // moncong terlempar ke samping
+        props[key].rotation.z = gunRoll;
         props[key].position.set(gunDX, gunDY, gunPush);
         recC = Math.cos(a); recS = Math.sin(a);
     }
-
-    // ----- GULINGAN: pilih SISI BAHU tumpuan sekali di awal + jam fase RECOVER.
-    // Guling tempur menyerong lewat satu bahu; sisinya = sisi arah gulingan
-    // relatif arah bidik (menyamping = bahu terdepan), dan untuk guling
-    // maju/mundur murni sisinya BERGANTIAN tiap dodge supaya dua gulingan
-    // berturut-turut tak terlihat identik. Tanda ± murni estetis. -----
-    if (dodgeActive && !dodgePrev) {
-        const cr = Math.sin(aimYaw) * dodgeDirZ - Math.cos(aimYaw) * dodgeDirX;
-        dodgeSide = Math.abs(cr) > 0.25 ? -Math.sign(cr) : (dodgeSideAlt = -dodgeSideAlt);
-        landT = 0;
-    } else if (!dodgeActive && dodgePrev) {
-        landT = LAND_DUR;   // dodge selesai -> mulai fase pendaratan/bangkit
-    }
-    dodgePrev = dodgeActive;
 
     // ----- Target tangan (ruang avatarGroup) -> lengan tertarik. Titik genggam
     // DIPUTAR dgn pitch recoil yang sama (rotasi X di pangkal gunGrp) sehingga
@@ -1746,15 +1876,19 @@ export function updatePlayerAvatar(dt) {
         lTz = GUN_OFF.z + gunPush + G.L.y * recS + G.L.z * recC;
     let meleeDip = 0;   // merendah kuda-kuda saat menebas (dipakai blok kaki di bawah)
     if (dodgeActive) {
-        // LENGAN GULINGAN (2026-07-27): bukan lagi TUCK datar sepanjang animasi —
-        // MENGAYUN mengikuti fase: mengumpulkan tenaga di bawah-belakang (coil) →
-        // MERAPAT ke dada (udara) → tangan depan MENJANGKAU LANTAI (extend) →
-        // MENGEMBANG menjaga keseimbangan (plant). Kurva fase dihitung di
-        // dodgeCurves() supaya blok kaki/rotasi di bawah memakai angka yang sama.
-        const C = dodgeCurves(dodgeProgress);
-        const arm = mixHands3(DA_COIL, DA_TUCK, DA_REACH, DA_BALANCE, C);
-        rTx = arm.rx; rTy = arm.ry; rTz = arm.rz;
-        lTx = arm.lx; lTy = arm.ly; lTz = arm.lz;
+        // Senapan didekap ke dada, tangan kanan tetap di gagangnya; tangan kiri
+        // meraih lantai, merapat, lalu menopang saat bangkit.
+        const C = rollCurves(dodgeProgress), h = C.hug;
+        const gx = GUN_OFF.x + (0.2 - GUN_OFF.x) * h, gy = GUN_OFF.y + (7.0 - GUN_OFF.y) * h, gz = GUN_OFF.z + (1.05 - GUN_OFF.z) * h;
+        const rx = -0.45 * h, ry = 0.75 * h;
+        if (gunGrpRef) { gunGrpRef.position.set(gx, gy, gz); gunGrpRef.rotation.set(rx, ry, 0); }
+        const x1 = G.R.x * Math.cos(ry) + G.R.z * Math.sin(ry), z1 = G.R.z * Math.cos(ry) - G.R.x * Math.sin(ry);
+        rTx = gx + x1; rTy = gy + G.R.y * Math.cos(rx) - z1 * Math.sin(rx); rTz = gz + G.R.y * Math.sin(rx) + z1 * Math.cos(rx);
+        const mv = (P, k) => { lTx += (P.x - lTx) * k; lTy += (P.y - lTy) * k; lTz += (P.z - lTz) * k; };
+        mv(ROLL_HAND.tuck, h);
+        mv(dodgeBack ? ROLL_HAND.ear : ROLL_HAND.reach, C.reach);
+        mv(ROLL_HAND.floor, C.plant);
+        landHand.x = lTx; landHand.y = lTy; landHand.z = lTz;
     } else if (inMelee) {
         // ===== TEBASAN DUA PISAU BELATI — OVERHAUL 2026-07-29 (permintaan user:
         // "mengibaskan pedang itu aneh untuk tentara zaman modern"). Menggantikan
@@ -1834,6 +1968,10 @@ export function updatePlayerAvatar(dt) {
     if (!inMelee) {
         if (swooshR && swooshR.visible) swooshR.visible = false;
         if (swooshL && swooshL.visible) swooshL.visible = false;
+        if (!dodgeActive && landT > 0) {        // tangan penopang kembali ke senjata
+            const k = smoothstep(landT / LAND_DUR);
+            lTx += (landHand.x - lTx) * k; lTy += (landHand.y - lTy) * k; lTz += (landHand.z - lTz) * k;
+        }
     }
     // Kilat bilah benturan meluruh TANPA SYARAT (bukan di dalam cabang melee):
     // ayunan bisa habis sementara kilatnya belum padam — kalau peluruhannya ikut
@@ -1845,137 +1983,34 @@ export function updatePlayerAvatar(dt) {
     placeArm('R', rTx, rTy, rTz);
     placeArm('L', lTx, lTy, lTz);
 
-    if (dodgeActive) {
-        // ===== GULINGAN TEMPUR (dirombak 2026-07-27 — lihat blok konstanta
-        // "GULINGAN TEMPUR" di atas): putaran 360° di sekitar PINGGANG, tapi
-        // waktunya DIPADATKAN ke tengah (smootherstep di jendela 0.10-0.88) dan
-        // badan tidak lagi kaku — ia MELENGKUNG (torso melipat), MIRING lewat
-        // satu bahu (bank), kakinya asimetris, dan mendaratnya diredam. =====
-        const p = dodgeProgress;
-        const C = dodgeCurves(p);
-        const th = C.rot * Math.PI * 2;
-        _tumbleAxis.set(dodgeDirZ, 0, -dodgeDirX);  // sumbu horizontal ⟂ arah gulingan
-        const al = Math.hypot(_tumbleAxis.x, _tumbleAxis.z);
-        if (al > 1e-4) {
-            _tumbleAxis.multiplyScalar(1 / al);
-            _qT.setFromAxisAngle(_tumbleAxis, th);
-            avatarGroup.quaternion.premultiply(_qT);   // putaran ruang-dunia SETELAH hadap
-            // MIRING LEWAT BAHU: guling tempur nyata tidak lurus melewati kepala,
-            // ia menyerong di atas SATU bahu. Sumbu = arah gulingan itu sendiri,
-            // amplitudo 0 di awal & akhir (mendarat tetap rata).
-            const bank = DODGE_BANK * Math.sin(Math.PI * C.rot) * dodgeSide;
-            if (bank) {
-                _rollAxis.set(dodgeDirX, 0, dodgeDirZ);
-                _qR.setFromAxisAngle(_rollAxis, bank);
-                avatarGroup.quaternion.premultiply(_qR);
-            }
-            // Geser origin (kaki) mengelilingi pivot pinggang setinggi PIV ->
-            // badan berputar pada pusat massanya, bukan terseret di lantai.
-            const s = Math.sin(th), c = Math.cos(th);
-            avatarGroup.position.x -= DODGE_PIV * s * dodgeDirX;
-            avatarGroup.position.z -= DODGE_PIV * s * dodgeDirZ;
-            // Tinggi: busur melayang + MERENDAH saat mengumpulkan tenaga (coil)
-            // dan saat lutut MEREDAM hentakan mendarat (plant).
-            avatarGroup.position.y = feetY + DODGE_PIV * (1 - c)
-                + DODGE_AIR * Math.sin(Math.PI * clamp01((p - 0.10) / 0.80))
-                - 0.95 * C.coil - 1.15 * C.plant;
-        }
-        // TORSO: melengkung ke belakang saat memuat, MELIPAT ke lutut di udara,
-        // tertunduk ke depan saat mendarat. Inilah yang membedakan "tubuh
-        // menggulung" dari "patung berputar".
-        upperG.rotation.x = -0.32 * C.coil + 1.00 * C.tuck + 0.45 * C.plant;
-        upperG.position.y = -0.35 * C.tuck;
-        // KEPALA: dagu merapat ke dada sepanjang gulingan (melindungi leher),
-        // lalu mendongak kembali ke garis bidik saat mendarat.
-        lerpHeadPitch(0.62 * C.tuck - 0.22 * C.plant, 1);
-        // KAKI asimetris: kaki dalam (sisi bahu tumpuan) menekuk lebih rapat dan
-        // menjulur lebih dulu; kaki luar menyusul -> tidak lagi seperti boneka.
-        const inn = dodgeSide > 0 ? 1 : 0;   // 1 = kaki kiri jadi kaki dalam
-        const tIn = C.tuck, tOut = Math.sin(Math.PI * clamp01((p - 0.02) / 0.80));
-        const hipIn = -1.95 * tIn - 0.55 * C.coil + 0.65 * C.plant;
-        const hipOut = -1.45 * tOut - 0.35 * C.coil - 0.50 * C.plant;
-        const kneeIn = 2.35 * tIn + 0.85 * C.coil + 0.95 * C.plant;
-        const kneeOut = 1.85 * tOut + 0.60 * C.coil + 1.25 * C.plant;
-        hipL.rotation.x = inn ? hipIn : hipOut;
-        hipR.rotation.x = inn ? hipOut : hipIn;
-        kneeL.rotation.x = inn ? kneeIn : kneeOut;
-        kneeR.rotation.x = inn ? kneeOut : kneeIn;
-        hipL.rotation.z = 0.16 * C.tuck * dodgeSide; hipR.rotation.z = 0.16 * C.tuck * dodgeSide;
-        // SENJATA DIDEKAP: selama menggulung, senapan ditarik menyilang di dada
-        // (kalau dibiarkan di GUN_OFF ia menancap ke lantai saat badan terbalik).
-        if (gunGrpRef) {
-            gunGrpRef.position.set(
-                GUN_OFF.x + (0.15 - GUN_OFF.x) * C.tuck,
-                GUN_OFF.y + (6.9 - GUN_OFF.y) * C.tuck,
-                GUN_OFF.z + (0.85 - GUN_OFF.z) * C.tuck);
-            gunGrpRef.rotation.set(-0.35 * C.tuck, 0.6 * C.tuck, 0);
-        }
-    } else if (moving) {
-        // ===== GAIT TERARAH (2026-07-12; KURVA DIROMBAK 2026-07-27): siklus
-        // mengikuti arah gerak RELATIF HADAP KAKI — komponen sejajar = ayunan
-        // pinggul maju/mundur (fase DIPUTAR TERBALIK saat backpedal -> kaki
-        // benar-benar melangkah mundur), komponen menyamping = kedua pinggul
-        // membuka-menutup bersama (side-shuffle nyata). Nilainya dihitung di
-        // blok "SIKLUS LARI" di atas (senjata & tangan memakai angka yang sama).
-        hipL.rotation.x = hipXL; hipR.rotation.x = hipXR;
-        kneeL.rotation.x = kneeXL; kneeR.rotation.x = kneeXR;
-        hipL.rotation.z = hipZ; hipR.rotation.z = hipZ;
-        upperG.position.y = bodyBob * 0.22;          // torso ikut tertekan di titik terberat
-        upperG.rotation.x = torsoPitch;              // condong ke depan saat lari
-        upperG.rotation.y = twistCur + torsoCounter; // BAHU melawan ayunan pinggul
-        avatarGroup.position.y += bodyBob;           // bob badan (poros kaki)
-        if (leanF) avatarGroup.rotateX(leanF);       // condong ke arah lari
-        if (leanS) avatarGroup.rotateZ(leanS);       // miring ke dalam saat menyamping
-        headG.position.y -= bodyBob * 0.55;          // KEPALA distabilkan (pandangan tetap datar)
-    } else if (realign) {
-        // Seret langkah kecil saat kaki menyesuaikan hadap (turn-in-place) —
-        // kaki tak boleh berputar diam-diam tanpa melangkah.
-        phase += dt * 9;
-        const s = Math.sin(phase);
-        hipL.rotation.x = s * 0.16; hipR.rotation.x = -s * 0.16;
-        kneeL.rotation.x = Math.max(0, -s) * 0.2; kneeR.rotation.x = Math.max(0, s) * 0.2;
-        hipL.rotation.z *= 0.85; hipR.rotation.z *= 0.85;
-        upperG.position.y *= Math.max(0, 1 - dt * 8);
-        upperG.rotation.x *= Math.max(0, 1 - dt * 8);   // luruhkan condong lari
-    } else {
-        const damp = Math.max(0, 1 - dt * 10);
-        hipL.rotation.x *= damp; hipR.rotation.x *= damp;
-        kneeL.rotation.x *= damp; kneeR.rotation.x *= damp;
-        hipL.rotation.z *= damp; hipR.rotation.z *= damp;
-        upperG.position.y *= damp;
-        upperG.rotation.x *= damp;                      // luruhkan condong lari
-    }
-    // ===== RECOVER pendaratan gulingan (2026-07-27): LAND_DUR detik SETELAH
-    // dodge selesai — i-frame sudah mati, jadi pemulihan memang rentan (itu
-    // memang harganya). Bukan overlay aditif melainkan CROSSFADE ke pose normal:
-    // di w=1 pose = mendarat berlutut (sambung mulus dgn frame terakhir dodge),
-    // lalu larut ke gait/idle biasa — kaki tetap bisa langsung melangkah. =====
-    if (landT > 0) {
-        landT -= dt;
-        const w = Math.max(0, landT) / LAND_DUR;
-        const we = smoothstep(w);
-        const inn = dodgeSide > 0 ? 1 : 0;
-        const hIn = 0.65, hOut = -0.50, kIn = 0.95, kOut = 1.25;   // = pose 'plant' penuh
-        const bl = (cur, tgt) => cur * (1 - we) + tgt * we;
-        hipL.rotation.x = bl(hipL.rotation.x, inn ? hIn : hOut);
-        hipR.rotation.x = bl(hipR.rotation.x, inn ? hOut : hIn);
-        kneeL.rotation.x = bl(kneeL.rotation.x, inn ? kIn : kOut);
-        kneeR.rotation.x = bl(kneeR.rotation.x, inn ? kOut : kIn);
-        // Torso & tinggi badan DITULIS (bukan di-blend) supaya sisa tunduk pose
-        // guling pasti luruh ke 0 — landT berjalan SETELAH blok gait, jadi ia
-        // menang atas condong lari selama 0,22 dtk pemulihan itu (disengaja:
-        // baru mendarat memang belum tegak berlari).
-        upperG.rotation.x = 0.45 * we;
-        avatarGroup.position.y = feetY - 1.15 * we;   // = kedalaman redam akhir fase plant
+    if (kind === 'roll') poseRoll(dt, feetY);
+    else {
+        const rising = landT > 0;
+        legMode(kind, rising ? LAND_DUR : kind === 'run' ? 0.1 : 0.22);
+        const w = writeLegs(dt);
+        landT = Math.max(0, landT - dt);
+        bendWaist(torsoPitch + (torsoFrom - torsoPitch) * w);
+        upperG.position.y -= -bodyBob * 0.18;                // torso tertekan di titik terberat
+        upperG.rotation.y = twistCur + torsoCounter;
+        upperG.rotation.z += rollAdd;
+        bodyDy = bodyBob;
+        if (rising) {                                        // bangkit: kaki yang menahan tetap di lantai
+            _bx[1] = 0; _by[1] = 1; _bz[1] = 0;
+            bodyDy += (-lowestPoint(0, 0, true) - bodyDy) * w;
+        } else bodyDy += (bodyDyFrom - bodyDy) * w;
+        avatarGroup.position.y += bodyDy;
+        if (leanF) avatarGroup.rotateX(leanF);
+        if (leanS) avatarGroup.rotateZ(leanS);
+        if (headBase || headG.rotation.x !== 0 || headG.position.y !== 0) lerpHeadPitch(headBase, Math.min(1, dt * 12));
+        headG.position.y += headLift;
     }
 
     // Kuda-kuda MELEE (menimpa pose kaki): kaki kiri melangkah menekuk ke depan,
     // kaki kanan menolak di belakang — mengikuti envelope merendah sabetan.
     if (inMelee && !dodgeActive && meleeDip > 0.01) {
-        hipL.rotation.x = -0.5 * meleeDip;
-        kneeL.rotation.x = 0.7 * meleeDip;
-        hipR.rotation.x = 0.35 * meleeDip;
-        kneeR.rotation.x = 0.95 * meleeDip;
+        const k = Math.min(1, meleeDip / 0.35), to = (g, v) => { g.rotation.x += (v - g.rotation.x) * k; };
+        to(hipL, -0.5 * meleeDip); to(kneeL, 0.7 * meleeDip); to(ankL, -0.2 * meleeDip);
+        to(hipR, 0.35 * meleeDip); to(kneeR, 0.95 * meleeDip); to(ankR, -0.6 * meleeDip);
         hipL.rotation.z *= 0.8; hipR.rotation.z *= 0.8;
     }
 
@@ -2000,9 +2035,11 @@ export function updatePlayerAvatar(dt) {
         const flex = fireDbg.dip * (RC.kneeFlex || 0.9);   // dip negatif -> lutut menekuk
         hipL.rotation.x += flex * 0.35; hipR.rotation.x += flex * 0.35;
         kneeL.rotation.x -= flex * 0.8; kneeR.rotation.x -= flex * 0.8;
+        ankL.rotation.x += flex * 0.45; ankR.rotation.x += flex * 0.45;
         const nod = fireDbg.k * (shotKick || 0) * (RC.headNod || 1.8);
         fireHeadCur = nod;
-        lerpHeadPitch(nod, 1);
+        lerpHeadPitch(headBase + nod, 1);
+        headG.position.y += headLift;
     }
 
     if (electricT > 0 && player.hp > 0 && !dodgeActive) {

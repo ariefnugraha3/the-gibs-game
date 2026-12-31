@@ -564,6 +564,7 @@ export class AsciiStage {
             const knee = this.node(hip, V(0, -2.6, 0));
             knee.rotation.x = 0.1;
             h.shin(this.node(knee, V(s * 0.18, -0.18, 0)), s);
+            h.boot(this.node(knee, V(s * 0.18, -2.32, 0)));
             legs.push([hip, knee]);
         }
         const up = this.node(g), body = this.node(up, V(0, 5.4, 0));

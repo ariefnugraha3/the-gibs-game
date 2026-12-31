@@ -18,7 +18,7 @@ import {
 import { setScene, activeScene } from './core/sceneManager.js';
 import { updateGame } from './core/game.js';
 import { globalTimeScale } from './core/timeScale.js';
-import { updateUI, drawRadar } from './core/hud.js';
+import { updateUI, drawRadar, drawObjective } from './core/hud.js';
 import { initInput, updateTopdownAim } from './core/input.js';
 import { showStartPrompt } from './core/pauseMenu.js';
 import { initPlayerAvatar, updatePlayerAvatar } from './entities/playerAvatar.js';
@@ -354,7 +354,7 @@ function animate(now) {
 
     if (!isPaused && !isGameOver) {
         updateEmbers(dt, T, camera);
-        if (radarTick++ & 1) drawRadar();
+        if (radarTick++ & 1) { drawRadar(); drawObjective(); }
     }
 
     // Scene yang menutup seluruh layar dgn overlay DOM opak (prolog teks) memasang
