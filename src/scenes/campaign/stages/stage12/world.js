@@ -33,7 +33,7 @@
 
 import { scene } from '../../../../core/renderer.js';
 import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
-import { carParts, putCar } from '../../../../utils/carKit.js';
+import { carGlass, carPaint, carParts, putCar } from '../../../../utils/carKit.js';
 import { buildStage7RoadVehicle, STAGE7_ROAD_VEHICLE_SPECS } from '../stage7/roadVehicles.js';
 import { addMergedStatic, mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { slideWalk, resolveBlockers } from '../../../../utils/collision.js';
@@ -177,8 +177,9 @@ function materialSet() {
         pale: new THREE.MeshLambertMaterial({ color: PAL.panel }),
         white: new THREE.MeshLambertMaterial({ color: PAL.white }),
         steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-        car: skin(new THREE.MeshLambertMaterial({ color: 0x7a3b32 }), -1, [0.6, 0.25, 0.4, 0.9]),
-        carB: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), -1, [0.6, 0.25, 0.4, 0.9]),
+        car: carPaint(new THREE.MeshLambertMaterial({ color: 0x7a3b32 })),
+        carB: carPaint(new THREE.MeshLambertMaterial({ color: PAL.panel })),
+        carGlass: carGlass(new THREE.MeshLambertMaterial({ color: PAL.screenBg })),
         gunmetal: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
         dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
         leaf: new THREE.MeshLambertMaterial({ color: PAL.leaf }),
@@ -339,7 +340,7 @@ function vehicle(M, x, z, kind, yaw, damaged = false) {
     const wide = kind === 'bus' ? 11 : 10;
     if (kind === 'car') {
         const type = ['sedan', 'suv', 'hatch', 'van'][inertVehicleCount % 4];
-        putCar(m => g.add(m), { body: damaged ? M.dark : [M.car, M.carB, M.gunmetal][inertVehicleCount % 3], glass: M.glass, trim: M.dark },
+        putCar(m => g.add(m), { body: damaged ? M.dark : [M.car, M.carB, M.gunmetal][inertVehicleCount % 3], glass: M.carGlass, trim: M.dark },
             type, 0, 0, 0, 0, long / carParts(type).spec.L);
     } else {
         const type = kind === 'bus' ? 'bus' : 'dump-truck', d = STAGE7_ROAD_VEHICLE_SPECS[type];

@@ -6,6 +6,7 @@ export const TEX = {
     paint: 0, panel: 1, steel: 2, concrete: 3, plaster: 4, asphalt: 5, paver: 6, terrazzo: 7,
     wood: 8, fabric: 9, rubber: 10, corrugated: 11, roof: 12, grass: 13, soil: 14, facade: 15,
     leaf: 16, bark: 17, armor: 18, cloth: 19, window: 20, water: 21, plate: 22, brick: 23,
+    carpaint: 24, carglass: 25,   // tanpa lapis bakar: digambar langsung oleh shader
 };
 // panjang satu ulangan dalam unit dunia (7 unit = 1 m)
 export const TEX_TILE = [36, 44, 30, 56, 48, 44, 30, 26, 26, 14, 10, 30, 26, 25, 42, 42, 10, 18, 13, 11, 30, 52, 14, 28];
@@ -330,7 +331,7 @@ export function bakeSurfaces(renderer, size = 512, aniso = 2) {
             gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
             return { p, fs };
         };
-        const jobs = Object.keys(TEX).map(name => ({ name, ...link(LIB + R[name] + MAIN) })), rel = link(RELIEF);
+        const jobs = Object.keys(TEX).filter(n => R[n]).map(name => ({ name, ...link(LIB + R[name] + MAIN) })), rel = link(RELIEF);
         gl.getExtension('EXT_color_buffer_float');
         gl.activeTexture(gl.TEXTURE0);
         const ht = gl.createTexture(), hf = gl.createFramebuffer();

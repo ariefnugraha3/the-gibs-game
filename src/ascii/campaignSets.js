@@ -815,14 +815,14 @@ export class CampaignSets extends AsciiStage {
     }
 
     tollRoll(t) {
-        this.pass(this.n.pass, -t * 150, 90, 780);
+        this.pass(this.n.pass, t * 150, 90, 780);
     }
 
     tollRide(v, t, ph = 0) {
         v.g.position.y = 0.25 * Math.sin(t * 11 + ph);
         spin(v.g, V(0.012 * Math.sin(t * 7 + ph), 0.02 * Math.sin(t * 0.9 + ph), 0.01 * Math.sin(t * 5 + ph)));
         for (const w of v.spins) {
-            w.rotation.y = -t * 22;
+            w.rotation.y = -t * 9;   // lebih cepat dari ini tampak berputar mundur di 24 fps
         }
     }
 

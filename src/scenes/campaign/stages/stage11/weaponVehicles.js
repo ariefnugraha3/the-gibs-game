@@ -33,7 +33,10 @@ import {
     playSFX, hum, startBattleMusic, engPickup,
     sfxTurretShot, sfxMissile, sfxRocketExplode, sfxVehicleExplode, sfxAirPop,
 } from '../../../../utils/sfx.js';
-import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
+import { batchRig } from '../../../../utils/rigBatch.js';
+import { rigMats } from '../../../../utils/carKit.js';
+import { Weld, mount } from '../../../../utils/vehicleKit.js';
 
 export const STAGE11_DOUBLE_CABIN_METERS = STAGE7_ROAD_VEHICLE_SPECS.pickup;
 // The two named groups. A group is only a namespace over the shared rig list,
@@ -427,59 +430,50 @@ function updateVehicleWreck(rig, dt) {
     p.group.position.y = -W.sinkUnits; p.group.rotation.x = W.tiltX;
     p.group.rotation.z = (rig.id % 2 ? 1 : -1) * W.tiltZ;
 }
+const guns = {};
+function weaponParts(type) {
+    if (guns[type]) return guns[type];
+    const w = new Weld();
+    // tiang, meja putar bergigi dan jok penembak
+    w.cyl('dark', .30, .42, .78, 12, 0, -.48, 0).cyl('steel', .58, .62, .10, 18, 0, -.06, 0).cyl('dark', .5, .5, .12, 18, 0, .04, 0);
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; w.box('steel', .07, .07, .07, Math.cos(a) * .6, .0, Math.sin(a) * .6, 0, -a); }
+    for (const s of [1, -1]) w.box('steel', .5, .5, .07, -.05, .26, s * (type === 'machineGun' ? .5 : .26));
+    if (type === 'machineGun') {
+        // perisai bersudut, dua senapan berselubung lubang, kotak peluru bersabuk
+        for (const s of [1, -1]) {
+            w.box('armor', .07, .86, .5, .42, .52, s * .52, 0, s * .32, .12).box('dark', .74, .24, .2, .12, .38, s * .22).box('steel', .5, .08, .12, .1, .54, s * .22);
+            w.cyl('steel', .055, .055, 2.2, 10, 1.46, .38, s * .22, 0, 0, Math.PI / 2).cyl('dark', .1, .1, 1.05, 10, 1.0, .38, s * .22, 0, 0, Math.PI / 2);
+            for (let i = 0; i < 5; i++) w.cyl('steel', .108, .108, .035, 10, .62 + i * .2, .38, s * .22, 0, 0, Math.PI / 2);
+            w.cyl('dark', .085, .07, .2, 10, 2.5, .38, s * .22, 0, 0, Math.PI / 2).box('armor', .42, .34, .24, -.02, .34, s * .74).box('hazard', .3, .06, .02, -.02, .4, s * .865).box('steel', .2, .05, .3, .14, .5, s * .5, s * .4);
+        }
+        w.box('armor', .07, .34, .5, .48, .74, 0, 0, 0, .12).box('glass', .04, .14, .3, .52, .76, 0, 0, 0, .12).box('dark', .1, .06, .6, -.42, .44, 0);
+    } else {
+        // dua peluncur kotak berisi tabung, kepala rudal merah, penjejak di tengah
+        for (const s of [1, -1]) {
+            w.box('armor', 1.72, .62, .58, .72, .38, s * .46).box('dark', .06, .54, .5, 1.6, .38, s * .46).box('dark', .1, .56, .52, -.16, .38, s * .46);
+            for (const x of [.1, .72, 1.34]) w.box('steel', .08, .68, .64, x, .38, s * .46);
+            w.cyl('steel', .24, .24, .5, 14, 1.62, .38, s * .46, 0, 0, Math.PI / 2).cyl('dark', .2, .2, .52, 14, 1.63, .38, s * .46, 0, 0, Math.PI / 2);
+            w.cyl('hazard', .03, .15, .42, 12, 1.98, .38, s * .46, 0, 0, -Math.PI / 2).cyl('steel', .15, .15, .2, 12, 1.72, .38, s * .46, 0, 0, Math.PI / 2);
+            w.box('hazard', .5, .07, .02, .4, .56, s * .76);
+        }
+        w.box('dark', .36, .3, .26, .5, .82, 0).cyl('glass', .09, .09, .05, 12, .7, .84, 0, 0, 0, Math.PI / 2).box('steel', .12, .3, .12, .4, .62, 0);
+    }
+    return guns[type] = w.done();
+}
 function addDoubleCabAndWeapon(g, type, index, bodyColor) {
-    const M = dress({
-        armor: new THREE.MeshLambertMaterial({ color: bodyColor }),
-        dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
-        steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-        glass: new THREE.MeshLambertMaterial({
-            color: PAL.screenBg, emissive: PAL.techDim,
-            emissiveIntensity: .08,
-        }),
-    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
-    // Second seating row extends the original angular cab rearward; the bed
-    // remains open behind it for one mounted robot and the weapon pedestal.
-    mk(g, new THREE.BoxGeometry(1.15, .88, 1.98), M.armor,
-        -.12, 1.68, 0);
-    mk(g, new THREE.BoxGeometry(1.34, .12, 2.08), M.dark,
-        -.08, 2.18, 0);
-    for (const side of [-1, 1])
-        mk(g, new THREE.BoxGeometry(.68, .42, .055), M.glass,
-            -.10, 1.78, side * 1.01);
-
+    // Pikap bersama sudah berkabin ganda; di sini hanya senjata di baknya.
+    // Bahan diklon per mobil: bangkainya digosongkan tanpa menyentuh lalu lintas lain.
+    const own = new Map();
+    g.traverse(o => { if (o.isMesh) { if (!own.has(o.material)) own.set(o.material, o.material.clone()); o.material = own.get(o.material); } });
+    const R = rigMats(bodyColor);
+    const M = { armor: R.body, dark: R.ink, steel: R.steel, glass: R.glass, hazard: new THREE.MeshLambertMaterial({
+        color: PAL.hazard, emissive: PAL.hazard, emissiveIntensity: EMISSIVE_MAX * .42,
+    }) };
     const turret = new THREE.Group();
     turret.position.set(-1.42, 1.88, 0); g.add(turret);
-    const weaponDark = new THREE.MeshLambertMaterial({ color: PAL.ink });
-    const weaponSteel = new THREE.MeshLambertMaterial({ color: PAL.steel });
-    const hazard = new THREE.MeshLambertMaterial({
-        color: PAL.hazard, emissive: PAL.hazard,
-        emissiveIntensity: EMISSIVE_MAX * .42,
-    });
-    mk(turret, new THREE.CylinderGeometry(.52, .68, .28, 10),
-        weaponDark, 0, 0, 0);
-    let muzzleOffsets;
-    if (type === 'machineGun') {
-        mk(turret, new THREE.BoxGeometry(1.15, .78, 1.15),
-            weaponSteel, .15, .34, 0);
-        for (const z of [-.22, .22])
-            mk(turret, new THREE.CylinderGeometry(.10, .10, 2.35, 7),
-                weaponDark, 1.45, .38, z, 0, 0, Math.PI / 2);
-        mk(turret, new THREE.BoxGeometry(.18, .92, 1.42),
-            hazard, -.52, .42, 0);
-        muzzleOffsets = [{ x: 2.65, y: .38, z: -.22 },
-            { x: 2.65, y: .38, z: .22 }];
-    } else {
-        mk(turret, new THREE.BoxGeometry(1.7, .66, 1.65),
-            weaponDark, .15, .36, 0);
-        for (const z of [-.46, .46]) {
-            mk(turret, new THREE.CylinderGeometry(.24, .24, 1.85, 8),
-                weaponSteel, 1.05, .38, z, 0, 0, Math.PI / 2);
-            mk(turret, new THREE.ConeGeometry(.24, .68, 7),
-                hazard, 2.30, .38, z, 0, 0, -Math.PI / 2);
-        }
-        muzzleOffsets = [{ x: 2.58, y: .38, z: -.46 },
-            { x: 2.58, y: .38, z: .46 }];
-    }
+    mount(turret, weaponParts(type), M);
+    const z = type === 'machineGun' ? .22 : .46, x = type === 'machineGun' ? 2.65 : 2.58;
+    const muzzleOffsets = [{ x, y: .38, z: -z }, { x, y: .38, z }];
     const flashMat = new THREE.MeshBasicMaterial({
         color: PAL.amber, transparent: true, opacity: 0, depthWrite: false,
         toneMapped: false,
@@ -760,6 +754,7 @@ export function ensureStage11WeaponVehicles(group, parent, placements) {
         const wreckFx = buildVehicleWreckFx(parent, id - 1);
         const hitFx = buildVehicleHitFx(parent, id - 1);
         const wreckState = captureWreckState(pickup, weapon);
+        batchRig(pickup.group, { key: 'stage11-armed-' + placement.type, margin: 1.8 });
         rigs.push({
             id, group, key: placement.key,
             // Chapter 1 keys its groups by route metre; keeping the alias means

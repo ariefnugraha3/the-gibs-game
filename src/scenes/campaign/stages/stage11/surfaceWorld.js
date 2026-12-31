@@ -578,7 +578,8 @@ function shareTrafficMaterials(rig) {
             const key = `${m.type}|${m.color.getHex()}|`
                 + `${m.emissive ? m.emissive.getHex() : 0}|`
                 + `${m.emissiveIntensity || 0}|${!!m.transparent}|`
-                + `${m.opacity == null ? 1 : m.opacity}|${!!m.flatShading}`;
+                + `${m.opacity == null ? 1 : m.opacity}|${!!m.flatShading}|`
+                + `${m.userData?.tex}|${m.userData?.surf}|${m.userData?.top}`;
             if (!trafficMats.has(key)) trafficMats.set(key, m);
             return trafficMats.get(key);
         });

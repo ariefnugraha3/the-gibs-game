@@ -5,6 +5,7 @@
 
 import { railWalls, railBlock, railHouse } from '../world/cityBuildings.js';
 import { PAL, EMISSIVE_MAX, skin } from '../world/palette.js';
+import { rideOn, rideScroll } from '../core/gfx.js';
 import { mergeObjectInPlace, materialKey } from '../utils/meshBatch.js';
 
 // ROMBAK SKALA 2026-08-07 (permintaan user): LEBAR badan kereta = 4 METER
@@ -279,6 +280,7 @@ export function buildMilitaryTrainMesh(baseX, baseZ = 0) {
         mesh(group, new THREE.BoxGeometry(5, 1.4, 6), M.steel, x, -0.6, baseZ);
         mesh(group, new THREE.BoxGeometry(3.5, 9, 9.5), M.rubber, x, 6, baseZ);
     }
+    rideOn(group, 4);
     group.userData.train = { group, baseX, baseZ, cars, wheels, doors, wheelPhase: 0, M };
     return group.userData.train;
 }
@@ -591,7 +593,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
             }
         }
         g.position.set(LEFT + i * NEAR_STEP, 0, baseZ);
-        const mainW = mergeObjectInPlace(mainG), fgW = mergeObjectInPlace(fgG);
+        const mainW = mergeObjectInPlace(rideOn(mainG, 1)), fgW = mergeObjectInPlace(rideOn(fgG, 1));
         g.add(mainW); g.add(fgW);
         g.userData.mainG = mainW; g.userData.fgG = fgW;
         group.add(g); near.push(g);
@@ -623,7 +625,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
             120 + rnd(i, 12) * 90, i, 9);
         mesh(cityG, new THREE.BoxGeometry(NEAR_STEP, 7, 1.6), M.ballast, 0, 3.5, -76, 0, 0, 0, false);
         if (i % 2) palmAt(cityG, -40, -84, 24);
-        cityG = mergeObjectInPlace(cityG);
+        cityG = mergeObjectInPlace(rideOn(cityG, 2));
         g.add(cityG); g.userData.cityG = cityG;
 
         // --- PEGUNUNGAN JAWA BARAT: sawah terasering bertingkat, rumpun pohon,
@@ -644,7 +646,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
         if (i % 2) houseAt(hillG, 34, -118, 18, 11, M.panel, M.earth);
         if (i % 3 === 1) mesh(hillG, new THREE.ConeGeometry(26, 46, 6), M.earth, -18, 23, -176, 0, 0, 0, false);
         mesh(hillG, new THREE.BoxGeometry(NEAR_STEP, 5, 8), M.ballast, 0, 2.5, -78, 0, 0, 0, false);
-        hillG = mergeObjectInPlace(hillG);
+        hillG = mergeObjectInPlace(rideOn(hillG, 2));
         g.add(hillG); g.userData.hillG = hillG;
 
         g.position.set(LEFT + (i + 0.5) * NEAR_STEP, 0, baseZ);
@@ -663,7 +665,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
         for (let k = 0; k < 3; k++)
             mesh(ridgeG, new THREE.ConeGeometry(105 + rnd(i, k) * 70, 130 + rnd(i, k + 3) * 120, 7),
                 M.leaf, (k - 1) * (130 + rnd(i, k + 6) * 60), 40, -22 + k * 22, 0, 0, 0, false);
-        ridgeG = mergeObjectInPlace(ridgeG);
+        ridgeG = mergeObjectInPlace(rideOn(ridgeG, 3));
         g.add(ridgeG); g.userData.ridgeG = ridgeG;
         let skyG = new THREE.Group();
         // Cakrawala pun tidak lagi satu warna satu bentuk: tiap menara memilih
@@ -685,7 +687,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
             if (k % 2) mesh(skyG, new THREE.BoxGeometry(22, 1.4, 1.4), M.amber,
                 bx, h * 0.8, bz + 23, 0, 0, 0, false);
         }
-        skyG = mergeObjectInPlace(skyG);
+        skyG = mergeObjectInPlace(rideOn(skyG, 3));
         g.add(skyG); g.userData.skyG = skyG;
         g.position.set(baseX - FAR_SPAN * 0.55 + i * FAR_STEP, -22, baseZ - 196);
         group.add(g); far.push(g);
@@ -698,7 +700,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
         mesh(g, new THREE.BoxGeometry(3, 34, 4), M.ink, 0, 12, tz + thw);
         mesh(g, new THREE.BoxGeometry(3, 4, thw * 2 + 4), M.ink, 0, 29, tz);
         mesh(g, new THREE.BoxGeometry(1, 1, 22), M.amber, 0, 22, tz, 0, 0, 0, false);
-        g.position.set(baseX - 450 + i * 92, 0, baseZ); group.add(g); tunnel.push(g);
+        rideOn(g, 1); g.position.set(baseX - 450 + i * 92, 0, baseZ); group.add(g); tunnel.push(g);
     }
 
     // Fixed brake-spark pool. Stage 5 only toggles/transforms these meshes;
@@ -710,7 +712,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
         s.visible = false; sparks.push(s);
     }
 
-    const arrival = buildBandungTerminal(M);
+    const arrival = rideOn(buildBandungTerminal(M), 1);
     // Terminal Bandung adalah bangunan dunia yang STATIS. Ilusi perjalanan
     // hanya menggeser pool near/mid/far/tunnel; terminal tidak pernah diubah
     // posisinya ketika kereta bergerak.
@@ -861,6 +863,7 @@ export function updateJourneyScenery(journey, dt, speed, routeK, mountainK = 0.3
     journey.group.visible = journey.active || journey.routeK > 0;
     if (!journey.group.visible) return;
     const dx = journey.speed * dt;
+    rideScroll(1, dx); rideScroll(2, dx * 0.62); rideScroll(3, dx * 0.4);
     wrap(journey.near, journey.baseX, journey.span, dx, journey, 1, g => applyFg(journey, g));
     wrap(journey.mid, journey.baseX, journey.span, dx, journey, 0.62,
         g => adoptAct(journey, g));
@@ -980,7 +983,7 @@ export function buildJourneyHighway(baseX, baseZ = 0) {
             mesh(g, new THREE.BoxGeometry(3.4, 1.1, 3.4), M.amber, 0, 22, lampZ, 0, 0, 0, false);
         }
         g.position.set(baseX - span * 0.55 + i * L, 0, baseZ);
-        g.visible = false; group.add(g); modules.push(g);
+        rideOn(g, 1); g.visible = false; group.add(g); modules.push(g);
     }
     group.visible = false;
     return { group, baseX, baseZ, modules, span, active: false, travel: 0, offset: 0, slope: 0 };

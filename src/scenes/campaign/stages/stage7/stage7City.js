@@ -44,7 +44,7 @@ import { PAL, skin } from '../../../../world/palette.js';
 import { addMergedStatic, materialKey } from '../../../../utils/meshBatch.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
 import { gfxReady } from '../../../../core/gfx.js';
-import { putCar } from '../../../../utils/carKit.js';
+import { carGlass, carPaint, putCar } from '../../../../utils/carKit.js';
 
 const m = v => v * CAMP_M;                 // meter -> unit dunia
 
@@ -113,9 +113,9 @@ export function bandungMaterials() {
         // jadi bidang hitam mati.
         deck: skin(lam(PAL.gunmetal), 'concrete'),
         glass: lam(PAL.screenBg),
-        pane: skin(lam(PAL.screenBg), -1, [0.95, 0.1, 0, 0.2]),
+        pane: carGlass(lam(PAL.screenBg)),
         cars: [PAL.gunmetal, PAL.steel, PAL.white, PAL.hazard, PAL.leaf]
-            .map(c => skin(lam(c), -1, [0.72, 0.25, 0.3, 0.85])),
+            .map(c => carPaint(lam(c))),
         lit: lam(PAL.screenBg, { emissive: PAL.amber, emissiveIntensity: 0.45 }),
         civic: skin(lam(PAL.screenBg, { emissive: PAL.tech, emissiveIntensity: 0.12 }), 'window'),
         sign: lam(PAL.amber, { emissive: PAL.amber, emissiveIntensity: 0.55 }),
@@ -182,7 +182,7 @@ function tree(put, M, x, gy, z, scale) {
 // (PAL.leaf) sengaja ikut dalam palet — ia ikon jalanan Bandung.
 function parkedCar(put, M, x, gy, z, yaw, seed, k) {
     const kind = pick(seed, k + 1, ['van', 'hatch', 'sedan', 'hatch', 'suv', 'van']);
-    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt }, kind, x, gy, z, yaw, CAMP_M * 0.95);
+    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt, steel: M.metal, head: M.lamp, tail: M.genteng }, kind, x, gy, z, yaw, CAMP_M * 0.95);
 }
 
 // Tiang lampu jalan kota (TANPA PointLight — lihat catatan kepala berkas).

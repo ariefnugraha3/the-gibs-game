@@ -64,6 +64,7 @@ import {
     sfxVehicleExplode, sfxTankExplode, startBossMusic, stopMusic,
 } from '../../../../utils/sfx.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
+import { rideOn } from '../../../../core/gfx.js';
 import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 // `PLAYER_X` adalah PUSAT kamera arena, bukan lagi posisi player. Player bisa
@@ -238,7 +239,7 @@ function buildRoadModule(index, M) {
                 box(g, M.steel, 1, 18, 1, x, 9, z);
         }
     }
-    const welded = mergeObjectInPlace(g);
+    const welded = mergeObjectInPlace(rideOn(g, 1));
     roadRoot.add(welded); roadModules.push(welded);
 }
 

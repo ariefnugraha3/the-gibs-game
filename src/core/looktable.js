@@ -52,6 +52,7 @@ export function lookRow(m) {
     if (i >= cap) grow(i + 1);
     mats.push(m); rows.set(m, i);
     writeSurf(data, i * 16, m); writeLook(data, i * 16, m);
+    data[i * 16 + 12] = m.userData.ride || 0;
     lookTex.value.needsUpdate = true;
     return i;
 }

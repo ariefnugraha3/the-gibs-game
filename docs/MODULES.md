@@ -566,12 +566,13 @@ Smoke section **27** pins it: opacity comes from CFG, no other file keeps an occ
 
 | Module | Exports | Role |
 | --- | --- | --- |
-| `core/gfx.js` | `installGfx`, `gfxGlobals`, `gfxReady`, `setGfxLite`, `surfaceOf`, `layersOf`, `kindOf`, `setGfxDetail` | shared surface shader |
+| `core/gfx.js` | `installGfx`, `gfxGlobals`, `gfxReady`, `setGfxLite`, `surfaceOf`, `layersOf`, `kindOf`, `setGfxDetail`, `rideOn`, `rideScroll` | shared surface shader; the last two scroll the texture of moving worlds |
 | `core/surfaces.js` | `TEX`, `TEX_TILE`, `TEX_N` and the baker | texture array of 24 materials |
 | `core/looktable.js` | `lookRow`, `syncLooks`, `packable`, `packMaterial`, `lookTex` | material table for packed geometry |
 | `core/viewlist.js` | `beginView`, `endView`, `markScatter` | visible-object list per frame |
 | `core/prelink.js` | see file | parallel shader compile while loading |
-| `utils/carKit.js` | `carParts` | shared car bodies |
+| `utils/vehicleKit.js` | `Weld`, `mount`, `bodyShell`, `cabinShell`, `tower`, `capGeo`, `fenderGeo`, `wheelGeos`, `bend`, `sideSeam`, `topSeam`, `archTrim`, `surf`, `boxGeo`, `cylGeo`, `lin`, `ribbon` | vehicle shape tools, sizes in metres, front = +X |
+| `utils/carKit.js` | `CAR_KINDS`, `SHAPES`, `carParts`, `mountCar`, `putCar`, `carMats`, `rigMats`, `carPaint`, `carGlass`, `mirror`, `faceParts` | shared cars and vehicle materials (`rigMats` = fresh set per combat rig) |
 | `world/cityBuildings.js` | `rnd`, `rr`, `ri`, `pick`, `bx`, `cyl`, `cone`, `hipRoof`, `litBand`, `house`, `ruko`, `block`, `warehouse`, `marketShed`, `mosque`, `railWalls`, `railBlock`, `railHouse` | city buildings shared by Stages 4, 5 and 8: `(put, M, x, …)`, front towards +z, materials owned by the stage (`stage8SceneryMaterials()`, `trainMats()`) |
 | `utils/towerKit.js` | `FLOOR`, `BAY`, `towerRnd`, `towerParts`, `shopParts`, `towerMats`, `raiseParts`, `towerBoxes` | multi-storey buildings and shop rows as lists of boxes |
 | `world/facades.js` | `plainTop`; `fillBuildingInstances` accepts `part`/`pivot` boxes from `towerBoxes` | instanced skyline |

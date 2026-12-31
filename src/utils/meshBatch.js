@@ -36,7 +36,7 @@ export function canMerge() {
 // — peta normal, specular, sisi — harus terpisah supaya render tak berubah).
 const texTag = (m) => {
     const u = m.userData;
-    return u && (u.tex !== undefined || u.top !== undefined || u.kind !== undefined || u.surf) ? [u.tex, u.top, u.kind, u.surf].join() : '';
+    return u && (u.tex !== undefined || u.top !== undefined || u.kind !== undefined || u.surf || u.ride) ? [u.tex, u.top, u.kind, u.surf, u.ride].join() : '';
 };
 export function materialKey(m) {
     const hex = (c) => (c && typeof c.getHex === 'function') ? c.getHex() : 0;
@@ -88,10 +88,17 @@ export function classifyForBatch(o) {
     return 'skip';
 }
 
-// Geometry dunia: salin, buang index (biar bisa disambung lurus), panggang matriks.
+// Geometry dunia: salin atribut yang dipakai lalu panggang matriksnya. Index
+// dipertahankan supaya titik bersama hanya disimpan sekali (memori ~1/3).
 function bakeGeometry(mesh, mat = mesh.matrixWorld) {
-    const src = mesh.geometry;
-    const g = src.index ? src.toNonIndexed() : src.clone();
+    const src = mesh.geometry, g = new THREE.BufferGeometry();
+    for (const n of ['position', 'normal', 'uv']) if (src.attributes[n] && src.attributes[n].array) g.setAttribute(n, src.attributes[n].clone());
+    if (src.index) g.setIndex(src.index);
+    g.applyMatrix4(mat);
+    return g;
+}
+function bakeLines(mesh, mat = mesh.matrixWorld) {
+    const src = mesh.geometry, g = src.index ? src.toNonIndexed() : src.clone();
     g.applyMatrix4(mat);
     return g;
 }
@@ -107,9 +114,9 @@ const newBucket = (o, key) => ({
     pack: !!key, geos: [], cast: false, receive: false,
 });
 function addGeo(b, o, mat) {
-    const g = bakeGeometry(o, mat);
+    let g = bakeGeometry(o, mat);
     if (b.pack) {
-        if (o.material.flatShading) g.computeVertexNormals();
+        if (o.material.flatShading) { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); }
         g.userData = { row: lookRow(o.material) };
     }
     b.geos.push(g);
@@ -127,22 +134,26 @@ function frontFirst(geos) {
     return geos.map(g => [rank(g), g]).sort((a, b) => b[0] - a[0]).map(e => e[1]);
 }
 
-// Sambung daftar geometry (semua sudah non-index & terpanggang) jadi satu.
+// Sambung daftar geometry (sudah terpanggang) jadi satu.
 function concatGeometries(geos, pack = false) {
     let n = 0;
     if (pack) geos = frontFirst(geos);
     const look = pack ? new Uint16Array(geos.reduce((s, g) => s + g.attributes.position.count, 0) * 2) : null;
-    for (const g of geos) n += g.attributes.position.count;
+    let ni = 0;
+    for (const g of geos) { n += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+    const idx = n > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     const withUV = pack || geos.every(g => g.attributes.uv && g.attributes.uv.array);
     const uv = withUV ? new Float32Array(n * 2) : null;
-    let o3 = 0, o2 = 0;
+    let o3 = 0, o2 = 0, oi = 0;
     for (const g of geos) {
         const c = g.attributes.position.count;
         pos.set(g.attributes.position.array, o3);
         nor.set(g.attributes.normal.array, o3);
         if (uv && g.attributes.uv && g.attributes.uv.array) uv.set(g.attributes.uv.array, o2);
         if (look) for (let i = 0; i < c; i++) look[o2 + i * 2] = g.userData.row;
+        const at = o3 / 3, ix = g.index && g.index.array, m = ix ? ix.length : c;
+        for (let i = 0; i < m; i++) idx[oi++] = (ix ? ix[i] : i) + at;
         o3 += c * 3; o2 += c * 2;
         g.dispose();
     }
@@ -151,6 +162,7 @@ function concatGeometries(geos, pack = false) {
     out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (look) out.setAttribute('look', new THREE.BufferAttribute(look, 2));
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
     out.computeBoundingSphere();
     return out;
 }
@@ -197,7 +209,7 @@ export function addMergedStatic(parent, objects) {
                 const key = materialKey(o.material);
                 let b = lineBuckets.get(key);
                 if (!b) { b = { mat: o.material, geos: [] }; lineBuckets.set(key, b); }
-                b.geos.push(bakeGeometry(o));
+                b.geos.push(bakeLines(o));
             } else if (how === 'keep') loose.push(o);
         });
     }

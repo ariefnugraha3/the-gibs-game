@@ -5,7 +5,7 @@
 import { TEX, TEX_N, TEX_TILE, surfTex } from './surfaces.js';
 import { lookTex } from './looktable.js';
 
-const G = new Float32Array(4 * 10);
+const G = new Float32Array(4 * 11);
 export const gfxGlobals = { value: G };
 const noiseTex = { value: null };
 let installed = false, lite = false;
@@ -13,6 +13,26 @@ let installed = false, lite = false;
 export const setGfxLite = (v) => { lite = !!v; };
 export const gfxReady = () => installed;
 export const gfxNoise = () => noiseTex;
+
+// Dunia yang digulirkan (Stage 5 dan 8): kendaraan diam, tanahnya yang bergeser.
+// Tekstur bidang lebar memakai koordinat dunia, jadi tanah itu harus ditandai
+// dengan `rideOn(obj, jalur)` supaya teksturnya ikut bergeser bersama bendanya.
+// jalur 1..3 punya laju sendiri; `rideScroll` dipanggil dengan geseran per frame.
+// jalur 4 untuk badan yang berjalan sendiri (kereta): tekstur menempel di badannya.
+export function rideScroll(ch, dx) { const i = 39 + ch; G[i] = (G[i] + dx) % 4096; }
+const rides = new WeakMap();
+export function rideOn(root, ch) {
+    if (!installed) return root;
+    root.traverse(o => {
+        const m = o.material;
+        if (!m || Array.isArray(m) || m.isMeshBasicMaterial || m.transparent || (m.emissive && m.emissive.getHex())) return;
+        let l = rides.get(m);
+        if (!l) rides.set(m, l = []);
+        if (!l[ch]) { l[ch] = m.clone(); l[ch].userData.ride = ch; }
+        o.material = l[ch];
+    });
+    return root;
+}
 
 function buildNoise(S = 256) {
     let seed = 1337;
@@ -82,7 +102,9 @@ varying vec3 vViewPosition;
 varying vec2 vGuv;
 varying vec3 vTp;
 varying vec3 vWp;
-uniform vec4 uG[10];
+varying vec2 vGp;
+uniform float uRd;
+uniform vec4 uG[11];
 #ifdef GFX_LOOK
 	varying vec4 vC;
 	varying vec4 vE;
@@ -140,6 +162,7 @@ void main() {
 		vTp = position * sqrt( gxSq ) * length( modelMatrix[ 1 ].xyz ) + skinIndex.y * 13.7;
 	#endif
 	vWp = ( gxM * vec4( transformed, 1.0 ) ).xyz - vec3( uG[ 1 ].x, 0.0, uG[ 1 ].y );
+	float gxR = uRd;
 	vGuv = uv;
 	#ifdef GFX_RIG
 	{
@@ -153,8 +176,12 @@ void main() {
 	{
 		int gL = int( look.x + 0.5 ); ivec2 gA = ivec2( gL % 32 * 4, gL / 32 );
 		vC = texelFetch( uLk, gA, 0 ); vE = texelFetch( uLk, gA + ivec2( 1, 0 ), 0 ); vS = texelFetch( uLk, gA + ivec2( 2, 0 ), 0 );
+		gxR = texelFetch( uLk, gA + ivec2( 3, 0 ), 0 ).x;
 	}
 	#endif
+	// tanah yang digulirkan membawa teksturnya sendiri
+	if ( gxR > 3.5 ) vGp = vTp.xz;
+	else vGp = vWp.xz + vec2( gxR > 2.5 ? uG[ 10 ].z : gxR > 1.5 ? uG[ 10 ].y : gxR > 0.5 ? uG[ 10 ].x : 0.0, 0.0 );
 	#ifdef GFX_LOOK
 		vC.rgb = pow( max( vC.rgb, vec3( 0.0 ) ), vec3( uG[ 5 ].w ) );
 	#endif
@@ -173,7 +200,7 @@ precision highp sampler2DArray;
 uniform vec3 diffuse;
 uniform vec3 emissive;
 uniform float opacity;
-uniform vec4 uG[10];
+uniform vec4 uG[11];
 uniform vec4 uSf;
 uniform vec3 uLy;
 uniform sampler2D uNz;
@@ -181,6 +208,7 @@ uniform sampler2DArray uTx;
 varying vec2 vGuv;
 varying vec3 vTp;
 varying vec3 vWp;
+varying vec2 vGp;
 #ifdef GFX_LOOK
 	varying vec4 vC;
 	varying vec4 vE;
@@ -279,8 +307,10 @@ void main() {
 	bool lvl = faceUp > 0.92 && lyr.y > - 0.5 && ( vWp.y - uG[ 1 ].z < 2.0 ? idet == 0.0 || faceSz.y > 20.0 : faceSz.x > 46.0 );
 	int li = int( floor( ( lvl ? lyr.y : lyr.x ) + 0.5 ) );
 	if ( lvl && li == 5 && vWp.y - uG[ 1 ].z >= 2.0 ) li = 3;
+	bool car = li >= 24, pane = li == 25;
+	if ( car ) li = - 1;
 	vec2 tp, tdx, tdy;
-	if ( lvl ) { vec3 wx = dFdx( vWp ), wy = dFdy( vWp ); tp = vWp.xz; tdx = wx.xz; tdy = wy.xz; }
+	if ( lvl ) { vec3 wx = dFdx( vWp ), wy = dFdy( vWp ); tp = vGp; tdx = wx.xz; tdy = wy.xz; }
 	else if ( an.y > max( an.x, an.z ) ) { tp = vTp.xz; tdx = tx.xz; tdy = ty.xz; }
 	else if ( an.x > an.z ) { tp = vTp.zy; tdx = tx.zy; tdy = ty.zy; }
 	else { tp = vTp.xy; tdx = tx.xy; tdy = ty.xy; }
@@ -359,7 +389,7 @@ void main() {
 	alb *= tone;
 	#ifndef GFX_RIG
 	if ( lvl ) {
-		vec2 wp = vWp.xz;
+		vec2 wp = vGp;
 		vec4 nm = texture2D( uNz, wp * 5.0 * K );
 		if ( li != 21 && li != 7 ) { int ml = li == 13 || li == 14 || li == 5 ? li : 4; alb *= mix( 1.0, texture( uTx, vec3( vec2( wp.y, - wp.x ) * RS[ ml ] * 0.25, float( ml ) ) ).b * 2.0, 0.45 ); }
 		if ( li == 3 ) {
@@ -393,6 +423,18 @@ void main() {
 		}
 	}
 	#endif
+	if ( car ) {
+		// cat mobil: butir logam halus dan debu jalan yang naik dari bawah
+		#ifdef GFX_RIG
+			float hg = ( vWp.y - uG[ 1 ].z ) / 7.0;
+		#else
+			float hg = vTp.y / 7.0;
+		#endif
+		alb *= pane ? 0.34 : 0.93 + 0.14 * texture2D( uNz, tp * 190.0 * K ).r;
+		float dust = smoothstep( 0.85, 0.08, hg + ( n0.r - 0.5 ) * 0.7 ) * step( - 0.4, hg ) * sf.w * ( pane ? 0.5 : 1.0 );
+		alb = mix( alb, vec3( 0.15, 0.118, 0.086 ), dust * 0.6 );
+		gloss -= dust * 0.45;
+	}
 	float grime = smoothstep( 0.42, 0.86, n0.r + ( t.b - 0.5 ) * 0.3 ) * sf.w;
 	alb *= 1.0 - grime * 0.36;
 	alb = mix( alb, alb * vec3( 0.82, 0.74, 0.66 ), grime * 0.6 );
@@ -408,7 +450,7 @@ void main() {
 	#ifndef GFX_RIG
 		float wet = uG[ 0 ].y;
 		if ( wet > 0.001 && up > 0.6 ) {
-			float w0 = texture2D( uNz, vWp.xz * 4.0 * K ).r;
+			float w0 = texture2D( uNz, vGp * 4.0 * K ).r;
 			float pud = smoothstep( 0.60 - wet * 0.2, 0.72 - wet * 0.12, w0 + ( t.b - 0.5 ) * 0.1 ) * smoothstep( 0.6, 0.95, up );
 			float film = wet * 0.55;
 			alb *= 1.0 - 0.42 * max( film, pud );
@@ -416,7 +458,7 @@ void main() {
 			gloss = mix( gloss, 0.9, pud );
 			metal *= 1.0 - pud;
 			if ( pud > 0.02 ) {
-				vec2 rp = texture2D( uNz, vWp.xz * 92.0 * K + vec2( uG[ 0 ].x * 0.05, - uG[ 0 ].x * 0.037 ) ).gb * 2.0 - 1.0;
+				vec2 rp = texture2D( uNz, vGp * 92.0 * K + vec2( uG[ 0 ].x * 0.05, - uG[ 0 ].x * 0.037 ) ).gb * 2.0 - 1.0;
 				vec3 wv = normalize( ( viewMatrix * vec4( rp.x * ( 0.03 + 0.14 * uG[ 8 ].w ), 1.0, rp.y * ( 0.03 + 0.14 * uG[ 8 ].w ), 0.0 ) ).xyz );
 				N = normalize( mix( N, wv, pud ) );
 				wN = normalize( ( vec4( N, 0.0 ) * viewMatrix ).xyz );
@@ -507,8 +549,16 @@ void main() {
 	float wRy = dot( vec4( R, 0.0 ), viewMatrix[ 1 ] );
 	vec3 env = mix( uG[ 4 ].rgb, uG[ 5 ].rgb, smoothstep( - 0.25, 0.75, wRy + ( n0.r - 0.5 ) * 0.25 ) );
 	env += uG[ 5 ].rgb * 1.6 * smoothstep( 0.86, 1.0, 1.0 - abs( wRy - 0.22 ) );
+	if ( car ) {
+		// lapis bening: garis cakrawala tegas dan bayangan kota yang bergeser di bodi
+		vec3 wR = ( vec4( R, 0.0 ) * viewMatrix ).xyz;
+		vec2 q = texture2D( uNz, ( wR.xz / ( abs( wR.y ) + 0.45 ) * 34.0 + vWp.xz * 0.7 ) * K ).ra;
+		float sky = smoothstep( - 0.05, 0.12, wR.y - 0.14 + ( q.x - 0.5 ) * 1.1 );
+		env = mix( uG[ 4 ].rgb * 0.5, uG[ 5 ].rgb * mix( 1.7, 0.75, saturate( wR.y ) ), sky ) * ( 0.55 + 0.9 * smoothstep( 0.4, 0.62, q.y ) );
+	}
 	float fr = 1.0 - nv; fr *= fr * fr;
 	vec3 Fe = F0 + max( vec3( gloss ) - F0, vec3( 0.0 ) ) * fr;
+	if ( car ) Fe += pane ? 0.17 : 0.09;
 	vec3 spcEnv = env * Fe * uG[ 4 ].w * ( 0.25 + 0.75 * gloss ) * mix( 0.6, 1.0, contact );
 
 	// cahaya lembut yang mengikuti pemain, supaya ia terbaca di stage gelap
@@ -654,6 +704,7 @@ function surfHook(shader) {
     shader.uniforms.uTx = surfTex;
     shader.uniforms.uLk = lookTex;
     shader.uniforms.uLy = { value: new THREE.Vector3(l[0], l[1], bump) };
+    shader.uniforms.uRd = { value: u.ride || 0 };
     shader.uniforms.uSf = { value: new THREE.Vector4(s[0], s[1], s[2], s[3]) };
 }
 

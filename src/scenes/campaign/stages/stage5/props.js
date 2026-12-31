@@ -5,6 +5,7 @@
 
 import { PAL } from '../../../../world/palette.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
+import { rideOn } from '../../../../core/gfx.js';
 import {
     buildSplitDoor, buildDoorSideLights, DOOR_LOCKED_COLOR,
 } from '../../utility/doors.js';
@@ -606,8 +607,8 @@ export function buildEnemyTrain(M, root, cargoCars, len, step, half, x, z) {
             for (const wx of [-6.5, 6.5])
                 wheels.push(cylinder(car, M.steel, 3.4, 3.4, 1.6, 10, bx + wx, -3.4, gauge, Math.PI / 2));
         }
-        mergeObjectInPlace(parts.hull);
-        if (parts.ramp) mergeObjectInPlace(parts.ramp);
+        mergeObjectInPlace(rideOn(parts.hull, 4));
+        if (parts.ramp) mergeObjectInPlace(rideOn(parts.ramp, 4));
         carGroups.push(car);
     }
     root.add(g);

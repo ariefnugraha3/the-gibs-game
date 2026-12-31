@@ -59,8 +59,9 @@
 import {
     rnd, rr, ri, pick, bx, cyl, cone, hipRoof, litBand, house, ruko, block, warehouse, marketShed, mosque,
 } from '../../../../world/cityBuildings.js';
+import { rideOn, rideScroll } from '../../../../core/gfx.js';
 import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
-import { putCar } from '../../../../utils/carKit.js';
+import { carGlass, carPaint, putCar } from '../../../../utils/carKit.js';
 import { mergeObjectInPlace, materialKey } from '../../../../utils/meshBatch.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
 
@@ -151,9 +152,9 @@ export function stage8SceneryMaterials() {
         deck: skin(lam(PAL.gunmetal), 'concrete'),                    // atap dak / rangka
         metal: lam(PAL.steel),
         lit: lam(PAL.screenBg, { emissive: PAL.amber, emissiveIntensity: EMISSIVE_MAX * 0.58 }),
-        pane: skin(lam(PAL.screenBg), -1, [0.95, 0.1, 0, 0.2]),
+        pane: carGlass(lam(PAL.screenBg)),
         cars: [PAL.gunmetal, PAL.steel, PAL.panel, PAL.leaf, PAL.hazard]
-            .map(c => skin(lam(c), -1, [0.72, 0.25, 0.3, 0.85])),
+            .map(c => carPaint(lam(c))),
         lamp: lam(PAL.amber, { emissive: PAL.amber, emissiveIntensity: EMISSIVE_MAX * 0.86 }),
     };
 }
@@ -229,7 +230,7 @@ function bush(put, M, x, gy, z, r) {
 // Kendaraan parkir. Angkot hijau ikut palet — ia ikon jalanan Bandung.
 function parkedCar(put, M, x, gy, z, seed, k) {
     const kind = pick(seed, k + 1, ['van', 'hatch', 'sedan', 'hatch', 'suv']);
-    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt }, kind, x, gy, z, 0, 4.4);
+    putCar(put, { body: pick(seed, k, M.cars), glass: M.pane, trim: M.asphalt, steel: M.metal, head: M.lamp, tail: M.genteng }, kind, x, gy, z, 0, 4.4);
 }
 // Tiang lampu jalan (TANPA PointLight — jumlah light per stage harus tetap).
 function streetLamp(put, M, x, gy, z, arm) {
@@ -508,7 +509,7 @@ function riceFar(put, M, seed, L) {
 }
 
 // ===== PEMBANGUNAN POOL =================================================
-function buildPool(parent, n, step, baseX, baseZ, z, cityFn, riceFn, M) {
+function buildPool(parent, n, step, baseX, baseZ, z, cityFn, riceFn, M, ch) {
     const arr = [];
     const left = baseX - SPAN * POOL_BIAS;
     for (let i = 0; i < n; i++) {
@@ -516,7 +517,7 @@ function buildPool(parent, n, step, baseX, baseZ, z, cityFn, riceFn, M) {
         let cityG = new THREE.Group(), riceG = new THREE.Group();
         cityFn(o => cityG.add(o), M, i + 1, step);
         riceFn(o => riceG.add(o), M, i + 1, step);
-        cityG = mergeObjectInPlace(cityG); riceG = mergeObjectInPlace(riceG);
+        cityG = mergeObjectInPlace(rideOn(cityG, ch)); riceG = mergeObjectInPlace(rideOn(riceG, ch));
         g.add(cityG); g.add(riceG);
         g.userData.cityG = cityG; g.userData.riceG = riceG; g.userData.act = 'city';
         g.position.set(left + i * step, 0, baseZ + z);
@@ -549,7 +550,7 @@ function buildNearBase(parent, baseX, baseZ, M) {
         // Patok delineator berirama: penjual kecepatan yang paling murah.
         for (let k = 0; k < 5; k++) for (const s of [-1, 1])
             bx(put, M.metal, 0.8, 5, 0.8, -L / 2 + (k + 0.5) * (L / 5), 2.5, s * (VERGE + 1.5));
-        baseG = mergeObjectInPlace(baseG);
+        baseG = mergeObjectInPlace(rideOn(baseG, 1));
         g.add(baseG); g.userData.baseG = baseG;
         g.position.set(left + i * NEAR_STEP, 0, baseZ);
         parent.add(g); arr.push(g);
@@ -563,9 +564,9 @@ export function buildStage8Scenery(parent, baseX, baseZ = 0) {
     group.position.set(0, 0, 0);
     parent.add(group);
     const base = buildNearBase(group, baseX, baseZ, M);
-    const near = buildPool(group, NEAR_N, NEAR_STEP, baseX, baseZ, 0, cityNear, riceNear, M);
-    const mid = buildPool(group, MID_N, MID_STEP, baseX, baseZ, 0, cityMid, riceMid, M);
-    const far = buildPool(group, FAR_N, FAR_STEP, baseX, baseZ, 0, cityFar, riceFar, M);
+    const near = buildPool(group, NEAR_N, NEAR_STEP, baseX, baseZ, 0, cityNear, riceNear, M, 1);
+    const mid = buildPool(group, MID_N, MID_STEP, baseX, baseZ, 0, cityMid, riceMid, M, 2);
+    const far = buildPool(group, FAR_N, FAR_STEP, baseX, baseZ, 0, cityFar, riceFar, M, 3);
     const pool = {
         group, mats: M, base, near, mid, far, baseX, baseZ,
         act: 'city', target: 'city', blend: 0, wraps: 0, relayouts: 0,
@@ -651,6 +652,7 @@ function wrap(pool, items, step, dx, mul, onWrap) {
 export function updateStage8Scenery(pool, dt, speed) {
     if (!pool || !(speed > 0) || !(dt > 0)) return;
     const dx = speed * dt;
+    rideScroll(1, dx); rideScroll(2, dx * 0.62); rideScroll(3, dx * 0.34);
     wrap(pool, pool.base, NEAR_STEP, dx, 1);
     wrap(pool, pool.near, NEAR_STEP, dx, 1, g => adoptAct(pool, g));
     wrap(pool, pool.mid, MID_STEP, dx, 0.62, g => adoptAct(pool, g));

@@ -13485,6 +13485,56 @@ for (const [name, build] of Object.entries(propBuilders)) {
             && barW > shape.W * 0.85 && barW <= shape.W);
     }
 
+    // MOBIL HD (2026-12-31, permintaan user "ubah bentuk semua mobil ... masih
+    // terlihat seperti placeholder"): tiap bentuk wajib punya bodi, kaca, lampu,
+    // pelat dan sambungan panel sendiri, dan setiap ban membawa pelek.
+    {
+        const kit = await import(R('src/utils/carKit.js'));
+        const need = ['body', 'glass', 'trim', 'steel', 'head', 'tail', 'accent', 'plate'];
+        const lack = kit.CAR_KINDS.filter(k => {
+            const c = kit.carParts(k);
+            return !need.every(n => c.geos[n]) || !(c.spec.L > 3.5) || !(c.spec.W > 1.6) || c.spec.wheels.length !== 2;
+        });
+        T(`MOBIL HD: setiap bentuk lengkap berbodi, kaca, lampu, kisi dan pelat [${kit.CAR_KINDS.join(', ')}]`,
+            kit.CAR_KINDS.length >= 4 && lack.length === 0);
+        const glossy = ['Sedan', 'SUV', 'Stage7-pickup', 'Stage7-bus', 'Stage7-container-truck',
+            'Stage7-dump-truck', 'Stage7-tanker-truck', 'TacticalVehicle', 'EnemyPickup', 'BarrelDropper'].filter(nm => {
+            const tex = new Set();
+            styleGroups.find(e => e[0] === nm)[1].traverse(o => { if (o.isMesh) tex.add(o.material.userData?.tex); });
+            return !(tex.has('carpaint') && tex.has('carglass'));
+        });
+        T(`MOBIL HD: semua kendaraan memakai cat dan kaca mobil bersama [tanpa: ${glossy.join(', ') || '-'}]`, glossy.length === 0);
+        const bare = [];
+        for (const nm of ['TacticalVehicle', 'EnemyPickup', 'BarrelDropper']) {
+            const g = styleGroups.find(e => e[0] === nm)[1], ban = [];
+            g.traverse(o => { if (o.isMesh && o.material.color.getHex() === PAL.rubber && o.parent === g) ban.push(o); });
+            if (ban.length < 4 || !ban.every(b => b.children.some(c => c.isMesh))) bare.push(nm);
+        }
+        T('MOBIL HD: pelek menempel di bannya, jadi ikut menggelinding dan berbelok', bare.length === 0);
+        // Bangkai menggosongkan catnya sendiri: dua rig tak boleh berbagi bahan.
+        const ltvMod = await import(R('src/entities/tacticalVehicle.js'));
+        const a = ltvMod.buildTacticalVehicleMesh(7).materials, b = ltvMod.buildTacticalVehicleMesh(7).materials;
+        T('MOBIL HD: rig tempur tidak berbagi bahan dengan rig lain', Object.keys(a).every(k => a[k] !== b[k]));
+    }
+    // DUNIA YANG BERGERAK MEMBAWA TEKSTURNYA (2026-12-31, laporan user "rel dan
+    // sisi kanan kereta seperti mengikuti karakter"): permukaan lebar bertekstur
+    // menurut posisi dunia, jadi modul yang bergulir wajib menggeser salurannya.
+    {
+        const src = f => fs.readFileSync(ROOT + '/' + f, 'utf8');
+        const train = src('src/entities/train.js'), s8s = src('src/scenes/campaign/stages/stage8/scenery.js');
+        const s8i = src('src/scenes/campaign/stages/stage8/index.js'), props5 = src('src/scenes/campaign/stages/stage5/props.js');
+        T('GULIR: rel, latar dan jalan raya Stage 5 menggeser teksturnya; kereta memegang teksturnya sendiri',
+            /rideOn\(mainG, 1\)/.test(train) && /rideOn\(cityG, 2\)/.test(train) && /rideOn\(ridgeG, 3\)/.test(train)
+            && /rideScroll\(1, dx\)/.test(train) && /rideOn\(group, 4\)/.test(train) && /rideOn\(parts\.hull, 4\)/.test(props5));
+        T('GULIR: jalan, median berumput dan latar Stage 8 menggeser teksturnya',
+            /mergeObjectInPlace\(rideOn\(g, 1\)\)/.test(s8i) && /rideScroll\(1, dx\)/.test(s8s) && /rideOn\(baseG, 1\)/.test(s8s));
+        // Adegan ASCII: benda pinggir jalan harus datang dari depan (nilai naik),
+        // dan putaran roda tidak boleh melewati setengah jarak jeruji per frame.
+        const camp = src('src/ascii/campaignSets.js'), surv = src('src/ascii/survivalSets.js');
+        const runs = [...(camp + surv).matchAll(/this\.pass\(this\.n\.pass, (-?)\s*t \* (\d+)/g)];
+        T('ASCII JALAN: mobil dan pelari maju, bukan mundur', runs.length >= 2 && runs.every(m => m[1] === ''));
+    }
+
     // Rombak prop low-poly 2026-07-16: PROP & kendaraan BERULANG wajib ringan
     // (maks 25 mesh/model, penjaga "tidak berat ketika render"). PENGECUALIAN:
     // HELIKOPTER = aset HERO cutscene (SATU instance, bukan prop berulang) yang
@@ -19301,7 +19351,9 @@ if (false) {
     s11.ensureStage11World(scene).forest.traverse(() => { forestObjs11++; });
     T('S11 CHECKPOINT: biaya objek terikat jumlah mesin, bukan tumbuh diam-diam',
         cpBuild.points.every(c => c.rigs.every(r => r.meshes <= 80))
-        && forestObjs11 <= 1500 + cpBuild.machineTotal * 80);
+        // +200: 19 pikap jalan ini kini membawa pelek, kap, bak dan bilah kaca
+        // sendiri. Semuanya dilas (roadblock) atau digambar satu rig (bersenjata).
+        && forestObjs11 <= 1700 + cpBuild.machineTotal * 80);
     // Sumbu tipis collider gerbang HARUS searah tangent rute. Versi cermin
     // (axz = +sin) hanya benar di kaki lurus pertama dan membuat player bisa
     // menyusur melewati barrier di setiap belokan.
@@ -19551,6 +19603,10 @@ if (false) {
         && wreckCfg12.smokePerVehicle === C11.forestVehicles.wreck.smokeCount
         && wreckCfg12.sparksPerVehicle === C11.forestVehicles.wreck.sparkCount
         && wreckCfg12.breakawaysPerVehicle >= 9);
+    const kit11 = await import(R('src/utils/carKit.js'));
+    T('S11 MOBIL HANCUR: hanya mobil itu yang gosong, bahan lalu lintas lain tetap utuh',
+        kit11.carMats(0).trim.color.getHex() === (await import(R('src/world/palette.js'))).PAL.ink
+        && kit11.carMats(0).tyre.color.getHex() === (await import(R('src/world/palette.js'))).PAL.rubber);
     T('S11 MOBIL HANCUR: ledakan awal mengangkat bodi, menggosongkan cat, dan melempar bagian asli',
         wreck250.destroying && wreck250.blastStage === 1 && wreck250.charred
         && wreck250.wreckFxVisible && wreck250.visibleSparks > 0

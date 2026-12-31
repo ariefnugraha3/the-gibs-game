@@ -106,7 +106,7 @@ export class SurvivalSets extends AsciiStage {
         this.scarf(this.n.man, t, 1.8);
         // menengok ke belakang
         spin(this.n.man.head, V(0, 0.95 * smooth(0.3, 0.38, k) * (1 - smooth(0.52, 0.6, k)), 0));
-        this.pass(this.n.pass, -t * 46, 60, 320);
+        this.pass(this.n.pass, t * 46, 60, 320);
         for (let i = 0; i < 6; i++) {
             const e = this.n.bots[i];
             const r = e[0];

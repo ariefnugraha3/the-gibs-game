@@ -351,6 +351,7 @@ export class AsciiStage {
     }
 
     // Benda yang bergeser melewati kamera lalu muncul lagi di ujung: [simpul, z awal].
+    // travel bertambah = benda menjauh ke -z, jadi tokoh yang menghadap +z terlihat maju
     pass(list, travel, near, span) {
         for (const e of list) {
             e[0].position.z = near - fposmod(add(e[1], travel), span);

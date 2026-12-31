@@ -86,7 +86,7 @@ import { CFG } from '../../../../core/config.js';
 import { scene } from '../../../../core/renderer.js';
 import { bullets, stats } from '../../../../core/state.js';
 import { segPointDist2, clamp } from '../../../../utils/math.js';
-import { PAL, EMISSIVE_MAX, dress } from '../../../../world/palette.js';
+import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 import {
     barrels, buildBarrelMesh, detonateBarrel, BARREL_RADIUS, BARREL_HEIGHT,
 } from '../../../../entities/barrels.js';
@@ -95,6 +95,9 @@ import { spawnGibs } from '../../../../entities/gore.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from '../../../../entities/vehicleWreck.js';
 import { playSFX, hum, sfxVehicleExplode, sfxRamp, engTruck } from '../../../../utils/sfx.js';
 import { batchRig } from '../../../../utils/rigBatch.js';
+import { prism } from '../../../../utils/meshKit.js';
+import { rigMats } from '../../../../utils/carKit.js';
+import { Weld, fenderGeo, mount, tower, wheelGeos } from '../../../../utils/vehicleKit.js';
 
 // Sedikit lebih panjang dan lebih tinggi dari Raven-K (bak barel bertingkat),
 // tetapi tetap di dalam satu lajur 2,5 m seperti seluruh kendaraan Stage 8.
@@ -123,53 +126,87 @@ const CARGO_ROWS = 3;
 export const BARREL_DROPPER_CARGO_MAX = CARGO_ROWS * 2;
 function cargoCount() { return CFG.campaign.stage8.barrelDropper.dropCount || 3; }
 
-// Truk bak barel: kabin lapis baja rendah, bak bertingkat berisi barel muatan,
-// gantry pengait di atasnya, dan PINTU BELAKANG YANG BENAR-BENAR MEMBUKA — itulah
-// telegraph-nya, bukan sekadar strip menyala.
+const BED_X = -1.55;
+let made = null;
+// Kabin truk menukik berkaca celah, sasis rangka dengan tangki dan tangga, bak
+// berpelat, gantry pengait berkatrol. Dibangun sekali per bahan lalu dibagi.
+function shape() {
+    if (made) return made;
+    const hold = new THREE.Group(), w = new Weld(), c = new Weld();
+    const plate = (pts, d, bevel = 0.02) => prism(hold, null, pts.map(p => ({ x: p[0], y: p[1] })), d, null, null, bevel).geometry;
+    c.parts(tower([[0.86, 0.12, 3.1, 1.0, 0.12], [1.12, 0.1, 3.2, 1.06, 0.12], [1.62, 0.1, 3.16, 1.06, 0.12], [1.72, 0.1, 3.08, 1.05, 0.12],
+        [2.44, 0.18, 2.46, 0.95, 0.14], [2.62, 0.32, 2.2, 0.8, 0.2]], (k) => k === 0 ? 'dark' : 'armor', 2, 28));
+    // kaca depan celah berjeruji, kisi, lampu, garis bahaya
+    c.box('dark', 0.05, 0.86, 1.84, 2.79, 2.09, 0, 0, 0, 0.71).box('glass', 0.05, 0.6, 1.7, 2.8, 2.11, 0, 0, 0, 0.71);
+    for (const z of [-0.45, 0, 0.45]) c.box('armor', 0.05, 0.84, 0.06, 2.815, 2.115, z, 0, 0, 0.71);
+    c.box('dark', 0.06, 0.4, 1.3, 3.17, 1.38, 0);
+    for (let k = 0; k < 6; k++) c.box('steel', 0.05, 0.035, 1.24, 3.205, 1.22 + k * 0.064, 0, 0, 0, 0.5);
+    for (const s of [1, -1]) {
+        c.box('dark', 0.98, 0.5, 0.04, 1.3, 2.1, s * 1.015, -s * 0.14).box('glass', 0.8, 0.34, 0.05, 1.28, 2.12, s * 1.02, -s * 0.14);
+        c.box('dark', 0.44, 0.4, 0.04, 0.5, 2.12, s * 1.015, -s * 0.14).box('glass', 0.3, 0.26, 0.05, 0.5, 2.14, s * 1.02, -s * 0.14);
+        for (const x of [0.78, 1.9]) c.box('dark', 0.03, 1.3, 0.02, x, 1.6, s * 1.063, -s * 0.03);
+        c.box('steel', 0.22, 0.05, 0.05, 0.98, 1.56, s * 1.08).box('dark', 0.4, 0.06, 0.24, 1.1, 0.66, s * 1.06).box('dark', 0.4, 0.06, 0.2, 1.06, 0.94, s * 1.08);
+        c.box('stripe', 0.05, 0.14, 0.24, 3.2, 1.44, s * 0.84).box('dark', 0.1, 0.24, 0.36, 3.15, 1.42, s * 0.84).box('dark', 0.05, 0.05, 0.3, 2.5, 2.0, s * 1.14).box('armor', 0.13, 0.42, 0.2, 2.5, 2.1, s * 1.28);
+        c.add('dark', fenderGeo(0.75, 0.38, 0.1, Math.PI - 0.1, 0.05, 9, 0.1), 2.1, 0.62, s * 1.06);
+        c.cyl('steel', 0.07, 0.07, 1.5, 10, 0.02, 2.3, s * 0.78).cyl('dark', 0.1, 0.1, 0.6, 10, 0.02, 2.0, s * 0.78);
+    }
+    c.box('dark', 0.14, 0.12, 1.5, 2.12, 2.68, 0);
+    for (const z of [-0.54, -0.18, 0.18, 0.54]) c.box('stripe', 0.04, 0.07, 0.2, 2.2, 2.68, z);
+    // sasis: rangka, gardan, tangki, kotak perkakas, lampu buritan
+    for (const s of [1, -1]) {
+        w.box('dark', 6.3, 0.24, 0.13, -0.05, 0.92, s * 0.44).box('dark', 3.3, 0.2, 0.3, BED_X, 1.34, s * 0.44);
+        for (const x of [-0.3, -2.05]) w.add('dark', fenderGeo(0.73, 0.38, 0.2, Math.PI - 0.2, 0.04, 7, 0.08), x, 0.62, s * 1.06);
+        w.box('dark', 0.06, 0.16, 0.44, -3.26, 1.1, s * 0.8).box('hazard', 0.05, 0.09, 0.34, -3.3, 1.1, s * 0.8).box('dark', 0.05, 0.4, 0.4, -2.86, 0.56, s * 1.04);
+    }
+    w.cyl('steel', 0.27, 0.27, 0.9, 14, 0.94, 0.82, 0.84, 0, 0, Math.PI / 2).box('steel', 0.8, 0.44, 0.4, 0.94, 0.82, -0.86);
+    for (const x of [0.66, 1.22]) w.box('dark', 0.05, 0.56, 0.56, x, 0.82, 0.84);
+    for (const x of [2.1, -0.3, -2.05]) w.cyl('steel', 0.1, 0.1, 1.9, 8, x, 0.62, 0, Math.PI / 2).cyl('dark', 0.22, 0.22, 0.32, 10, x, 0.62, 0, 0, 0, Math.PI / 2);
+    w.box('steel', 0.14, 0.16, 2.1, -3.24, 0.8, 0).box('steel', 3.3, 0.14, 2.0, BED_X, 1.51, 0);
+    for (let k = 0; k < 9; k++) w.box('dark', 3.2, 0.025, 0.06, BED_X, 1.59, -0.88 + k * 0.22);
+    w.add('armor', plate([[-1.03, -0.45], [1.03, -0.45], [1.03, 0.3], [0.86, 0.45], [-0.86, 0.45], [-1.03, 0.3]], 0.14, 0.03), BED_X + 1.68, 2.0, 0, 0, Math.PI / 2);
+    // bemper bergaris bahaya
+    const bump = new Weld().add('dark', plate([[-0.14, -0.26], [0.1, -0.2], [0.14, 0.02], [0.06, 0.2], [-0.14, 0.2]], 2.3, 0.03));
+    for (let k = 0; k < 6; k++) bump.box('hazard', 0.05, 0.14, 0.2, 0.13, 0.02, -0.95 + k * 0.38, 0.5);
+    for (const s of [1, -1]) bump.cyl('steel', 0.07, 0.07, 0.05, 10, 0.12, -0.18, s * 0.6, Math.PI / 2);
+    // dinding bak berusuk
+    const wall = new Weld().add('armor', plate([[-1.65, -0.47], [1.65, -0.47], [1.65, 0.34], [1.5, 0.47], [-1.5, 0.47], [-1.65, 0.34]], 0.1, 0.03)).box('steel', 3.0, 0.06, 0.18, 0, 0.48, 0);
+    for (let k = 0; k < 6; k++) wall.box('steel', 0.1, 0.84, 0.19, -1.4 + k * 0.56, -0.02, 0);
+    // gantry: tiang kotak, balok I, penyangga silang, katrol dan kait
+    const gan = new Weld();
+    for (const s of [1, -1]) {
+        for (const k of [1, -1]) gan.box('steel', 0.13, 1.1, 0.13, BED_X + k * 1.45, 2.98, s * 0.9).cyl('steel', 0.035, 0.035, 0.66, 6, BED_X + k * 1.2, 3.26, s * 0.9, 0, 0, k * 0.8);
+        gan.box('steel', 3.1, 0.05, 0.18, BED_X, 3.55, s * 0.9).box('steel', 3.1, 0.05, 0.18, BED_X, 3.43, s * 0.9).box('dark', 3.1, 0.1, 0.05, BED_X, 3.49, s * 0.9);
+    }
+    gan.box('hazard', 0.18, 0.14, 1.94, BED_X, 3.5, 0).box('dark', 0.3, 0.2, 0.3, BED_X, 3.36, 0).cyl('steel', 0.09, 0.09, 0.2, 10, BED_X, 3.24, 0, Math.PI / 2).cyl('dark', 0.015, 0.015, 0.3, 5, BED_X, 3.06, 0);
+    const gate = new Weld().add('armor', plate([[-1.03, 0], [1.03, 0], [1.03, 0.92], [0.9, 1.06], [-0.9, 1.06], [-1.03, 0.92]], 0.14, 0.03), 0, 0, 0, 0, Math.PI / 2);
+    for (let k = 0; k < 5; k++) gate.box('hazard', 0.17, 0.13, 0.34, -0.005, 0.72, -0.76 + k * 0.38, 0.6);
+    for (const y of [0.24, 0.46]) gate.box('steel', 0.18, 0.06, 1.8, 0, y, 0);
+    const drum = new Weld().cyl('drum', 0.41, 0.41, 1.24, 14, 0, 0.62, 0);
+    for (const y of [0.02, 1.22]) drum.cyl('drum', 0.44, 0.44, 0.05, 14, 0, y, 0);
+    for (const y of [0.38, 0.86]) drum.cyl('hazard', 0.445, 0.445, 0.1, 14, 0, y, 0);
+    drum.cyl('drumTop', 0.38, 0.38, 0.05, 14, 0, 1.24, 0).cyl('drum', 0.07, 0.07, 0.05, 8, 0.2, 1.28, 0);
+    return made = {
+        cab: c.done(), body: w.done(), bump: bump.done(), wall: wall.done(), gantry: gan.done(), gate: gate.done(), drum: drum.done(),
+        wheel: wheelGeos(0.62, 0.4, 'truck', 14),
+    };
+}
+
+// PINTU BELAKANG YANG BENAR-BENAR MEMBUKA adalah telegraph-nya, bukan sekadar
+// strip menyala.
 export function buildBarrelDropperMesh(scale = 7) {
     const group = new THREE.Group(); group.name = 'NUSA-Vulture-B';
-    const M = dress({
-        armor: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
-        dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
-        steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-        rubber: new THREE.MeshLambertMaterial({ color: PAL.rubber }),
-        hazard: new THREE.MeshLambertMaterial({ color: PAL.hazard }),
-        stripe: new THREE.MeshLambertMaterial({ color: PAL.white }),
-        glass: new THREE.MeshLambertMaterial({ color: PAL.screenBg, transparent: true,
-            opacity: 0.78, emissive: PAL.techDim, emissiveIntensity: 0.08 }),
-        warn: new THREE.MeshLambertMaterial({ color: PAL.amberDim, emissive: PAL.amber,
-            emissiveIntensity: 0 }),
-        drum: new THREE.MeshLambertMaterial({ color: PAL.steel }),
-        drumTop: new THREE.MeshLambertMaterial({ color: PAL.amberDim }),
-    }, 'paint', [0.6, 0.3, 0.35, 0.8]);
-
-    // --- Sasis + kabin (menghadap +x, arah perjalanan, sama dgn Raven-K).
-    mk(group, new THREE.BoxGeometry(6.60, 0.52, 2.30), M.dark, 0, 0.70, 0);
-    mk(group, new THREE.BoxGeometry(6.10, 0.66, 2.12), M.armor, -0.10, 1.12, 0);
-    mk(group, new THREE.BoxGeometry(1.70, 0.90, 2.06), M.armor, 2.28, 1.72, 0, 0, 0, -0.14);
-    mk(group, new THREE.BoxGeometry(0.96, 0.07, 1.72), M.glass, 1.46, 2.22, 0, 0, 0, -0.66);
-    mk(group, new THREE.BoxGeometry(1.86, 0.86, 2.00), M.armor, 0.92, 1.94, 0);
-    mk(group, new THREE.BoxGeometry(0.30, 0.30, 2.20), M.hazard, 3.16, 1.30, 0);   // bemper
-    for (const s of [-1, 1])
-        mk(group, new THREE.BoxGeometry(0.22, 0.22, 0.22), M.stripe, 3.18, 1.72, s * 0.82);
-
-    // --- Bak barel: lantai, dinding samping berusuk, dan gantry pengait.
-    const bedX = -1.55;
-    mk(group, new THREE.BoxGeometry(3.30, 0.16, 2.00), M.steel, bedX, 1.52, 0);
-    for (const s of [-1, 1]) {
-        mk(group, new THREE.BoxGeometry(3.30, 0.94, 0.12), M.armor, bedX, 2.00, s * 0.98);
-        for (let k = 0; k < 4; k++)
-            mk(group, new THREE.BoxGeometry(0.14, 0.94, 0.20), M.steel,
-                bedX - 1.35 + k * 0.90, 2.00, s * 1.04);
-    }
-    mk(group, new THREE.BoxGeometry(0.16, 0.90, 2.06), M.armor, bedX + 1.68, 2.00, 0);
-    for (const s of [-1, 1]) {
-        mk(group, new THREE.BoxGeometry(0.14, 1.10, 0.14), M.steel, bedX + 1.45, 2.98, s * 0.90);
-        mk(group, new THREE.BoxGeometry(0.14, 1.10, 0.14), M.steel, bedX - 1.45, 2.98, s * 0.90);
-    }
-    mk(group, new THREE.BoxGeometry(3.10, 0.14, 0.16), M.steel, bedX, 3.50, -0.90);
-    mk(group, new THREE.BoxGeometry(3.10, 0.14, 0.16), M.steel, bedX, 3.50, 0.90);
-    mk(group, new THREE.BoxGeometry(0.16, 0.14, 1.94), M.steel, bedX, 3.50, 0);
+    const R = rigMats(PAL.gunmetal), lam = (color, o) => new THREE.MeshLambertMaterial({ color, ...o });
+    const M = {
+        armor: R.body, dark: R.ink, steel: R.steel, rubber: R.rubber, glass: R.glass,
+        hazard: lam(PAL.hazard), stripe: lam(PAL.white),
+        warn: lam(PAL.amberDim, { emissive: PAL.amber, emissiveIntensity: 0 }),
+        drum: rigMats(PAL.steel).body, drumTop: lam(PAL.amberDim),
+    };
+    const G = shape(), bedX = BED_X;
+    // --- Kabin menghadap +x, arah perjalanan, sama dgn Raven-K.
+    mount(group, G.body, M); mount(group, G.cab, M); mount(group, G.bump, M, 3.2, 0.92, 0);
+    for (const s of [-1, 1]) mount(group, G.wall, M, bedX, 2.0, s * 1.0);
+    mount(group, G.gantry, M);
 
     // --- Muatan: drum yang IKUT HABIS saat dijatuhkan (visible di-toggle), jadi
     //     jumlah drum yang terlihat SELALU sama dengan sisa muatan — itulah
@@ -188,25 +225,19 @@ export function buildBarrelDropperMesh(scale = 7) {
         for (let c = 0; c < cols && cargo.length < want; c++) {
             const drum = new THREE.Group();
             drum.position.set(bedX + 1.05 - k * 1.02, 1.60, cols === 1 ? 0 : (c ? 0.48 : -0.48));
-            mk(drum, new THREE.CylinderGeometry(0.42, 0.42, 1.24, 10), M.drum, 0, 0.62, 0);
-            mk(drum, new THREE.CylinderGeometry(0.45, 0.45, 0.10, 10), M.hazard, 0, 0.86, 0);
-            mk(drum, new THREE.CylinderGeometry(0.45, 0.45, 0.10, 10), M.hazard, 0, 0.38, 0);
-            mk(drum, new THREE.CylinderGeometry(0.38, 0.38, 0.07, 10), M.drumTop, 0, 1.27, 0);
+            mount(drum, G.drum, M);
             group.add(drum); cargo.push(drum);
         }
 
     // --- PINTU BELAKANG: berengsel di tepi bawah bak, dibuka sebagai telegraph.
     const gate = new THREE.Group();
     gate.position.set(bedX - 1.72, 1.52, 0);
-    mk(gate, new THREE.BoxGeometry(0.16, 1.06, 2.06), M.armor, 0, 0.53, 0);
-    for (let k = 0; k < 3; k++)
-        mk(gate, new THREE.BoxGeometry(0.20, 0.26, 0.60), M.hazard, 0.02, 0.30 + k * 0.32,
-            -0.62 + k * 0.62);
+    mount(gate, G.gate, M);
     group.add(gate);
     // Strip peringatan di kedua sisi bak; menyala hanya saat pintu membuka.
     const warn = [];
     for (const s of [-1, 1])
-        warn.push(mk(group, new THREE.BoxGeometry(2.60, 0.20, 0.10), M.warn,
+        warn.push(mk(group, new THREE.BoxGeometry(2.60, 0.10, 0.10), M.warn,
             bedX, 2.42, s * 1.06));
 
     // --- Roda. POROSNYA DIPUTAR DI LEVEL GEOMETRI (2026-08-17, laporan user
@@ -219,13 +250,10 @@ export function buildBarrelDropperMesh(scale = 7) {
     //     bannya berputar seperti koin yang diputar di tepinya. Ini pola yang
     //     sama persis dengan Raven-K dan GRD LTV-45.
     const wheels = [];
-    const tyreGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.40, 12);
-    tyreGeo.rotateX(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.44, 8);
-    hubGeo.rotateX(Math.PI / 2);
     for (const wx of [2.10, -0.30, -2.05]) for (const s of [-1, 1]) {
-        wheels.push(mk(group, tyreGeo, M.rubber, wx, 0.62, s * 1.06));
-        mk(group, hubGeo, M.steel, wx, 0.62, s * 1.06);
+        const tyre = mk(group, G.wheel.tyre, M.rubber, wx, 0.62, s * 1.06);
+        mk(tyre, G.wheel.rim, M.steel, 0, 0, 0, 0, s > 0 ? 0 : Math.PI);
+        wheels.push(tyre);
     }
 
     const sx = RATIO.x * scale, sy = RATIO.y * scale;
