@@ -33,7 +33,7 @@ import { scene } from '../core/renderer.js';
 import { PAL } from '../world/palette.js';
 import { spawnGroundPuff } from './effects.js';
 import { spawnGibs } from './gore.js';
-import { playSFX, sfxExplode } from '../utils/sfx.js';
+import { playSFX, sfxCollapse } from '../utils/sfx.js';
 import { rand } from '../utils/math.js';
 
 const GRAV = 150;          // percepatan jatuh puing (unit/dtk²; skala dunia 1 m ≈ 7 unit)
@@ -181,7 +181,7 @@ export function smashBuilding(b, dirX, dirZ) {
             0xa89c88, 7 + Math.random() * 6, 2 + Math.random() * 14);
     }
     spawnGibs(wx - dx * ez, 14, wz - dz * ez, 14, dx, dz, 2.4, RUBBLE, 0.4, RUBBLE);
-    playSFX(sfxExplode, 0.75);
+    playSFX(sfxCollapse, 0.7, b.group.position);
     return true;
 }
 

@@ -24,8 +24,8 @@ import { batchRig, canBatchRig } from '../../../utils/rigBatch.js';
 // stage 5, dan pintu stage 6. Jangan memanggil playSFX pintu dari tempat lain —
 // menaruhnya di sini yang membuat aturan "semua pintu berbunyi sama" tak bisa
 // bocor saat stage baru ditambahkan.
-//   door-open   : saat daun MULAI bergerak membuka.
-//   door-closed : saat daun benar-benar MENDARAT tertutup.
+//   sfxDoorOpen  : saat daun MULAI bergerak membuka.
+//   sfxDoorClose : saat daun benar-benar MENDARAT tertutup.
 // Digerbang jarak: pintu di ujung gedung tak boleh ikut terdengar, dan
 // volumenya meredup mengikuti jarak (pola yang sama dgn tembakan robot).
 const DOOR_HEAR = 340;
@@ -37,7 +37,7 @@ export function playDoorSFX(opening, x, z) {
     const d = Math.hypot(camera.position.x - x, camera.position.z - z);
     if (d > DOOR_HEAR) return false;
     const clip = opening ? sfxDoorOpen : sfxDoorClose;
-    playSFX(clip, 0.6 * (1 - d / DOOR_HEAR));
+    playSFX(clip, 0.7, { x, z });
     doorSfx[opening ? 'open' : 'close']++;
     doorSfx.last = clip.src || null;
     return true;

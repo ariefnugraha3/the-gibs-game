@@ -10,7 +10,11 @@ import { player, robots, bullets, enemyBullets, addScore, stats, _dir, godMode, 
 import { scene, camera, addCamShake } from '../core/renderer.js';
 import { activeScene } from '../core/sceneManager.js';
 import { rand, clamp, segPointDist2 } from '../utils/math.js';
-import { playSFX, sfxRobotBite, sfxHit, sfxMelee, sfxRobotShot, startBattleMusic } from '../utils/sfx.js';
+import {
+    playSFX, sfxRobotBite, sfxRobotWindup, sfxRobotAlert, sfxRobotDeath, sfxRobotShatter, sfxRobotSliced,
+    sfxHit, sfxArmorHit, sfxArmorBreak, sfxHitMetal, sfxZap,
+    sfxRobotShot, sfxRobotShotHeavy, sfxTurretShot, startBattleMusic,
+} from '../utils/sfx.js';
 import { crosshair, flashDamage, showHitDir, showPickup } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
 import { spawnBloodBurst, explodeAt, spawnGroundPuff, spawnMuzzleFlash } from './effects.js';
@@ -776,12 +780,16 @@ export function damagePlayerHp(raw) {
     } else player.hp -= raw;
 }
 
+// Zirah yang masih utuh berdentang; tanpa zirah Gibran mengerang. Dipanggil SEBELUM
+// damage dihitung, selagi durability-nya masih menggambarkan pukulan ini.
+export function hurtSound() { playSFX(player.armorLvl > 0 && player.armor > 0 ? sfxArmorHit : sfxHit); }
+
 // Contact damage for heavy scenery/vehicle impacts. Unlike an explosion this
 // lands on the collision frame, so the player cannot move out of its radius
 // before receiving the authored raw damage.
 export function damagePlayerImpact(raw, x, z) {
     if (player.hp <= 0) return false;
-    damagePlayerHp(raw); playSFX(sfxHit); updateUI(); flashDamage();
+    hurtSound(); damagePlayerHp(raw); updateUI(); flashDamage();
     showHitDir(attackerAngle(x, z));
     if (player.hp <= 0) startPlayerDeath(camera.position.x - x, camera.position.z - z);
     return true;
@@ -791,7 +799,7 @@ export function damagePlayerImpact(raw, x, z) {
 // splash damage. The attack owner supplies its prebuilt electrical presentation.
 export function damagePlayerElectric(raw, x, z) {
     if (godMode || dodgeInvuln || player.hp <= 0) return false;
-    damagePlayerHp(raw); playSFX(sfxHit); updateUI();
+    hurtSound(); playSFX(sfxZap, 0.6); damagePlayerHp(raw); updateUI();
     showHitDir(attackerAngle(x, z));
     if (player.hp <= 0) startPlayerDeath(camera.position.x - x, camera.position.z - z);
     return true;
@@ -806,7 +814,7 @@ function breakPlayerArmor() {
     spawnGibs(camera.position.x, fy + 8, camera.position.z, 5, 1, 0.4, 1.3, 0x6a7178, fy + 0.3);
     spawnGibs(camera.position.x, fy + 7, camera.position.z, 4, -0.8, -0.6, 1.2, 0x373d44, fy + 0.3);
     spawnGroundPuff(camera.position.x, camera.position.z, 0xd8dee6, 6, fy + 6);
-    playSFX(sfxMelee);
+    playSFX(sfxArmorBreak);
     showPickup('ARMOR DESTROYED!', '#ff6b6b');
     updateUI();
 }
@@ -1004,6 +1012,8 @@ export function killRobot(i, opts = {}) {
     const dirz = opts.dirz != null ? opts.dirz : (Math.random() - 0.5);
     const restY = (z.groundY || 0) + 0.3;
     const bodyY = p.y + 7 * scl;   // sekitar dada
+    playSFX(opts.cause === 'explosion' ? sfxRobotShatter : opts.cause === 'melee' ? sfxRobotSliced : sfxRobotDeath,
+        0.7, p, 1.08 / Math.sqrt(scl));
 
     if (opts.cause === 'explosion') {
         // HANCUR TOTAL: cairan COOLANT hijau menyembur ke SEGALA arah + berlapis,
@@ -1053,8 +1063,8 @@ function processPendingBooms() {
         if (b.hurtPlayer && !dodgeInvuln && player.hp > 0) {   // i-frame dodge / sudah tumbang: ledakan meleset
             const d = Math.hypot(b.pos.x - camera.position.x, b.pos.z - camera.position.z);
             if (d < b.r) {
+                hurtSound();
                 damagePlayerHp(b.playerDmg);   // lewat ARMOR (godMode ditangani di dalam)
-                playSFX(sfxHit);               // jeritan player kena ledakan (jokowi-kaget, 2026-07-19)
                 // DARAH MERAH player terlempar keluar dari pusat ledakan
                 spawnBloodBurst(camera.position.x, camera.position.y - 3, camera.position.z,
                     camera.position.x - b.pos.x, camera.position.z - b.pos.z,
@@ -1122,10 +1132,8 @@ export function fireRobotBullet(z, tx, ty, tz, monasDmg = 0) {
     });
     if (muzzleBlocked || bodyToMuzzleBlocked) scene.remove(m);
     else enemyBullets.push(b);
-    // SUARA TEMBAKAN robot A/B (2026-07-19) — digerbang jarak ke player supaya
-    // penembak Monas yang jauh (survival) tidak menyemburkan spam suara.
-    const pd = Math.hypot(_ebPos.x - camera.position.x, _ebPos.z - camera.position.z);
-    if (pd < 400) playSFX(sfxRobotShot, Math.max(0.15, 0.6 * (1 - pd / 400)));
+    // Kelas B = baut plasma ringan, kelas A = laras ganda berat.
+    playSFX(z.kind === 'A' ? sfxRobotShotHeavy : sfxRobotShot, 0.6, _ebPos);
     // RECOIL: hentakan laras NAIK sesaat pada lengan yang menembak
     // (animateRobotRig) — BUKAN lagi overlay cakar (dulu tampak "mencakar ke bawah").
     z.recoilT = RECOIL_T;
@@ -1159,8 +1167,7 @@ export function spawnTurretBullet(x, y, z, tx, tz, speed, dmg) {
         speed, life: CFG.robot.rangedBulletLife, dmg, monasDmg: 0,
         px: x, py: y, pz: z,
     });
-    const pd = Math.hypot(x - camera.position.x, z - camera.position.z);
-    if (pd < 400) playSFX(sfxRobotShot, Math.max(0.12, 0.45 * (1 - pd / 400)));
+    playSFX(sfxTurretShot, 0.6, m.position);
     spawnMuzzleFlash(x, y, z, Math.atan2(dx / d, dz / d), 6.9);
     return m;
 }
@@ -1183,6 +1190,7 @@ export function updateEnemyBullets(dt, step) {
             // KENA: darah + flash SELALU tampil — konsisten dgn cakar/ledakan;
             // god-mode hanya membatalkan pengurangan HP-nya, BUKAN efek visualnya
             // (dulu seluruh blok di dalam !godMode -> kena peluru tak berdarah).
+            hurtSound();
             damagePlayerHp(Math.max(1, b.dmg));   // lewat ARMOR (godMode ditangani di dalam)
             // DARAH MERAH player muncrat searah peluru (beda dari coolant hijau robot)
             spawnBloodBurst(camera.position.x, camera.position.y - 3, camera.position.z,
@@ -1190,7 +1198,6 @@ export function updateEnemyBullets(dt, step) {
             updateUI();
             flashDamage();
             showHitDir(attackerAngle(b.px, b.pz));
-            playSFX(sfxHit);
             scene.remove(b.mesh); enemyBullets.splice(i, 1);
             // HP habis -> sekuens kematian (roboh searah peluru + jeda) — GAME OVER menyusul.
             if (player.hp <= 0) startPlayerDeath(b.dir.x, b.dir.z);
@@ -1231,6 +1238,9 @@ export function updateRobots(dt, step) {
             //   skip      = jauh & diam (campaign) -> lewati animasi & hit test
             //   chaseDist = jarak 2D ke player BILA cabang kejar berjalan frame ini
             const res = activeScene.robotAI(z, dt, step) || {};
+            // melihat player untuk pertama kali: sinyal pendek
+            if (z.state === 'chasing' && z.heard === 'idle') playSFX(sfxRobotAlert, 0.7, z.mesh.position, 1.12 / Math.sqrt(z.scl || 1));
+            z.heard = z.state;
             if (res.skip) continue;
 
             // ===== Ticker ANCANG-ANCANG cakar (2026-07-13): jeda clawWindupSec
@@ -1247,7 +1257,7 @@ export function updateRobots(dt, step) {
                 if (z.windT <= 0) {
                     z.windT = 0;
                     z.clawT = CLAW_TIME;
-                    playSFX(sfxRobotBite);
+                    playSFX(sfxRobotBite, 0.7, z.mesh.position, 1 / Math.sqrt(z.scl || 1));
                     if (z.windTarget === 'monas') {
                         if (activeScene.monasGnawHit) activeScene.monasGnawHit(z);
                     } else if (z.windTarget === 'structure') {
@@ -1264,6 +1274,7 @@ export function updateRobots(dt, step) {
                         const reach = player.radius + (CFG.robot.clawRange + (CFG.robot.clawStrikeGrace || 0))
                             * (z.reachMul || 1);
                         if (Math.hypot(wdx, wdz) < reach) {
+                            hurtSound();
                             damagePlayerHp(z.clawDmg != null ? z.clawDmg : z.attack);   // lewat ARMOR
                             // DARAH MERAH player muncrat menjauhi si pencakar
                             spawnBloodBurst(camera.position.x, camera.position.y - 3, camera.position.z,
@@ -1283,7 +1294,6 @@ export function updateRobots(dt, step) {
                             updateUI();
                             flashDamage();
                             showHitDir(attackerAngle(z.mesh.position.x, z.mesh.position.z));
-                            playSFX(sfxHit);          // jeritan player (jokowi-kaget)
                             // HP habis -> sekuens kematian: roboh menjauhi pencakar
                             if (player.hp <= 0) {
                                 startPlayerDeath(wdx, wdz);
@@ -1317,6 +1327,7 @@ export function updateRobots(dt, step) {
                         z.attackCd = CFG.robot.clawCooldownSec;
                         z.windT = z.windDur = CFG.robot.clawWindupSec || 0.5;
                         z.windTarget = 'player';
+                        playSFX(sfxRobotWindup, 0.7, z.mesh.position, 1 / Math.sqrt(z.scl || 1));
                         z.clawSide = -z.clawSide;      // lengan bergantian kiri/kanan
                     }
                 }
@@ -1367,6 +1378,7 @@ export function updateRobots(dt, step) {
                 const at = al2 > 0 ? clamp(((z.mesh.position.x - b.px) * abx
                     + (z.mesh.position.z - b.pz) * abz) / al2, 0, 1) : 0;
                 spawnBloodBurst(b.px + abx * at, hitY, b.pz + abz * at, b.dir.x, b.dir.z, 3, 0.6);
+                playSFX(sfxHitMetal, 0.7, z.mesh.position);
                 // AREA OF DAMAGE peluru biasa (2026-08-16): robot LAIN dalam
                 // radius splash ikut terluka dari TITIK TUMBUK yang sama.
                 // Diantre (lihat pendingSplash) — mematikan robot di sini =

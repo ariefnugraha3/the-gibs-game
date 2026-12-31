@@ -60,9 +60,10 @@ import { spawnGroundPuff } from '../../../entities/effects.js';
 import { buildRobotMesh, animateRobotRig, disposeRobot } from '../../../entities/robots.js';
 import { avatarGroup } from '../../../entities/playerAvatar.js';
 import {
-    playSFX, sfxFootstep, sfxRobotStep, sfxSwitch, sfxRobotSpawn,
+    playSFX, ROBOT_STEP_SFX, DRAW_SFX, sfxRobotSpawn,
     startBattleMusic, stopMusic, duckMusic
 } from '../../../utils/sfx.js';
+import { stepSoundAt } from '../../../audio/places.js';
 import { PARK, FENCE_H, ensureParkWorld, resolveObstacles } from '../world.js';
 import { survivalScene } from '../index.js';
 import { asciiClose, asciiCut, asciiStart } from '../../../ascii/cine.js';
@@ -396,7 +397,7 @@ function moveHero(u, dt, running) {
     stepT -= dt;
     if (stepT <= 0) {
         stepT = 0.27;
-        playSFX(sfxFootstep, 0.5);
+        playSFX(stepSoundAt(p.x, p.z));
         spawnGroundPuff(p.x + rand(-3, 3), p.z + rand(-3, 3), 0x8a7a5e, 3.2, 0.6);
     }
 }
@@ -434,7 +435,7 @@ function updateArmy(dt, step, active) {
                 a.state = 'jumping'; a.jt = 0;
                 // Bunyi lompatan hanya tiap robot ke-3: 28 klip berturut-turut akan
                 // saling memotong di pool playSFX (8 node) & terdengar seperti derau.
-                if (a.rank % 2 === 0 && a.col % 3 === 0) playSFX(sfxRobotSpawn, 0.32);
+                if (a.rank % 2 === 0 && a.col % 3 === 0) playSFX(sfxRobotSpawn, 0.45, a.mesh?.position, 1.2);
             }
             animateRobotRig(a, dt);
             continue;
@@ -471,7 +472,7 @@ function updateArmy(dt, step, active) {
     // satu ketukan langkah + getaran tanah kecil selagi barisan melangkah.
     if (anyMarching) {
         marchT -= dt;
-        if (marchT <= 0) { marchT = 0.5; playSFX(sfxRobotStep, 0.5); addCamShake(0.45); }
+        if (marchT <= 0) { marchT = 0.5; playSFX(ROBOT_STEP_SFX.A); addCamShake(0.45); }
     }
 }
 
@@ -595,7 +596,7 @@ export const survivalIntroScene = {
             updateArmy(dt, st, true);
             if (k >= 1) {
                 cine.phase = 'turn'; cine.t = 0;
-                playSFX(sfxSwitch, 0.7);   // senjata disiagakan
+                playSFX(DRAW_SFX.rifle);   // senjata disiagakan
             }
 
         } else if (cine.phase === 'turn') {

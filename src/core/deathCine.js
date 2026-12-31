@@ -30,7 +30,7 @@ import { avatarDeathPhase } from '../entities/playerAvatar.js';
 import { spawnBloodBurst, spawnGroundPuff } from '../entities/effects.js';
 import { spawnBloodDecal } from '../entities/gore.js';
 import { PLAYER_BLOOD_HEX } from '../entities/robots.js';   // sirkular aman: dibaca dalam fungsi
-import { playSFX, sfxExplode, sfxMelee, duckMusic } from '../utils/sfx.js';
+import { playSFX, sfxDeathHit, sfxDeathVoice, sfxBodyFall, duckMusic } from '../utils/sfx.js';
 
 // --- Konstanta VISUAL (bukan tuning gameplay -> tetap di kode) ---
 const RAMP_IN = 0.12;        // detik: 1 -> slowMoScale (hentakan masuk slow motion)
@@ -77,9 +77,8 @@ export function startDeathCine(x, y, z, dx, dz) {
     barsOwned = !(document.body && document.body.classList
         && document.body.classList.contains('cine'));
     if (barsOwned) setCineBars(true);
-    // "Whump" bernada rendah = dunia seakan jatuh ke dalam sumur.
-    const n = playSFX(sfxExplode, 0.24);
-    if (n) { try { n.playbackRate = 0.4; } catch (e) { } }
+    // "Whump" bernada rendah = dunia seakan jatuh ke dalam sumur, lalu erangan terakhir.
+    playSFX(sfxDeathHit); playSFX(sfxDeathVoice);
     // Semburan darah pertama + genangan di titik jatuh (searah roboh).
     spawnBloodBurst(x, y + 8, z, dirX, dirZ, 14, 1.1, 2.4, BLOOD());
     spawnBloodDecal(x, z, 5, POOL_TONE);
@@ -133,9 +132,7 @@ function groundImpact() {
     spawnBloodDecal(mx, mz, 6.5, POOL_TONE);
     spawnBloodDecal(px + dirX * 9.5, pz + dirZ * 9.5, 4.5, POOL_TONE);
     addCamShake(D.camShake != null ? D.camShake : 7);
-    const n = playSFX(sfxExplode, 0.34);
-    if (n) { try { n.playbackRate = 0.55; } catch (e) { } }
-    playSFX(sfxMelee, 0.45);
+    playSFX(sfxBodyFall);
     poolT = 1.2;   // genangan meluas 1,2 dtk kemudian
 }
 

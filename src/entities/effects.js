@@ -6,7 +6,7 @@ import { GEO, explosions, robots } from '../core/state.js';
 import { scene, viewCam } from '../core/renderer.js';
 import { activeScene } from '../core/sceneManager.js';
 import { makeTexture } from '../utils/textures.js';
-import { playSFX, sfxExplode } from '../utils/sfx.js';
+import { playSFX, sfxExplode, sfxHitConcrete, sfxShell, sfxShellBig } from '../utils/sfx.js';
 import { spawnDrop } from './drops.js';
 import { killRobot } from './robots.js';
 import { detonateBarrelsInRadius } from './barrels.js';   // call-time (circular aman)
@@ -153,7 +153,7 @@ export function spawnShellCasing(x, y, z, dirX, dirZ, power = 1) {
     c.sx = (Math.random() - 0.5) * 26;                 // kecepatan putar (tumbling)
     c.sy = (Math.random() - 0.5) * 26;
     c.sz = (Math.random() - 0.5) * 26;
-    c.rest = false;
+    c.rest = false; c.rung = false; c.big = power > 1.1;
     c.life = 1;
     c.gy = sceneGroundY(x, z, y);
     c.mesh.position.set(x, y, z);
@@ -187,6 +187,7 @@ export function updateShellCasings(dt) {
             c.mesh.rotation.z += c.sz * dt;
             if (p.y <= c.gy + 0.22) {                          // menyentuh lantai
                 p.y = c.gy + 0.22;
+                if (!c.rung) { c.rung = true; playSFX(c.big ? sfxShellBig : sfxShell, 0.7, p); }
                 if (c.vy < -14) {                              // masih deras -> MEMANTUL
                     c.vy = -c.vy * 0.34;
                     c.vx *= 0.55; c.vz *= 0.55;
@@ -289,7 +290,7 @@ export function explodeAt(pos, radius, dmg, sfx) {
     shock.position.set(pos.x, gy + 0.8, pos.z);
     scene.add(shock);
     explosions.push({ mesh: shock, life: 1, scale: 95 });
-    playSFX(sfx || sfxExplode);
+    playSFX(sfx || sfxExplode, 0.7, pos);
 
     const R = radius != null ? radius : CFG.grenade.killRadius + 3.5;
     for (let i = robots.length - 1; i >= 0; i--) {
@@ -355,6 +356,7 @@ export function spawnBulletFloorHit(x, z, y = 0) {
     const gy = sceneGroundY(x, z, y);
     spawnGroundPuff(x, z, 0xffd28a, 4, gy + 0.8);   // percik terang (amber)
     spawnGroundPuff(x, z, 0x8f8579, 7, gy + 0.5);   // debu
+    playSFX(sfxHitConcrete, 0.7, { x, z });
 }
 
 // Satu percikan cairan dari pool tetap (round-robin). Opsional kecepatan

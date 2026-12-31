@@ -44,7 +44,7 @@ export const MENU_CREDITS = Object.freeze({
         Object.freeze({ role: 'Created & Directed by', name: 'Sunday Afternoon Games' }),
         Object.freeze({ role: 'Engine', name: 'Three.js r128 — MIT License' }),
         Object.freeze({ role: 'Visuals', name: 'Original procedural 3D' }),
-        Object.freeze({ role: 'Audio', name: 'Royalty-free sources' }),
+        Object.freeze({ role: 'Audio', name: 'Original synthesized sound' }),
         Object.freeze({ role: 'Typeface', name: 'Gasalt' }),
         Object.freeze({ role: 'Special Thanks', name: 'The Playtesters' }),
     ]),

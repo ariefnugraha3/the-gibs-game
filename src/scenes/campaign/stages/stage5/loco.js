@@ -40,7 +40,7 @@ import { spawnBloodBurst, explodeAt } from '../../../../entities/effects.js';
 import { queueBoom, spawnTurretBullet } from '../../../../entities/robots.js';
 import { spawnGibs } from '../../../../entities/gore.js';
 import { PAL } from '../../../../world/palette.js';
-import { playSFX, sfxTankExplode, sfxTankBlast } from '../../../../utils/sfx.js';
+import { playSFX, sfxTankExplode, sfxTankBlast, sfxTankMG, sfxTankMortar, sfxHorn } from '../../../../utils/sfx.js';
 import { enemyTrain, ET_LEN, ET_HALF, ET_CARGO_CARS, enemyCarOffsetX } from './world.js';
 
 const bossCfg = () => (CFG.campaign.stage5.enemyTrain || {}).boss || {};
@@ -113,6 +113,7 @@ function fireMg() {
     w.mg.muzzle.getWorldPosition(_wp);
     spawnTurretBullet(_wp.x, _wp.y, _wp.z, boss.lockX, boss.lockZ,
         B.mgBulletSpeed ?? 1.6, B.mgDamage ?? 4);
+    playSFX(sfxTankMG, 0.6, _wp);
 }
 
 function fireGrenade() {
@@ -127,7 +128,7 @@ function fireGrenade() {
     slot.tx = boss.lockX; slot.tz = boss.lockZ;
     slot.mesh.visible = true;
     slot.mesh.position.set(slot.x0, slot.y0, slot.z0);
-    playSFX(sfxTankExplode, 0.22);
+    playSFX(sfxTankMortar, 0.7, _wp, 1.2);
 }
 
 // Lintasan granat: parabola sederhana dari moncong ke titik kunci.
@@ -265,7 +266,7 @@ export function updateLocoBoss(dt) {
         if (boss.t >= (B.armSec ?? 3)) {
             boss.phase = 'fight'; boss.t = 0; boss.sub = 'idle'; boss.subT = 0;
             w.warn.visible = true;
-            addCamShake(3.2); playSFX(sfxTankExplode, 0.35);
+            addCamShake(3.2); playSFX(sfxHorn);
         }
         return;
     }

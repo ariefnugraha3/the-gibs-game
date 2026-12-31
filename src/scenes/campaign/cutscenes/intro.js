@@ -24,7 +24,7 @@ import { PAL } from '../../../world/palette.js';
 import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../world/facades.js';
 import { setEmbersVisible } from '../../../world/sky.js';
 import { skyDome } from '../../../world/decor.js';
-import { playLoopSFX, stopLoopSFX, playSFX, sfxHeli, sfxFootstep, stopMusic } from '../../../utils/sfx.js';
+import { playSFX, sfxClamp, sfxRamp, sfxFootstep, stopMusic } from '../../../utils/sfx.js';
 import { spawnHelicopter, setHelicopterDoor, updateHelicopter, disposeHelicopter } from '../../../entities/helicopter.js';
 import { spawnGroundPuff } from '../../../entities/effects.js';   // debu downwash rotor + hentakan mendarat
 import { avatarGroup, setAvatarRappel } from '../../../entities/playerAvatar.js';
@@ -101,7 +101,6 @@ let built = false, roof = null;                    // grup dunia atap + KOTA (di
 let introSky = null;                               // kubah langit intro (haze kota, ikut kamera)
 let savedFog = null;                               // {hex,near,far} fog global (dipulihkan di finish)
 let heli = null;
-let heliSnd = null;                                // loop helicopter-flying sepanjang tiga scene
 let stepT = 0;                                     // irama langkah kaki fase run/enter
 let cine = null;                                   // {phase, t} mesin cutscene (null = tak aktif)
 let eyeH = 11.4;
@@ -1219,7 +1218,6 @@ function updateThreeSceneIntro(dt) {
         stopMusic();
         cine.live = true;
         cine.total = 0;
-        heliSnd = playLoopSFX(sfxHeli, 0.5);
         showCutsceneSkip(skipIntro);
         showDialogue(true);
         setCineFade(1); setCineFade(0, FADE_IN_SEC);
@@ -1288,7 +1286,7 @@ function updateThreeSceneIntro(dt) {
             heli.parts.group.rotation.x = 0;
             heli.parts.group.rotation.z = 0;
             addCamShake(2.4);
-            playSFX(sfxFootstep, 0.55);
+            playSFX(sfxClamp, 0.7); playSFX(sfxRamp, 0.6);
             setIntroPhase('exit', 2);
         }
 
@@ -1332,7 +1330,7 @@ function updateThreeSceneIntro(dt) {
         faceAvatar(DOOR.x, DOOR.z - 24);
         updateHelicopter(heli, dt);
         stepT -= dt;
-        if (stepT <= 0) { playSFX(sfxFootstep, 0.43); stepT = 0.34; }
+        if (stepT <= 0) { playSFX(sfxFootstep); stepT = 0.34; }
         if (k >= 1) setIntroPhase('enter', 3);
 
     } else if (cine.phase === 'enter') {
@@ -1343,7 +1341,7 @@ function updateThreeSceneIntro(dt) {
         faceAvatar(DOOR.x, DOOR.z - 40);
         updateHelicopter(heli, dt);
         stepT -= dt;
-        if (stepT <= 0) { playSFX(sfxFootstep, 0.4); stepT = 0.34; }
+        if (stepT <= 0) { playSFX(sfxFootstep); stepT = 0.34; }
         if (!cine.fading && cine.t >= Math.max(0, dur - FADE_OUT_SEC)) {
             cine.fading = true;
             setCineFade(1, Math.min(FADE_OUT_SEC, dur));
@@ -1452,7 +1450,6 @@ function finishIntro() {
 // ulang saat restart/continue). Reset guard supaya build ulang aman bila suatu
 // saat dipanggil lagi.
 function disposeIntroWorld() {
-    stopLoopSFX(heliSnd); heliSnd = null;   // jaring pengaman (cutscene diakhiri lebih awal)
     if (heli) { disposeHelicopter(heli); heli = null; }
     if (roof) {
         roof.traverse(o => {

@@ -296,7 +296,7 @@ function machineBirth(cp, m, slot) {
     m.spawned++; cp.produced++; producedTotal++;
     spawnGroundPuff(start.x, start.z, PAL.tech, 9, 1.1);
     spawnBloodBurst(start.x, 9, start.z, -1, 0, 7, .85, 2.3, PAL.tech);
-    playSFX(sfxRobotSpawn, .42);
+    playSFX(sfxRobotSpawn, .6, start);
 }
 
 function updateBirths(dt) {

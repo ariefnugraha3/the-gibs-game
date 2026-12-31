@@ -30,8 +30,8 @@ import { explodeAt } from '../../../../entities/effects.js';
 import { spawnDrop } from '../../../../entities/drops.js';
 import { segPointDist2, clamp } from '../../../../utils/math.js';
 import {
-    playSFX, startBattleMusic,
-    sfxTankMG, sfxRocketShot, sfxRocketExplode, sfxTankExplode,
+    playSFX, hum, startBattleMusic, engPickup,
+    sfxTurretShot, sfxMissile, sfxRocketExplode, sfxVehicleExplode, sfxAirPop,
 } from '../../../../utils/sfx.js';
 import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 
@@ -346,7 +346,7 @@ function startVehicleWreck(rig) {
         s.vz = Math.sin(a) * speed; s.vy = speed * (.65 + (i % 3) * .16);
         s.spin = (i % 2 ? -1 : 1) * (7 + i * .3);
     }
-    addCamShake(W.cameraShake); playSFX(sfxTankExplode, .72);
+    addCamShake(W.cameraShake); playSFX(sfxVehicleExplode, .7, p.group.position);
 }
 
 function updateVehicleWreck(rig, dt) {
@@ -356,11 +356,11 @@ function updateVehicleWreck(rig, dt) {
     const t = rig.destructionT;
     if (rig.blastStage < 2 && t >= W.secondaryBlastSec) {
         rig.blastStage = 2; addCamShake(W.secondaryShake);
-        playSFX(sfxTankExplode, .48);
+        playSFX(sfxAirPop, .7, p.group.position);
     }
     if (rig.blastStage < 3 && t >= W.finalBlastSec) {
         rig.blastStage = 3; addCamShake(W.secondaryShake * .8);
-        playSFX(sfxTankExplode, .4);
+        playSFX(sfxVehicleExplode, .45, p.group.position);
     }
     const starts = [0, W.secondaryBlastSec, W.finalBlastSec];
     for (let i = 0; i < fx.blasts.length; i++) {
@@ -522,6 +522,9 @@ function updatePickupVisual(rig, dt) {
     if (!rig.cleared) {
         p.wreckT = 0;
         updateVehicleHitReaction(rig, dt);
+        const at = p.group.position;
+        if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 420)
+            hum('gun-truck-' + rig.id, engPickup, at, .5, .8);
     }
 }
 function desiredYaw(rig) {
@@ -657,7 +660,7 @@ function fireMG(rig) {
     rig.weapon.flashMat.opacity = 1;
     rig.shotsFired++; rig.shotsInBurst++; groupState(rig.group).shotsFired++;
     if (rig.audioT <= 0) {
-        playSFX(sfxTankMG, .34); rig.audioT = C.audioGapSec;
+        playSFX(sfxTurretShot, .6, muzzlePos); rig.audioT = C.audioGapSec;
     }
     return true;
 }
@@ -675,7 +678,7 @@ function fireMissile(rig) {
     m.mesh.rotation.y = -Math.atan2(m.dirz, m.dirx);
     rig.missilesFired++; groupState(rig.group).missilesFired++;
     rig.weapon.flashMat.opacity = 1;
-    playSFX(sfxRocketShot, .62); return true;
+    playSFX(sfxMissile, .65, muzzlePos); return true;
 }
 function hideMissile(m) {
     m.active = false; m.source = null; m.mesh.visible = false;

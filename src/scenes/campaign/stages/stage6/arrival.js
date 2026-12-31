@@ -36,6 +36,7 @@ import { spawnCrate, resolveCrateBlock } from '../../../../entities/crates.js';
 import { campaignRobotAI, campaignClampRobot, countStageRobots } from '../../utility/common.js';
 import { beginRepairMinigame, ADVANCED_REPAIR_PARTS } from '../../utility/repairMinigame.js';
 import { slideWalk } from '../../../../utils/collision.js';
+import { hum, playSFX, sfxGenStart, engGenerator } from '../../../../utils/sfx.js';
 import { setActiveStageLights } from '../../../../world/lighting.js';
 import { setActiveCampaignWorldRoots } from '../../utility/campaignWorldRegistry.js';
 import {
@@ -199,7 +200,7 @@ function unlockGridDoor() {
 // --- Generator -------------------------------------------------------------
 function generatorRestored(i) {
     generatorStep[i] = ADVANCED_REPAIR_PARTS.length;
-    generatorOnline[i] = true;
+    generatorOnline[i] = true; playSFX(sfxGenStart, 0.8);
     setGeneratorOnline(i, true); activateSparks(GENERATOR_POINTS[i], 2.2);
     if (onlineCount() === 1) queueDialogue('generatorFirst');
     if (onlineCount() < requiredGenerators()) {
@@ -353,6 +354,8 @@ export const arrivalScene = {
         updateArrivalOccluders(dt);
         updateAutoDoors(dt); updateDoors(dt); updateSparks(dt);
         updateMachinery(dt, generatorOnline); updateMachineVisual(dt);
+        for (let i = 0; i < generatorOnline.length; i++)
+            if (generatorOnline[i]) hum('generator-' + i, engGenerator, GENERATOR_POINTS[i].stand, 0.6, 0.94 + i * 0.05);
         pulseMarkers(dt, elapsed);
         if (phase === 'opening') { updateOpeningCine(dt); return; }
         if (phase === 'complete') return;

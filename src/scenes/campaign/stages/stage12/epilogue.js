@@ -9,7 +9,7 @@ import { setAvatarRadioPose } from '../../../../entities/playerAvatar.js';
 import { PAL } from '../../../../world/palette.js';
 import { ambLight, hemiLight, dirLight, LIGHT_PRESETS } from '../../../../world/lighting.js';
 import { MENU_CREDITS } from '../../../menu.js';
-import { getSFXVolume, stopMusic } from '../../../../utils/sfx.js';
+import { AIR, hum, playSFX, sfxPowerUp, sfxRadio, sfxSuccess, stopMusic } from '../../../../utils/sfx.js';
 import { resolveBlockers } from '../../../../utils/collision.js';
 import { S12_BOSS_CENTER, setStage12Sunrise } from './world.js';
 import { asciiCut, asciiDim, asciiDrop, asciiFeed, asciiStart, saySec } from '../../../../ascii/cine.js';
@@ -26,7 +26,7 @@ const clamp = n => Math.max(0, Math.min(1, n));
 const css = n => '#' + n.toString(16).padStart(6, '0');
 let rig, marker, display, canvas, ctx, texture;
 let state = 'idle', t = 0, progress = 0, sent = false, creditPage = -1;
-let lookY = null, hooks = null, lastPaint = '', audio = null;
+let lookY = null, hooks = null, lastPaint = '';
 let completed = false, visited = [], bgStart = null, fogStart = null, lightStart = null;
 
 export function ensureStage12Epilogue(parent) {
@@ -76,36 +76,6 @@ function paint(label, fraction) {
     ctx.fillText(label === 'TRANSMITTING' ? `${pct}% / ALL CIVILIAN CHANNELS`
         : sent ? 'PUBLIC COPIES VERIFIED / POWERING DOWN' : 'READ ONLY / LOCAL RECORD', 32, 390);
     texture.needsUpdate = true;
-}
-
-// Quiet wind and one short radio carrier; no new music track or asset dependency.
-function startAmbience() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    try {
-        const ac = new AudioCtx(), gain = ac.createGain(), filter = ac.createBiquadFilter();
-        const buffer = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-        const wind = ac.createBufferSource(); wind.buffer = buffer; wind.loop = true;
-        filter.type = 'lowpass'; filter.frequency.value = 360;
-        gain.gain.value = getSFXVolume() * .045;
-        wind.connect(filter); filter.connect(gain); gain.connect(ac.destination); wind.start();
-        audio = { ac, gain, wind };
-        ac.resume().catch(() => {});
-    } catch { stopAmbience(); }
-}
-function stopAmbience() {
-    if (!audio) return;
-    audio.wind.stop(); audio.ac.close().catch(() => {}); audio = null;
-}
-function carrier() {
-    if (!audio) return;
-    const { ac } = audio, tone = ac.createOscillator(), gain = ac.createGain();
-    tone.frequency.value = 740; gain.gain.setValueAtTime(0, ac.currentTime);
-    gain.gain.linearRampToValueAtTime(getSFXVolume() * .06, ac.currentTime + .04);
-    gain.gain.linearRampToValueAtTime(0, ac.currentTime + .32);
-    tone.connect(gain); gain.connect(ac.destination); tone.start(); tone.stop(ac.currentTime + .35);
 }
 
 function card(kicker = '', title = '', copy = '') {
@@ -181,7 +151,7 @@ function enter(next) {
     } else if (next === 'relay') {
         asciiCut('relay', cfg().relaySec);
         card('CIVILIAN RECEIVER / ARCHIVE COPY CONFIRMED', 'UNKNOWN RELAY',
-            'SIGNAL ORIGIN: OUTSIDE JAVA\n\nThank you for playing.\nFor carrying the signal all the way home.'); carrier();
+            'SIGNAL ORIGIN: OUTSIDE JAVA\n\nThank you for playing.\nFor carrying the signal all the way home.'); playSFX(sfxRadio);
     } else if (next === 'fade') {
         // Fade the receiver over black, never reveal the daylight scene beneath it.
         setCineFade(1, 0);
@@ -204,14 +174,14 @@ export function beginStage12Epilogue(callbacks, wreck) {
     enter('settle');
     const angle = Math.atan2(wreck.x, wreck.z);
     shot(wreck.x, wreck.z, 24, Math.sin(angle) * 260, 125, Math.cos(angle) * 260, true);
-    showCutsceneSkip(finishStage12Epilogue); startAmbience();
+    showCutsceneSkip(finishStage12Epilogue);
     window.addEventListener('keydown', walkSkip);
 }
 
 export function updateStage12Epilogue(dt) {
     if (!hooks || completed) return;
     t += Math.max(0, dt);
-    if (audio) audio.gain.gain.value = getSFXVolume() * .045 * (state === 'relay' ? .25 : 1);
+    hum('epilogue-wind', AIR.wind, null, state === 'relay' ? .2 : .7);
     if (state === 'settle' && t >= cfg().settleSec + cfg().dialogueDelaySec) enter('walk');
     else if (state === 'walk') {
         setAvatarRadioPose(false); // Radio is heard while the player can walk normally.
@@ -219,12 +189,12 @@ export function updateStage12Epilogue(dt) {
             camera.position.z - S12_ARCHIVE_STAND.z) <= cfg().interactionRange) enter('archive');
     } else if (state === 'archive') {
         setAvatarRadioPose(true, -Math.PI / 2, 'consoleWork', clamp(t / cfg().transmitSec));
-        if (hooks.idle()) enter('transmit');
+        if (hooks.idle()) { enter('transmit'); playSFX(sfxPowerUp, .6); }
     } else if (state === 'transmit') {
         terminalShot();
         progress = clamp(t / cfg().transmitSec); asciiFeed('progress', progress); paint('TRANSMITTING', progress);
         setAvatarRadioPose(true, -Math.PI / 2, 'consoleWork', progress);
-        if (progress >= 1) enter('dawn');
+        if (progress >= 1) { enter('dawn'); playSFX(sfxSuccess, .6); }
     } else if (state === 'dawn') {
         const k = clamp(t / cfg().sunriseSec); sunrise(k);
         const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : k;
@@ -253,7 +223,7 @@ export function finishStage12Epilogue() {
 function cleanup() {
     asciiDrop();
     window.removeEventListener('keydown', walkSkip);
-    stopAmbience(); hideCutsceneSkip(); card(); objective();
+    hideCutsceneSkip(); card(); objective();
     document.body.classList.remove('epilogue'); setAvatarRadioPose(false);
     lookY = null; setCineFocus(null); setCineBars(false); setCinematicActive(false); setCineFade(0, 0);
 }

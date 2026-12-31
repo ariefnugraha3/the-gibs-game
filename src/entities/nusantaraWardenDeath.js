@@ -2,7 +2,7 @@
 import { CFG } from '../core/config.js';
 import { addCamShake } from '../core/renderer.js';
 import { PAL } from '../world/palette.js';
-import { playSFX, sfxTankBlast, sfxTankExplode } from '../utils/sfx.js';
+import { playSFX, sfxVehicleExplode, sfxTankExplode } from '../utils/sfx.js';
 
 const tuning = () => CFG.campaign.bosses.warden;
 const sat = x => Math.max(0, Math.min(1, x));
@@ -272,7 +272,7 @@ export function updateNusantaraWardenDeath(w, dt) {
         if (b.fired || t < at) continue;
         b.fired = true;
         if (t - at < D.blastSec && t < B.deathSec) {
-            playSFX(i === 2 ? sfxTankExplode : sfxTankBlast, .85);
+            playSFX(i === 2 ? sfxTankExplode : sfxVehicleExplode, .8);
             addCamShake(i === 4 ? D.impactShake : D.blastShake);
         }
     }

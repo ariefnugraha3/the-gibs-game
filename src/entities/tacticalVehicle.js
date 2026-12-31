@@ -10,6 +10,7 @@ import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
 import { makeTexture } from '../utils/textures.js';
 import { batchRig } from '../utils/rigBatch.js';
+import { hum, engLtv } from '../utils/sfx.js';
 
 // Dimensi akhir hero vehicle dalam meter. Mesh sumber sengaja dinormalisasi
 // non-uniform sekali saat build supaya seluruh detail/pintu/roda tetap satu rig.
@@ -260,6 +261,7 @@ export function updateTacticalVehicleVisual(vehicle, dt, state = {}) {
     vehicle.steer += (steerWant - vehicle.steer) * Math.min(1, dt * STEER_RATE);
     for (const w of vehicle.steerWheels || []) w.rotation.y = vehicle.steer;
 
+    if (vehicle.engineOn && dt > 0) hum('ltv', engLtv, vehicle.group.position, 0.55, 0.62 + Math.min(0.7, vehicle.speed / 170));
     const on = vehicle.engineOn ? 1 : 0;
     vehicle.materials.head.emissiveIntensity = EMISSIVE_MAX * 0.94 * on;
     vehicle.materials.tail.emissiveIntensity = EMISSIVE_MAX * 0.70 * on;

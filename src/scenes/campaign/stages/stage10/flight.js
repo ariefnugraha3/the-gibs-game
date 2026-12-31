@@ -25,8 +25,8 @@ import { avatarGroup } from '../../../../entities/playerAvatar.js';
 import { stage1Scene } from '../stage1/index.js';
 import { stage11Scene } from '../stage11/index.js';
 import {
-    playSFX, sfxTankMG, sfxRobotShot, sfxRocketShot, sfxRocketExplode,
-    sfxExplode, sfxPickup, sfxHeal, sfxHit,
+    playSFX, hum, sfxJetGun, sfxOrb, sfxMissile, sfxRocketExplode, sfxAirPop, sfxTankBlast, sfxVehicleExplode,
+    sfxTankExplode, sfxBomb, sfxPickup, sfxHeal, sfxBombPickup, sfxArmorHit, engJet, engBomber, engDrone,
 } from '../../../../utils/sfx.js';
 import {
     STAGE10_FLIGHT_KEY, S10_FLIGHT_X, S10_FLIGHT_START_Z, GROUND_KINDS, S10_CAM_HEIGHT,
@@ -40,8 +40,7 @@ const CAM_OFFSET = Object.freeze({ x: 0, y: S10_CAM_HEIGHT, z: 0 });
 const CAMERA_UP = Object.freeze({ x: 0, y: 0, z: -1 });
 const TILE_LENGTH = 340;
 const PLAYER_EXPLOSION_SEC = 2.7;
-// Suara MG pesawat = klip rentetan tank (~0.24 dtk). Kalau kadens tembak
-// disetel jauh lebih cepat dari ini, klipnya TIDAK diulang tiap volley —
+// Kalau kadens tembak disetel jauh lebih cepat dari ini, bunyinya TIDAK diulang tiap volley —
 // hasilnya tetap rentetan rapat, bukan puluhan salinan yang saling menimpa.
 const MG_SFX_MIN_GAP = 0.1;
 
@@ -909,7 +908,7 @@ function spawnEnemyRound(x, z, y, damage, targetX = null, targetZ = null,
     p.damage = damage;
     p.entered = onFlightScreen(x, z);
     p.mesh.rotation.y = a;
-    counters.enemyRounds++; playSFX(sfxRobotShot, 0.3);
+    counters.enemyRounds++; playSFX(sfxOrb, 0.45, ear(x, z));
     return true;
 }
 
@@ -932,7 +931,7 @@ function spawnMissile(x, z, y, cfg, damage) {
     p.radius = W.missileVisual.hitRadius;
     p.entered = onFlightScreen(x, z);
     p.mesh.rotation.y = a;
-    counters.missiles++; playSFX(sfxRocketShot, 0.38);
+    counters.missiles++; playSFX(sfxMissile, 0.55, ear(x, z));
     return true;
 }
 
@@ -976,6 +975,8 @@ function rollDrop(cfgType, x, y, z, carriesUpgrade = false) {
         spawnDrop('health', C().healthHealFraction * C().playerHp, x, y, z);
 }
 
+const blastSound = kind => kind === 'blast' ? sfxRocketExplode : kind === 'ground' ? sfxTankBlast
+    : kind === 'player' ? sfxVehicleExplode : kind === 'boss' ? sfxTankExplode : sfxAirPop;
 function spawnExplosion(x, y, z, size, kind, visualSeed = null) {
     const W = stage10FlightWorld();
     let seededState = visualSeed == null ? 0 : visualSeed >>> 0;
@@ -1010,8 +1011,7 @@ function spawnExplosion(x, y, z, size, kind, visualSeed = null) {
         fxExplosion(x, y, z, Math.min(2.6, 0.35 + size * 0.09), y - 60);
     }
     if (kind in counters.explosions) counters.explosions[kind]++;
-    playSFX(kind === 'blast' ? sfxRocketExplode : sfxExplode,
-        kind === 'player' || kind === 'boss' ? 0.95 : 0.65);
+    playSFX(blastSound(kind), kind === 'player' || kind === 'boss' ? 0.95 : 0.65, ear(x, z));
     return p;
 }
 
@@ -1242,8 +1242,9 @@ function damagePlayer(damage, kind = 'bullet', sourceX = null, sourceZ = null) {
     if (damage > 0 && flightHp > 0) recordAchievementHit();
     flightHp = Math.max(0, flightHp - damage); player.hp = flightHp;
     beginPlayerImpact(kind, sourceX, sourceZ);
-    playSFX(kind === 'missile' ? sfxRocketExplode : sfxHit,
-        kind === 'collision' ? 0.75 : kind === 'missile' ? 0.7 : 0.55);
+    // Yang kena badan pesawat, bukan Gibran: pelat berdentang, bukan erangan.
+    playSFX(kind === 'missile' ? sfxRocketExplode : sfxArmorHit,
+        kind === 'collision' ? 0.9 : 0.7);
     if (flightHp <= 0) startPlayerDestruction();
 }
 
@@ -2189,11 +2190,11 @@ function updateDrops(dt) {
             d.collecting = true; d.collectT = 0;
             d.collectX = d.group.position.x; d.collectY = d.group.position.y;
             d.collectZ = d.group.position.z;
-            if (d.type === 'money') { addScore(d.value); playSFX(sfxPickup, 0.7); }
+            if (d.type === 'money') { addScore(d.value); playSFX(sfxPickup); }
             else if (d.type === 'health') {
                 flightHp = Math.min(C().playerHp, flightHp + d.value);
                 player.hp = flightHp; playSFX(sfxHeal, 0.75);
-            } else { grantBomb(); playSFX(sfxPickup, 0.85); }
+            } else { grantBomb(); playSFX(sfxBombPickup); }
             counters.pickups++; updateUI();
         } else if (d.group.position.z > scrollZ + C().arenaBottomOffset + 130 || d.age > 20) {
             resetPoolItem(d);
@@ -2249,7 +2250,7 @@ function fireVolley() {
     if (fired) {
         mgCooldown = machineDelay(); counters.playerVolleys++; stats.shots++;
         if (mgSfxCooldown <= 0) {
-            playSFX(sfxTankMG, 0.42);
+            playSFX(sfxJetGun, 0.45);
             mgSfxCooldown = Math.max(MG_SFX_MIN_GAP, machineDelay());
             counters.mgSfx++;
         }
@@ -2278,7 +2279,7 @@ function useBomb() {
     for (let i = 0; i < 4; i++)
         spawnExplosion(x + randRange(-180, 180), C().altitude,
             z + randRange(-220, 60), randRange(1.4, 2.3), 'blast');
-    playSFX(sfxRocketExplode, 0.95);
+    playSFX(sfxBomb, 0.95);
     updateUI();
     return true;
 }
@@ -2377,6 +2378,23 @@ function updateAircraftAnimation(dt) {
     plane.visible = phase !== 'playerDestroyed' || playerDestroyedT < 1.65;
 }
 
+// Titik dengar stage ini jauh di atas layar yang lebar: jaraknya dirapatkan supaya
+// tepi layar tetap terdengar, kiri-kanannya tidak berubah.
+const EAR = { x: 0, z: 0 };
+function ear(x, z) { EAR.x = x; EAR.z = scrollZ + (z - scrollZ) * 0.4; return EAR; }
+
+function flightSound() {
+    if (phase === 'playerDestroyed') return;
+    hum('jet', engJet, null, 0.4, 1 - moveVZ / C().playerSpeed * 0.07 + Math.abs(moveVX) / C().playerSpeed * 0.03);
+    if (boss.active) hum('bomber', engBomber, ear(boss.x, scrollZ + boss.zOffset), boss.dying ? 0.5 : 0.7, boss.dying ? 0.72 : 1);
+    let near = null, best = 420;
+    for (const e of stage10FlightWorld().enemies) if (e.active) {
+        const d = Math.hypot(e.group.position.x - camera.position.x, e.group.position.z - camera.position.z);
+        if (d < best) { best = d; near = e; }
+    }
+    if (near) hum('drone', engDrone, ear(near.group.position.x, near.group.position.z), 0.5, 1.05);
+}
+
 function updateFlight(dt) {
     scrollZ -= C().scrollSpeed * dt;
     enemyFireGap = Math.max(0, enemyFireGap - dt);
@@ -2395,7 +2413,7 @@ function updateFlight(dt) {
     if (phase === 'playerDestroyed') updatePlayerDestruction(dt);
     else updateAircraftAnimation(dt);
     updateMissionPhase(dt);
-    syncBomberBossHud();
+    syncBomberBossHud(); flightSound();
 }
 
 export const stage10Scene = {
@@ -2597,7 +2615,7 @@ export function stage10Debug() {
             damage: volleyDamage(), perRound: roundDamage(), rounds: volleyRounds(),
             fireDelaySec: machineDelay(), muzzles: 4,
             autoFire: C().autoFire === true,
-            sfx: 'boss-tank/tank-machine-gun.mp3',
+            sfx: sfxJetGun.src,
             sfxMinGapSec: MG_SFX_MIN_GAP, sfxPlays: counters.mgSfx,
             forward: true, spreadAngleDeg: C().spreadAngleDeg,
             range: 'screen-edge', screenTopOffset: playerScreenTopZ() - scrollZ,

@@ -1,5 +1,6 @@
 // Referensi elemen DOM overlay + helper UI kecil yang menulis DOM langsung.
 // Module script dieksekusi setelah DOM siap (defer), jadi query aman di sini.
+import { playSFX, sfxRadio } from '../utils/sfx.js';
 
 export const scoreText = document.getElementById('scoreText');   // ANGKA uang saja (label "MONEY" statis di HTML — 2026-07-22 dulu "SCORE")
 // Modul amunisi kanan-bawah (redesign HUD 2026-07-10): nama senjata/item,
@@ -248,7 +249,11 @@ export const cineCaptionDebug = () => {
 
 // ===== DIALOG RADIO STAGE 1 (2026-08-01): panel speaker + isi transmisi di
 // atas letterbox. Kontrol urutan/durasinya tetap milik scene Stage 1. =====
+let radioOpen = false;
 export function showStageRadioDialogue(speaker, text, typing = false, distorted = false) {
+    // Klik pembuka radio: sekali per kalimat, saat hurufnya baru mulai mengalir.
+    if (typing && text && !radioOpen) playSFX(sfxRadio, 0.5);
+    radioOpen = !!typing && (radioOpen || !!text);
     const root = document.getElementById('stageRadioDialogue');
     const who = document.getElementById('stageRadioSpeaker');
     const body = document.getElementById('stageRadioText');
@@ -263,6 +268,7 @@ export function showStageRadioDialogue(speaker, text, typing = false, distorted 
     }
 }
 export function hideStageRadioDialogue() {
+    radioOpen = false;
     const root = document.getElementById('stageRadioDialogue');
     const who = document.getElementById('stageRadioSpeaker');
     const body = document.getElementById('stageRadioText');

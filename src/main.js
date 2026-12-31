@@ -50,6 +50,9 @@ import {
 import { campaignJumpToStage } from './scenes/campaign/utility/transition.js';
 import { showLoading, loadingStep, hideLoading, warmupAll } from './core/preload.js';
 import { preloadAllSFX } from './utils/sfx.js';
+import { soundFrame } from './audio/places.js';
+import { initUiSounds } from './audio/ui.js';
+import { deathTimeScale } from './core/deathCine.js';
 import { asciiFrame, asciiOverlay, setAsciiRenderer } from './ascii/cine.js';
 import { soloClose } from './ascii/solo.js';
 import { cutsceneFrameDue, nextCutsceneDeadline } from './core/cutsceneRate.js';
@@ -74,12 +77,14 @@ export async function boot() {
         throw e;   // layar boot sengaja DIBIARKAN: #fatalMsg (z-99) di atasnya
     }
     bootProgress(0.4, 'Building menu');
+    initUiSounds();
     initMenu(startGame);           // termasuk paintMenuArt: siluet kota disuntikkan
     bootProgress(0.65, 'Loading fonts');
     await fontsReady();
     bootProgress(0.85, 'Rendering background');
     await nextPaint();             // beri browser satu frame utk melukis kota + blur
     bootProgress(1, 'Ready');
+    preloadAllSFX();               // sintesis semua bunyi di worker selagi player di menu
     await hideBootScreen();
 }
 
@@ -177,7 +182,7 @@ export async function startGame(mode, opts = {}) {
             await ensureIntroCampaignWorldsProgressive(campaignLoadStep);
             await loadingStep(83, 'Loading sounds…');
 
-            preloadAllSFX();           // fetch + decode semua klip SFX sekarang
+            preloadAllSFX();           // sintesis SFX di worker (sudah mulai sejak menu) + fetch musik
             beginIntro();              // siapkan cutscene heli di balik prolog/loading
             await loadingStep(85, 'Preparing the briefing…');
 
@@ -241,7 +246,7 @@ export async function startGame(mode, opts = {}) {
         followViewCam();           // matrix kamera top-down valid utk raycast bidik frame pertama
         await loadingStep(75, 'Loading sounds…');
 
-        preloadAllSFX();           // fetch + decode semua klip SFX sekarang
+        preloadAllSFX();           // sintesis SFX di worker (sudah mulai sejak menu) + fetch musik
         // INTRO CUTSCENE: nyalakan mesin sinematiknya SETELAH avatar/senjata
         // ter-init (beginIntro menyembunyikan avatar & spawn heli) tapi SEBELUM
         // warmupAll — supaya heli/tali ikut ter-compile shadernya (tanpa hitch).
@@ -329,6 +334,7 @@ function animate(now) {
     // dt utk recenter halus saat player berhenti (followViewCam).
     followViewCam(dt);
     updatePlayerAvatar(dt);
+    soundFrame(dtReal, deathTimeScale());
 
     // Dekoratif: jalan juga saat pause (kontrak lama updateDecor)
     updateShadowFollow(camera);

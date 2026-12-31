@@ -93,7 +93,7 @@ import {
 import { explodeAt, spawnGroundPuff } from '../../../../entities/effects.js';
 import { spawnGibs } from '../../../../entities/gore.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from '../../../../entities/vehicleWreck.js';
-import { sfxTankExplode } from '../../../../utils/sfx.js';
+import { playSFX, hum, sfxVehicleExplode, sfxRamp, engTruck } from '../../../../utils/sfx.js';
 import { batchRig } from '../../../../utils/rigBatch.js';
 
 // Sedikit lebih panjang dan lebih tinggi dari Raven-K (bak barel bertingkat),
@@ -578,7 +578,7 @@ export function updateBarrelDroppers(rig, ctx) {
             const aligned = Math.abs(t.z - ctx.laneZ(t.lane))
                 < CFG.campaign.stage8.laneWidth * ALIGN_TOL;
             if (t.dropT <= 0 && aligned && t.gateHold <= 0 && t.gateShut <= 0) {
-                dropBarrel(rig, t, ctx);
+                dropBarrel(rig, t, ctx); playSFX(sfxRamp, 0.6, t);
                 t.dropT = C.dropGapSec;
                 // Pintu menahan bukaannya selama barel masih meluncur turun,
                 // baru kemudian menutup.
@@ -608,6 +608,7 @@ export function updateBarrelDroppers(rig, ctx) {
         // jalan — itulah laju yang harus terbaca di bannya.
         t.wheelPhase += dt * ctx.roadSpeed * 0.13;
         for (const w of t.parts.wheels) w.rotation.z = -t.wheelPhase;
+        hum('hauler-' + rig.trucks.indexOf(t), engTruck, t, 0.6, t.phase === 'depart' ? 1.25 : 1);
     }
 }
 
@@ -648,7 +649,7 @@ function killBarrelDropper(rig, t, onKill) {
     setGate(t, 0); showCargo(t);
     // Muatan yang tersisa ikut meledak — itulah alasan truknya layak ditembak
     // lebih awal daripada dibiarkan menjatuhkan seluruh barelnya.
-    explodeAt(new THREE.Vector3(t.x, 8, t.z), 0.1, 0, sfxTankExplode);
+    explodeAt(new THREE.Vector3(t.x, 8, t.z), 0.1, 0, sfxVehicleExplode);
     // Nada genangan HITAM, bukan default hijau: hanya robot yang punya coolant
     // hijau (aturan user 2026-07-18), dan ini truk.
     spawnGibs(t.x, 8, t.z, 14, -1, 0, 2.0, PAL.gunmetal, 0.4, 0x141210);

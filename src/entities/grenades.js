@@ -5,7 +5,7 @@ import { CFG } from '../core/config.js';
 import { player, grenades, robots, _v3 } from '../core/state.js';
 import { scene, camera } from '../core/renderer.js';
 import { activeScene } from '../core/sceneManager.js';
-import { playSFX, sfxThrow, sfxNadeRoll } from '../utils/sfx.js';
+import { playSFX, sfxMeleeSwing, sfxShellBig } from '../utils/sfx.js';
 import { updateUI } from '../core/hud.js';
 import { explodeAt } from './effects.js';
 
@@ -106,7 +106,7 @@ export function buildRocketMesh(scale = 1) {
 export function spawnGrenade(range = 'far') {
     if (player.grenades <= 0) return false;
     player.grenades--;
-    playSFX(sfxThrow);
+    playSFX(sfxMeleeSwing);
     updateUI();
 
     const near = range === 'near';
@@ -195,9 +195,7 @@ export function updateGrenades(dt) {
             // tidak terdengar. Volume mengecil dgn jarak.
             if (!g.rolled) {
                 g.rolled = true;
-                const dN = Math.hypot(g.mesh.position.x - camera.position.x,
-                    g.mesh.position.z - camera.position.z);
-                if (dN < 90) playSFX(sfxNadeRoll, Math.max(0.08, 0.6 * (1 - dN / 90)));
+                playSFX(sfxShellBig, 0.7, g.mesh.position);
             }
             if (g.vy < -9) {                       // masih laju -> pantul (redam energi)
                 g.vy = -g.vy * 0.42;

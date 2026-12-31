@@ -12,7 +12,7 @@ import { CFG, CAMP_M } from '../core/config.js';
 import { player, drops, maxAmmoFor, addScore } from '../core/state.js';
 import { scene, camera } from '../core/renderer.js';
 import { activeScene } from '../core/sceneManager.js';
-import { playSFX, sfxPickup } from '../utils/sfx.js';
+import { playSFX, sfxPickup, sfxAmmo, sfxMedkit } from '../utils/sfx.js';
 import { showPickup } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
 import { PAL } from '../world/palette.js';
@@ -255,7 +255,7 @@ export function updateDrops(dt, T) {
                 + Math.sin(T * 4 + i) * LOOT_BOB;
             if (distL < lootPickupRadius()) {
                 addScore(d.value);
-                if (lootSndCd <= 0) { lootSndCd = 0.12; playSFX(sfxPickup, 0.5); }
+                if (lootSndCd <= 0) { lootSndCd = 0.12; playSFX(sfxPickup); }
                 // Uang memakai feed pickup yang sama dgn ammo/medkit agar
                 // player langsung melihat nilai yang baru masuk ke MONEY.
                 showPickup(`+${d.value} MONEY`, '#ffb03b');
@@ -302,7 +302,7 @@ export function updateDrops(dt, T) {
                     player.medkits = Math.min(CFG.player.maxMedkits, player.medkits + 1);
                     showPickup('+1 Medkit (press 4 to use)', '#ff6b81');
                 }
-                playSFX(sfxPickup);
+                playSFX(d.type === 'medkit' ? sfxMedkit : sfxAmmo);
                 updateUI();
                 beginLootFlight(d.mesh);   // amunisi & medkit ikut terbang ke player
                 drops.splice(i, 1);

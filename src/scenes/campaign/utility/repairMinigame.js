@@ -49,7 +49,7 @@ import { activeScene, setScene, resumeScene } from '../../../core/sceneManager.j
 import { requestLock } from '../../../core/input.js';
 import { blocker } from '../../../core/dom.js';
 import { clearMoveTarget } from '../../../entities/player.js';
-import { playSFX, sfxSwitch, sfxPurchase, sfxEmpty, sfxPickup, sfxHeli } from '../../../utils/sfx.js';
+import { playSFX, sfxSwitch, sfxLink, sfxSuccess, sfxReject, sfxTurbineStart } from '../../../utils/sfx.js';
 import { stage1Scene } from '../stages/stage1/index.js';   // hanya utk restartScene (circular aman: dipakai DI DALAM fungsi)
 
 const STEP_MS = 700;      // jeda banner "COMPONENT k/n INSTALLED" antar papan
@@ -1092,9 +1092,9 @@ function clearBanner() {
 // ===================== AKSI (pembungkus modal) =====================
 
 function afterAction(ev) {
-    if (ev === 'link') playSFX(sfxPickup, 0.6);
-    else if (ev === 'unlink' || ev === 'select') playSFX(sfxSwitch, 0.5);
-    else if (ev === 'reject') playSFX(sfxEmpty, 0.6);
+    if (ev === 'link') playSFX(sfxLink);
+    else if (ev === 'unlink' || ev === 'select') playSFX(sfxSwitch, 0.6);
+    else if (ev === 'reject') playSFX(sfxReject, 0.6);
     renderBoard();
     if (G && G.bad) {
         if (badTimer) clearTimeout(badTimer);
@@ -1153,7 +1153,7 @@ export function repairSyncSet(i, value) {
     if (ev === 'none') return false;
     paintSync();
     if (repairIsSolved(G)) afterAction(ev);
-    else if (ev === 'link') playSFX(sfxPickup, 0.45);
+    else if (ev === 'link') playSFX(sfxLink, 0.6);
     return true;
 }
 
@@ -1193,7 +1193,7 @@ export function repairToggleColorblind() {
     if (open && phase !== 'play') return cbMode;
     cbMode = !cbMode;
     try { localStorage.setItem(CB_KEY, cbMode ? '1' : '0'); } catch (e) { /* mode privat */ }
-    playSFX(sfxSwitch, 0.5);
+    playSFX(sfxSwitch, 0.6);
     renderBoard();
     return cbMode;
 }
@@ -1207,13 +1207,13 @@ function stepSolved() {
     stopSyncTick(); stopRotorTick();
     if (badTimer) { clearTimeout(badTimer); badTimer = 0; }
     done = Math.min(parts.length, done + 1);
-    playSFX(sfxPurchase);
+    playSFX(sfxSuccess);
     // DERU TURBIN (2026-08-19, permintaan user: "diikuti suara putaran turbin
     // yang menderu"). Fasa yang selaras berarti generator benar-benar boleh
     // naik putaran, jadi papan PHASE SYNC ditutup dengan turbin spool-up di
     // atas nada sukses biasa. Klip yang dipakai adalah aset turbin yang sudah
     // ada — tak ada aset baru hanya untuk satu papan.
-    if (parts[gi] && parts[gi].type === 'sync') playSFX(sfxHeli, 0.55);
+    if (parts[gi] && parts[gi].type === 'sync') playSFX(sfxTurbineStart);
     if (cb && cb.onProgress) cb.onProgress(done);
     const last = gi + 1 >= parts.length;
     banner(last ? 'GENERATOR ONLINE' : `${parts[gi].label} RESTORED`, 'ok');

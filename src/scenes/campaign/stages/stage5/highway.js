@@ -33,7 +33,7 @@ import {
 import { explodeAt } from '../../../../entities/effects.js';
 import { spawnGibs } from '../../../../entities/gore.js';
 import { PAL } from '../../../../world/palette.js';
-import { playSFX, sfxTankExplode } from '../../../../utils/sfx.js';
+import { sfxVehicleExplode } from '../../../../utils/sfx.js';
 import {
     updateJourneyHighway, resetJourneyHighway, setJourneyForeground,
 } from '../../../../entities/train.js';
@@ -169,9 +169,9 @@ function destroyHighwayPickup(p) {
     if (p.wreck) return;
     p.wreck = true; p.wreckT = 0; destroyed++;
     _mount.set(p.group.position.x, 7, p.group.position.z);
-    explodeAt(_mount, 0.1, 0, sfxTankExplode);
+    explodeAt(_mount, 0.1, 0, sfxVehicleExplode);
     spawnGibs(_mount.x, 7, _mount.z, 8, -1, 0, 1.5, PAL.gunmetal, 0.4);
-    addCamShake(2.6); playSFX(sfxTankExplode, 0.55);
+    addCamShake(2.6);
     // Player tak bisa turun dari gerbong, jadi bekalnya harus datang kepadanya.
     const w = player.owned && player.owned[currentWeapon] ? currentWeapon : 'rifle';
     spawnAmmoDrop(TRAIN_BASE_X - 12, TRAIN_CENTER_Z - 4, w, 1e9);

@@ -25,7 +25,7 @@ import { spawnBloodBurst, spawnGroundPuff } from '../../../../entities/effects.j
 import { spawnMachineHp, spawnMachineWreckFx } from '../../../../entities/spawnMachine.js';
 import { slideWalk } from '../../../../utils/collision.js';
 import { rand, segPointDist2 } from '../../../../utils/math.js';
-import { playSFX, sfxPurchase, sfxRobotSpawn } from '../../../../utils/sfx.js';
+import { playSFX, hum, sfxSuccess, sfxGenStart, sfxRobotSpawn, engGenerator } from '../../../../utils/sfx.js';
 import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 import {
     campaignRobotAI, campaignClampRobot, countStageRobots, spawnAlarmHorde, scaleSpawnCounts,
@@ -227,7 +227,7 @@ function spawnMachineBirth(slot) {
     machineSpawned++;
     spawnGroundPuff(start.x, start.z, PAL.tech, 12, 1.2);
     spawnBloodBurst(start.x, 9, start.z, -1, 0, 12, 1.1, 2.7, PAL.tech);
-    playSFX(sfxRobotSpawn, 0.72);
+    playSFX(sfxRobotSpawn, 0.7, start);
     addCamShake(2.8);
 }
 
@@ -318,7 +318,7 @@ function beginRepair() {
             litScreen(generatorScreen, EMISSIVE_MAX * 0.75);
             boardMarker.visible = true;
             queueDialogue('powerBack'); queueDialogue('routeReady'); queueDialogue('letsMove');
-            playSFX(sfxPurchase, 0.55);
+            playSFX(sfxGenStart, 0.8);
             showStageMsg('AUXILIARY POWER RESTORED — BOARD THE TRAIN', 4500);
         },
         onFail: () => {
@@ -354,7 +354,7 @@ function beginHack() {
             const door = platformDoor();
             if (door) door.target = 1;
             showStageMsg('PLATFORM ACCESS UNLOCKED — REPAIR GENERATOR C2', 4400);
-            playSFX(sfxPurchase, 0.55);
+            playSFX(sfxSuccess, 0.6);
         },
         onFail: reason => {
             setPhase('hack'); hackArmed = false;
@@ -392,6 +392,7 @@ export const stationScene = {
         updateStationDoors(dt, platformUnlocked, depotAwake); updateEnemyTrain(dt);
         pulseMarkers();
         updateLandmarks(dt, repairInstalled >= ADVANCED_REPAIR_PARTS.length, platformUnlocked);
+        if (repairInstalled >= ADVANCED_REPAIR_PARTS.length) hum('generator', engGenerator, S5_GENERATOR, 0.7);
         if (hackCd > 0) hackCd = Math.max(0, hackCd - dt);
 
         if (phase === 'clearDepot') {

@@ -19,6 +19,7 @@ import { bullets } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
 import { PAL } from '../world/palette.js';
 import { batchRig, releaseRigs } from '../utils/rigBatch.js';
+import { playSFX, sfxBarrelExplode, sfxHitMetal } from '../utils/sfx.js';
 import { queueBoom } from './robots.js';          // call-time (circular aman)
 import { spawnGroundPuff } from './effects.js';   // call-time (circular aman: effects->barrels)
 import { spawnGibs } from './gore.js';            // call-time
@@ -87,7 +88,7 @@ export function updateBarrels(dt) {
 // barel melukai player juga; dmg robot = robotDamage, dmg player = playerDamage).
 // Radius blast = blastRadiusMeters (m -> unit). Booms diproses processPendingBooms
 // (robots.js) SETELAH loop robot; explodeAt di sana memicu chain via
-// detonateBarrelsInRadius. sfx null -> default grenade-explode di explodeAt.
+// detonateBarrelsInRadius. Bunyinya milik barel: bola api lalu tong terpental.
 export function detonateBarrel(bar) {
     const i = barrels.indexOf(bar);
     if (i < 0) return;
@@ -97,7 +98,7 @@ export function detonateBarrel(bar) {
     const x = bar.x, z = bar.z, y = bar.y;
     spawnGibs(x, y, z, 9, rand(-1, 1), rand(-1, 1), 1.6, PAL.gunmetal, (bar.groundY || 0) + 0.3, 0x141210);
     spawnGroundPuff(x, z, 0x8a7a5a, 11, (bar.groundY || 0) + 0.6);
-    queueBoom(x, y, z, R, true, B.playerDamage, B.robotDamage, null);
+    queueBoom(x, y, z, R, true, B.playerDamage, B.robotDamage, sfxBarrelExplode);
     releaseRigs(bar.mesh);
     scene.remove(bar.mesh);
 }
@@ -131,6 +132,7 @@ export function barrelBulletHits() {
                     break;   // barel dibiarkan diledakkan boom launcher
                 }
                 bar.hp -= (b.damage != null ? b.damage : CFG.weapons.bulletDamage);
+                playSFX(sfxHitMetal, 0.7, bar);
                 spawnGroundPuff(bar.x, bar.z, 0xffd28a, 3, bar.y);   // percik amber
                 scene.remove(b.mesh); bullets.splice(j, 1);
                 if (bar.hp <= 0) { detonateBarrel(bar); break; }

@@ -261,7 +261,7 @@ function spawnCorridorRobot(cls, index, produced = false, forcedMachine = null) 
     if (produced) { productionByClass[cls]++; producedTotal++; }
     else spawnedByClass[cls]++;
     spawnGroundPuff(start.x, start.z, 0x48bfc2, 7, .8);
-    playSFX(sfxRobotSpawn, .42);
+    playSFX(sfxRobotSpawn, .6, start);
     return true;
 }
 

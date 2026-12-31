@@ -13,8 +13,9 @@
 // shader. HP-nya juga satu angka bersama untuk semua stage (`spawnMachineHp`).
 
 import { CFG } from '../core/config.js';
-import { addCamShake } from '../core/renderer.js';
+import { addCamShake, camera } from '../core/renderer.js';
 import { explodeAt } from './effects.js';
+import { hum, sfxVehicleExplode, engFabricator } from '../utils/sfx.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
 import { PAL } from '../world/palette.js';
 import { batchRig } from '../utils/rigBatch.js';
@@ -27,7 +28,7 @@ export const spawnMachineHp = () => CFG.campaign.spawnMachine.hp;
 // Stage 6 chapter 1, lalu dijadikan helper agar tiap stage tidak punya versi
 // ledakan/serpihan yang berbeda.
 export function spawnMachineWreckFx(x, z, baseY = 0) {
-    explodeAt(new THREE.Vector3(x, baseY + 12, z), 28, 1, undefined);
+    explodeAt(new THREE.Vector3(x, baseY + 12, z), 28, 1, sfxVehicleExplode);
     spawnGibs(x, baseY + 14, z, 12, 1, 0, 2.2, 0x3d444c, baseY + 0.4, 0x141210);
     spawnBloodDecal(x, z, 7, 0x141210);
     addCamShake(8);
@@ -324,6 +325,18 @@ export function updateSpawnMachine(rig, dt, active = true, hit = 0) {
     rig.power += (target - rig.power) * Math.min(1, d * 3.6);
     rig.animT += d * (0.45 + rig.power * 1.55);
     poseSpawnMachine(rig, !!active, Math.max(0, Math.min(1, hit || 0)));
+    if (rig.power > 0.15) fabricatorHum(rig);
+}
+
+// Hanya mesin yang dekat yang berdengung; kuncinya per rig, jadi dua mesin
+// berdampingan terdengar sebagai dua sumber.
+const _hear = new THREE.Vector3();
+let rigSerial = 0;
+function fabricatorHum(rig) {
+    rig.group.getWorldPosition(_hear);
+    if (Math.abs(_hear.x - camera.position.x) > 420 || Math.abs(_hear.z - camera.position.z) > 420) return;
+    rig.humKey ??= 'fabricator-' + rigSerial++;
+    hum(rig.humKey, engFabricator, _hear, 0.55 * rig.power, 0.7 + 0.3 * rig.power);
 }
 
 export function spawnMachineDebug(rig) {

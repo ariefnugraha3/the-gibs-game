@@ -1,50 +1,74 @@
-// SFX: definisi klip + pool pemutaran. SELALU putar lewat playSFX().
+// SFX: katalog bunyi + volume + musik. SELALU putar lewat playSFX()/hum().
+// Semua SFX DISINTESIS (src/audio/), tanpa satu pun berkas audio; yang tetap berupa
+// mp3 hanyalah empat lagu latar.
 import { activeScene } from '../core/sceneManager.js';
+import { play, playLoop, primeSounds, silentVoice, hum as humLoop } from '../audio/engine.js';
 
-export const sfxShoot = new Audio('assets/sounds/gun-shoot.mp3');
-export const sfxShotgun = new Audio('assets/sounds/shotgun-shot.mp3');   // tembakan shotgun
-export const sfxEmpty = new Audio('assets/sounds/empty-gun.mp3');        // klik kosong (peluru & magazen habis)
-export const sfxSwitch = new Audio('assets/sounds/switch-weapon.mp3');   // ganti senjata
-export const sfxExplode = new Audio('assets/sounds/grenade-explode.mp3');
-export const sfxHit = new Audio('assets/sounds/jokowi-kaget.mp3');
-export const sfxPistol = new Audio('assets/sounds/pistol-shoot.mp3');
-export const sfxPickup = new Audio('assets/sounds/pick-up-item.mp3');
-export const sfxPurchase = new Audio('assets/sounds/success-purchase.mp3');   // sukses beli item di shop
-export const sfxMelee = new Audio('assets/sounds/smash-melee-attack.mp3');    // "krak" armor pecah
-export const sfxThrow = new Audio('assets/sounds/throwing-grenade.mp3');
-export const sfxNadeRoll = new Audio('assets/sounds/grenade-rolling.mp3');   // granat kontak lantai (digerbang jarak)
-export const sfxRobotBite = new Audio('assets/sounds/robot-attack-melee.mp3');
-export const sfxFootstep = new Audio('assets/sounds/player-footstep.mp3');
-export const sfxRobotStep = new Audio('assets/sounds/robot-step.mp3');
-// ----- Klip BARU (2026-07-19, permintaan user — audit 30 suara) -----
-export const sfxLauncherShot = new Audio('assets/sounds/grenade-launcher-shot.mp3');   // tembakan Grenade Launcher Lv1-2
-export const sfxRocketShot = new Audio('assets/sounds/rocket-launcher-shot.mp3');      // tembakan launcher Lv3 (roket)
-export const sfxRocketExplode = new Audio('assets/sounds/rocket-explode.mp3');         // ledakan roket Lv3
-export const sfxHeal = new Audio('assets/sounds/player-heal.mp3');                     // pakai medkit
-export const sfxMeleeSwing = new Audio('assets/sounds/player-melee-attack.mp3');       // ayunan pedang LUPUT
-export const sfxMeleeHit = new Audio('assets/sounds/player-melee-attack-hit.mp3');     // ayunan pedang KENA musuh
-export const sfxRobotShot = new Audio('assets/sounds/robot-shot.mp3');                 // tembakan robot kelas A/B
-export const sfxHeli = new Audio('assets/sounds/helicopter-flying.mp3');               // heli terbang (LOOP, cutscene)
-export const sfxTankExplode = new Audio('assets/sounds/boss-tank/tank-explode.mp3');           // tank boss meledak kalah
-export const sfxTankBlast = new Audio('assets/sounds/boss-tank/tank-explosive-attack.mp3');    // ledakan peluru meriam/mortar
-export const sfxTankIncoming = new Audio('assets/sounds/boss-tank/tank-incoming-mortar.mp3');  // desing mortar mau jatuh
-export const sfxTankMG = new Audio('assets/sounds/boss-tank/tank-machine-gun.mp3');            // rentetan MG tank
-export const sfxTankMortar = new Audio('assets/sounds/boss-tank/tank-mortar-shot.mp3');        // tembakan mortar tank
-export const sfxTankMove = new Audio('assets/sounds/boss-tank/tank-moving.mp3');               // tank bergerak (LOOP)
-export const sfxTankTurret = new Audio('assets/sounds/boss-tank/tank-turret-rotate.mp3');      // rotasi turret (LOOP)
-// Klip yang sebelumnya menganggur di disk, dipakai sejak 2026-07-27 oleh cutscene
-// pembuka SURVIVAL: derap "mesin mendarat" saat pasukan robot melompati pagar taman.
-export const sfxRobotSpawn = new Audio('assets/sounds/robot-spawn.mp3');
+// reach = jarak (unit) saat kerasnya tinggal separuh; gap = jeda minimum bunyi
+// yang sama; jit = acak nada; send = porsi gema ruangan.
+const synth = (id, o = {}) => ({ id, src: 'synth:' + id, ...o });
+const gun = (id, o) => synth('gun.' + id, { reach: 210, ...o });
+const boom = (id, o) => synth('boom.' + id, { reach: 400, gap: 0.045, ...o });
+const bot = (id, o) => synth('robot.' + id, { reach: 120, ...o });
+const ui = (id, o) => synth('ui.' + id, { send: 0, jit: 0, ...o });
+const body = (id, o) => synth('ui.' + id, { reach: 120, ...o });
+const motor = (id, o) => synth('engine.' + id, { reach: 150, ...o });
 
-// ----- PINTU + KERETA (2026-08-07, permintaan user) -----
-// SATU pasang klip pintu dipakai SELURUH pintu di stage mana pun (stage 1-3,
-// pintu blast stage 3, pintu stasiun stage 5, pintu stage 6): `door-open` saat
-// daun mulai bergerak membuka, `door-closed` saat ia mendarat tertutup.
-// Pemicunya terpusat di `campaign/utility/doors.js` -> playDoorSFX.
-export const sfxDoorOpen = new Audio('assets/sounds/door-open.mp3');
-export const sfxDoorClose = new Audio('assets/sounds/door-closed.mp3');
-// Kereta berjalan (LOOP) — menggantikan pinjaman sfxTankMove di Stage 5.
-export const sfxTrain = new Audio('assets/sounds/train-sound.mp3');
+// ----- senjata pemain: tiap senjata dan bentuk Charlie-nya punya letusan sendiri -----
+export const sfxPistol = gun('pistol'), sfxPistolHeavy = gun('pistol3');
+export const sfxShoot = gun('rifle', { gap: 0.02 }), sfxGatling = gun('rifle3', { gap: 0.02 });
+export const sfxShotgun = gun('shotgun'), sfxShotgunHeavy = gun('shotgun3');
+export const sfxLauncherShot = gun('launcher'), sfxRocketShot = gun('rocket');
+export const sfxEmpty = gun('dry', { send: 0.4 });
+export const sfxShell = gun('shell', { gap: 0.05, jit: 0.08 }), sfxShellBig = gun('shellBig', { gap: 0.08, jit: 0.08 });
+export const sfxMeleeSwing = gun('slash'), sfxMeleeHit = gun('slashHit');
+export const SHOT_SFX = { pistol: [sfxPistol, sfxPistolHeavy], rifle: [sfxShoot, sfxGatling], shotgun: [sfxShotgun, sfxShotgunHeavy], launcher: [sfxLauncherShot, sfxRocketShot] };
+export const DRAW_SFX = { pistol: gun('drawPistol'), rifle: gun('drawRifle'), shotgun: gun('drawShotgun'), launcher: gun('drawLauncher') };
+// ----- senjata musuh -----
+export const sfxRobotShot = gun('boltB', { reach: 170 }), sfxRobotShotHeavy = gun('boltA', { reach: 210 });
+export const sfxTurretShot = gun('turret'), sfxTankMG = gun('heavyMG'), sfxChainMG = gun('chainMG', { gap: 0.09 });
+export const sfxTankCannon = gun('cannon', { reach: 420 }), sfxGunshipCannon = gun('gunshipCannon', { reach: 380 }), sfxEnergyCannon = gun('energyCannon', { reach: 400 });
+export const sfxTankMortar = gun('mortar', { reach: 360 }), sfxTankIncoming = gun('incoming', { reach: 330 });
+export const sfxMissile = gun('missile', { reach: 300 }), sfxRail = gun('rail', { reach: 300 }), sfxEnergySlash = gun('energySlash', { reach: 260 });
+export const sfxJetGun = gun('jetGun', { send: 0 }), sfxOrb = gun('orb', { gap: 0.05, send: 0 });
+// ----- ledakan & benturan -----
+export const sfxExplode = boom('grenade'), sfxRocketExplode = boom('rocketBlast'), sfxBarrelExplode = boom('barrel');
+export const sfxTankBlast = boom('shell'), sfxVehicleExplode = boom('vehicle'), sfxTankExplode = boom('mega', { reach: 700, gap: 0.12 });
+export const sfxAirPop = boom('air', { send: 0 }), sfxBomb = boom('bomb', { send: 0 });
+export const sfxCollapse = boom('collapse'), sfxSlam = boom('slam');
+export const sfxCrateBreak = boom('crate', { reach: 160 });
+export const sfxHitConcrete = boom('hitConcrete', { reach: 110, gap: 0.05, jit: 0.1 }), sfxHitMetal = boom('hitMetal', { reach: 150, gap: 0.04, jit: 0.08 });
+// ----- robot -----
+export const ROBOT_STEP_SFX = { C: bot('stepC', { jit: 0.08 }), B: bot('stepB', { jit: 0.08 }), A: bot('stepA', { jit: 0.07, reach: 150 }) };
+export const sfxStomp = bot('stompHeavy', { reach: 320, jit: 0.06 }), sfxLanding = bot('landing', { reach: 420 });
+export const sfxRobotAlert = bot('alert', { gap: 0.35, jit: 0.1 }), sfxRobotWindup = bot('windup'), sfxRobotBite = bot('claw');
+export const sfxRobotDeath = bot('death', { gap: 0.06, jit: 0.1, reach: 170 }), sfxRobotShatter = bot('shatter', { gap: 0.09, jit: 0.1, reach: 170 }), sfxRobotSliced = bot('sliced');
+export const sfxRobotSpawn = bot('spawn', { gap: 0.12, reach: 190 }), sfxClamp = bot('clamp', { reach: 230 }), sfxPowerUp = bot('powerUp', { reach: 230 });
+export const sfxRoar = bot('roar', { reach: 500 }), sfxZap = bot('zap', { reach: 190, gap: 0.08 });
+// ----- tubuh pemain -----
+export const STEP_SFX = Object.fromEntries(['Concrete', 'Asphalt', 'Grass', 'Dirt', 'Metal'].map(k => [k.toLowerCase(), body('step' + k, { jit: 0.07 })]));
+export const sfxFootstep = STEP_SFX.concrete;
+export const sfxRoll = body('roll'), sfxLand = body('land'), sfxHit = body('hurt', { gap: 0.3, jit: 0.05 }), sfxArmorHit = body('armorHit', { gap: 0.06 }), sfxArmorBreak = body('armorBreak');
+export const sfxDeathHit = body('deathHit', { jit: 0 }), sfxDeathVoice = body('deathVoice'), sfxBodyFall = body('bodyFall');
+export const sfxHeal = ui('heal'), sfxPickup = ui('coin', { gap: 0.05 }), sfxAmmo = ui('ammo'), sfxMedkit = ui('medkit'), sfxBombPickup = ui('bombPickup');
+// ----- antarmuka & puzzle -----
+export const sfxPurchase = ui('purchase'), sfxHover = ui('uiHover', { gap: 0.05 }), sfxClick = ui('uiClick'), sfxBack = ui('uiBack');
+export const sfxSwitch = ui('tile', { jit: 0.02 }), sfxLink = ui('link'), sfxReject = ui('reject'), sfxSuccess = ui('success'), sfxAlarm = ui('alarm'), sfxRadio = ui('radioOn', { gap: 0.4 });
+// ----- mesin sekali putar -----
+export const sfxGenStart = body('genStart', { reach: 200, jit: 0 }), sfxTurbineStart = body('turbineStart', { reach: 260, jit: 0 });
+export const sfxAirBrake = body('airBrake', { reach: 200 }), sfxRamp = body('ramp', { reach: 240 }), sfxHorn = body('horn', { reach: 600, jit: 0 });
+// SATU pasang bunyi pintu dipakai SELURUH pintu di stage mana pun. Pemicunya
+// terpusat di `campaign/utility/doors.js` -> playDoorSFX.
+export const sfxDoorOpen = body('doorOpen', { reach: 160 }), sfxDoorClose = body('doorClose', { reach: 160 });
+
+// ----- mesin menyala (dipanggil tiap frame lewat hum) -----
+export const engGenerator = motor('generator', { reach: 90 }), engTankIdle = motor('tankIdle', { reach: 260 }), engTankMove = motor('tankMove', { reach: 320 }), engTurret = motor('turret'), engGatling = motor('gatlingSpin');
+export const engLtv = motor('ltv'), engPickup = motor('pickup', { reach: 170 }), engTruck = motor('truck', { reach: 200 }), engChassis = motor('chassis', { reach: 320 });
+export const engTrain = motor('train'), engLoco = motor('loco', { reach: 260 }), engHeli = motor('heli', { reach: 260 }), engGunship = motor('gunship', { reach: 300 });
+export const engFanIdle = motor('fanIdle', { reach: 170 }), engFanThrust = motor('fanThrust', { reach: 420 }), engJet = motor('jet'), engBomber = motor('bomber', { reach: 600 }), engGaruda = motor('garuda', { reach: 280 }), engDrone = motor('drone', { reach: 260 });
+export const engPump = motor('pump', { reach: 110 }), engFabricator = motor('fabricator', { reach: 100 }), engLift = motor('elevator', { reach: 90 }), engHydraulic = motor('hydraulic', { reach: 170 });
+export const engWarden = motor('warden', { reach: 220 }), engWhirl = motor('whirl', { reach: 260 }), engReactor = motor('reactor', { reach: 260 }), engElectric = motor('electric', { reach: 150 }), engFire = motor('fire', { reach: 110 });
+export const AIR = Object.fromEntries(['Interior', 'Server', 'City', 'Wind', 'Forest', 'Port', 'Rain'].map(k => [k.toLowerCase(), motor('air' + k)]));
 
 // ----- MUSIK LATAR (DIROMBAK 2026-07-19, permintaan user): 3 KONTEKS -----
 // 1. MENU  (bg-music-main-menu): menyala di main menu. Untuk Campaign BARU,
@@ -162,193 +186,27 @@ export const musicDebug = () => curName;
 // Debug/uji: volume nyata track yang sedang menyala (-1 = tak ada musik).
 export const musicVolNow = () => curTrack ? curTrack.volume : -1;
 
-// ===== LOOP TANPA JEDA (2026-08-07, laporan user: "train-sound ada jedanya di
-// setiap pengulangan") ======================================================
-// AKAR MASALAH: `<audio loop>` mengulang SELURUH aliran hasil decode, TERMASUK
-// padding encoder MP3. `train-sound.mp3` (Lavc, 320 kbps) membawa 576 sampel
-// encoder delay + 1498 sampel padding = 2074 sampel ≈ 47 ms SENYAP di tiap
-// putaran — persis "jeda sepersekian detik" itu. Ini TIDAK bisa diperbaiki
-// dengan re-encode: padding melekat pada format MP3 itu sendiri.
-//
-// PERBAIKAN: klip yang terdaftar `GAPLESS_LOOPS` diputar lewat WEB AUDIO.
-// `decodeAudioData` menghasilkan PCM (dan sudah membuang padding bila browser
-// menghormati tag LAME/Info), lalu `AudioBufferSourceNode.loop` menyambungnya
-// SAMPEL-AKURAT tanpa jeda. `loopStart`/`loopEnd` dipotong sekali lagi ke sampel
-// non-senyap pertama/terakhir, jadi senyap sisa — baik dari codec maupun yang
-// memang ada di rekaman — ikut hilang.
-//
-// Handle-nya sengaja MENIRU permukaan HTMLAudioElement yang benar-benar dipakai
-// pemanggil (`volume`, `playbackRate`, `pause()`, `currentTime`, `src`) supaya
-// SELURUH call-site lama tidak berubah sebaris pun. Bila Web Audio tak tersedia,
-// buffer belum siap, atau klipnya tidak terdaftar, ia jatuh mulus ke klon
-// `<audio>` lama — perilakunya identik, hanya jedanya kembali ada.
-//
-// CATATAN CAKUPAN: daftarnya sengaja HANYA kereta. Loop heli/tank membawa
-// padding yang sama, tetapi tiga call-site menyetel `playbackRate` pada mereka
-// (stage7 1.55, stage8 1.65/1.18) — `<audio>` mempertahankan pitch saat
-// dipercepat, `AudioBufferSourceNode` TIDAK. Memindahkannya akan mengubah
-// karakter suara yang tidak diminta; tambahkan ke daftar ini bila memang mau.
-const GAPLESS_LOOPS = [sfxTrain];
-const SILENCE_TH = 3e-4;                 // ~-70 dBFS: buang padding, jangan makan fade
-let audioCtx = null;                     // hanya di-set bila BERHASIL dibuat
-const loopBuffers = new Map();           // src -> AudioBuffer
-const loopTrims = new Map();             // src -> { start, end } detik
+// ----- PEMUTARAN SFX -----
+// at = posisi dunia {x, z} (keras, kiri/kanan, dan redupnya dihitung dari titik yang
+// dilihat kamera); tanpa `at` bunyinya tepat di tengah. rate = kecepatan/nada.
+const level = vol => Math.min(1, vol * (sfxVol / SFX_BASE));   // relatif SFX_BASE, ikut slider Settings
+export function playSFX(sfx, vol = 0.7, at = null, rate = 1) { return play(sfx, level(vol), at, rate); }
+// Mesin & suasana: panggil TIAP FRAME selama sumbernya hidup. Begitu tidak dipanggil
+// lagi (jeda, mati, ganti stage) ia padam sendiri, jadi tak ada loop yang tertinggal.
+export function hum(key, sfx, at, vol = 0.7, rate = 1) { humLoop(key, sfx, at, level(vol), rate); }
+// Loop yang dipegang pemanggil (jarang perlu; utamakan hum).
+export function playLoopSFX(sfx, vol = 0.5) { return sfx ? playLoop(sfx, level(vol)) : silentVoice('', 0, true); }
+export function stopLoopSFX(n) { if (n) n.pause(0.12); }
 
-// Sengaja TIDAK memoize kegagalan: percobaan pertama bisa jatuh sebelum browser
-// mengizinkan AudioContext (kebijakan autoplay), dan panggilan berikutnya harus
-// tetap bisa berhasil — memoize `false` akan mematikan jalur gapless selamanya.
-function ensureAudioCtx() {
-    if (audioCtx) return audioCtx;
-    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!AC) return false;
-    try { audioCtx = new AC(); } catch (e) { return false; }
-    return audioCtx;
-}
-
-// Cari sampel non-senyap pertama & terakhir di SELURUH channel.
-export function trimSilenceRange(buf) {
-    const n = buf.length, sr = buf.sampleRate || 44100;
-    let first = n, last = -1;
-    for (let c = 0; c < buf.numberOfChannels; c++) {
-        const d = buf.getChannelData(c);
-        let i = 0; while (i < n && Math.abs(d[i]) < SILENCE_TH) i++;
-        let j = n - 1; while (j > i && Math.abs(d[j]) < SILENCE_TH) j--;
-        if (i < first) first = i;
-        if (j > last) last = j;
-    }
-    if (last <= first) return { start: 0, end: n / sr };   // seluruhnya senyap: jangan potong
-    return { start: first / sr, end: (last + 1) / sr };
-}
-
-// Dipanggil preloadAllSFX (layar loading, sesudah klik pilih mode = user
-// activation) supaya buffer sudah siap sebelum gameplay pertama memakainya.
-export function primeGaplessLoops() {
-    const ctx = ensureAudioCtx();
-    if (!ctx || typeof fetch !== 'function') return false;
-    for (const clip of GAPLESS_LOOPS) {
-        const src = clip && clip.src;
-        if (!src || loopBuffers.has(src)) continue;
-        loopBuffers.set(src, null);                        // tandai "sedang diambil"
-        fetch(src)
-            .then(r => r.arrayBuffer())
-            .then(ab => ctx.decodeAudioData(ab))
-            .then(buf => { loopBuffers.set(src, buf); loopTrims.set(src, trimSilenceRange(buf)); })
-            .catch(() => { loopBuffers.delete(src); });     // gagal: tetap pakai <audio>
-    }
-    return true;
-}
-
-// Handle Web Audio yang berperilaku seperti node <audio> bagi pemanggil.
-function gaplessHandle(node, gain, src) {
-    return {
-        src, gapless: true, loop: true, paused: false, currentTime: 0,
-        get volume() { return gain.gain.value; },
-        set volume(v) { try { gain.gain.value = Math.max(0, Math.min(1, v)); } catch (e) { } },
-        get playbackRate() { return node.playbackRate.value; },
-        set playbackRate(r) { try { node.playbackRate.value = r; } catch (e) { } },
-        pause() {
-            if (this.paused) return;
-            this.paused = true;
-            try { node.stop(); } catch (e) { }
-            try { node.disconnect(); gain.disconnect(); } catch (e) { }
-        },
-    };
-}
-
-// ----- SFX LOOPING (2026-07-19): heli terbang / tank bergerak / turret berputar.
-// Node clone KHUSUS di luar pool playSFX (pool me-reuse node round-robin — node
-// ber-loop yang tertinggal di pool bisa terputar ulang tak berujung). Pemanggil
-// menyimpan node & menghentikannya lewat stopLoopSFX. -----
-export function playLoopSFX(sfx, vol = 0.5) {
-    const v = Math.min(1, vol * (sfxVol / SFX_BASE));   // relatif SFX_BASE, ikut slider Settings
-    const ctx = audioCtx, buf = ctx && sfx && loopBuffers.get(sfx.src);
-    if (ctx && buf) {
-        try {
-            if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => { });
-            const node = ctx.createBufferSource();
-            node.buffer = buf; node.loop = true;
-            const t = loopTrims.get(sfx.src);
-            if (t) { node.loopStart = t.start; node.loopEnd = t.end; }
-            const gain = ctx.createGain();
-            gain.gain.value = v;
-            node.connect(gain); gain.connect(ctx.destination);
-            node.start(0, t ? t.start : 0);
-            return gaplessHandle(node, gain, sfx.src);
-        } catch (e) { /* apa pun yang gagal: jatuh ke elemen <audio> di bawah */ }
-    }
-    const n = sfx.cloneNode(true);
-    n.loop = true;
-    n.volume = v;
-    n.play().catch(() => { });
-    return n;
-}
-export function stopLoopSFX(n) {
-    if (!n) return;
-    try { n.pause(); n.currentTime = 0; } catch (e) { }
-}
-
-// Debug/uji: status jalur loop tanpa jeda.
-export const gaplessLoopDebug = () => ({
-    ctx: !!audioCtx,
-    registered: GAPLESS_LOOPS.map(c => c && c.src),
-    ready: [...loopBuffers.entries()].filter(([, b]) => !!b).map(([s]) => s),
-    trims: [...loopTrims.entries()].map(([src, t]) => ({ src, ...t })),
-});
-
-// Pramuat semua klip (dipanggil layar loading pra-game, core/preload.js).
-// Dua tahap — load() saja TIDAK cukup (hanya fetch, decode tetap terjadi di
-// play pertama, dan pipa audio OS baru hidup saat SESUATU benar-benar diputar;
-// itulah sisa "jeda" saat equip granat pertama = play perdana sfxSwitch):
-// 1) load() elemen asli -> fetch file ke cache;
-// 2) PRIME: putar tiap klip sekali dgn volume 0 lewat pool playSFX yang asli
-//    (klik pilih mode = sticky user activation, play() diizinkan) -> node pool
-//    pertama terbentuk, decoder terinisialisasi, dan perangkat audio menyala —
-//    semua saat layar loading, bukan di tengah aksi. Node dihentikan sesaat
-//    kemudian; klip panjang tidak sempat terdengar (volume 0).
+// Dipanggil saat menu tampil dan sekali lagi oleh layar loading (idempoten):
+// sintesis berjalan di worker, jadi bunyinya siap sebelum gameplay pertama.
 export function preloadAllSFX() {
-    const all = [sfxShoot, sfxShotgun, sfxEmpty, sfxSwitch, sfxExplode, sfxHit,
-        sfxPistol, sfxPickup, sfxPurchase, sfxMelee, sfxThrow, sfxNadeRoll,
-        sfxRobotBite, sfxFootstep, sfxRobotStep, sfxRobotSpawn,
-        sfxLauncherShot, sfxRocketShot, sfxRocketExplode, sfxHeal,
-        sfxMeleeSwing, sfxMeleeHit, sfxRobotShot, sfxHeli,
-        sfxTankExplode, sfxTankBlast, sfxTankIncoming, sfxTankMG,
-        sfxTankMortar, sfxTankMove, sfxTankTurret,
-        sfxDoorOpen, sfxDoorClose, sfxTrain];
-    all.forEach(a => { try { a.load(); } catch (e) { /* klip hilang: abaikan */ } });
-    // Musik latar (4 track): fetch dini, TANPA prime (loop — jangan sampai terdengar).
-    // Jangan panggil load() pada track yang SEDANG bermain: browser akan
-    // menginterupsi playback-nya. Ini penting saat musik menu dipertahankan
-    // sepanjang loading Campaign baru menuju prolog.
+    primeSounds();
+    // Musik latar (4 track): fetch dini. Jangan panggil load() pada track yang
+    // SEDANG bermain: browser akan menginterupsi playback-nya. Ini penting saat
+    // musik menu dipertahankan sepanjang loading Campaign baru menuju prolog.
     for (const m of [bgMusic, bgMusicAlt, bgMusicMenu, bgMusicBoss]) {
         if (m === curTrack) continue;
         try { m.load(); } catch (e) { }
     }
-    all.forEach(a => {
-        try {
-            const n = playSFX(a, 0);
-            setTimeout(() => { try { n.pause(); n.currentTime = 0; } catch (e) { } }, 400);
-        } catch (e) { /* autoplay ditolak: prime dilewati, game tetap jalan */ }
-    });
-    // Decode buffer loop TANPA JEDA di sini juga: klik pilih mode sudah memberi
-    // user activation, jadi AudioContext boleh dibuat, dan buffernya siap jauh
-    // sebelum gameplay pertama memakainya.
-    try { primeGaplessLoops(); } catch (e) { /* tanpa Web Audio: tetap <audio> */ }
-}
-
-// Pool kecil per-klip: hindari cloneNode (alokasi + GC) di tiap tembakan.
-const sfxPool = new Map();
-export function playSFX(sfx, vol = 0.7) {
-    let pool = sfxPool.get(sfx);
-    if (!pool) { pool = { nodes: [], next: 0 }; sfxPool.set(sfx, pool); }
-    let node;
-    if (pool.nodes.length < 8) {
-        node = sfx.cloneNode(true);
-        pool.nodes.push(node);
-    } else {
-        node = pool.nodes[pool.next++ % pool.nodes.length];
-        node.currentTime = 0;
-    }
-    node.volume = Math.min(1, vol * (sfxVol / SFX_BASE));   // relatif SFX_BASE, ikut slider Settings
-    node.play().catch(() => { });
-    return node;   // dikembalikan agar pemanggil bisa menghentikannya (mis. reload dibatalkan)
 }

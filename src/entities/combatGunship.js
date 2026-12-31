@@ -38,8 +38,8 @@ import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import { makeTexture } from '../utils/textures.js';
 import {
-    playSFX, sfxTankMG, sfxTankMortar, sfxTankBlast,
-    sfxRocketShot, sfxRocketExplode, sfxTankExplode,
+    playSFX, hum, sfxChainMG, sfxGunshipCannon, sfxMissile, sfxTankBlast,
+    sfxRocketExplode, sfxTankExplode, engGunship, engGatling, engFire,
 } from '../utils/sfx.js';
 import { batchRig } from '../utils/rigBatch.js';
 
@@ -504,7 +504,7 @@ function fireMG(g, ctx) {
         life: CFG.robot.rangedBulletLife, dmg: C.mgDamage, monasDmg: 0,
         px: sx, py: sy, pz: sz, source: 'gunship',
     });
-    p.muzzleFlash.material.opacity = 1; playSFX(sfxTankMG, 0.5);
+    p.muzzleFlash.material.opacity = 1; playSFX(sfxChainMG, 0.55, _wp);
 }
 
 function fireCannon(g, ctx) {
@@ -523,7 +523,7 @@ function fireCannon(g, ctx) {
     const k = 1 / Math.max(1e-6, Math.abs(dx));
     s.vx = dx * k; s.vy = dy * k; s.vz = dz * k;
     p.muzzleFlash.material.opacity = 1;
-    playSFX(sfxTankMortar, 0.75); addCamShake(1.8);
+    playSFX(sfxGunshipCannon, 0.75, _wp); addCamShake(1.8);
 }
 
 function fireMissile(g) {
@@ -538,7 +538,7 @@ function fireMissile(g) {
     const rail = p.missileRails[slot % p.missileRails.length];
     rail.getWorldPosition(_wp);
     m.mesh.position.copy(_wp);
-    playSFX(sfxRocketShot, 0.75);
+    playSFX(sfxMissile, 0.75, _wp);
 }
 
 function updateAttacks(g, dt, ctx) {
@@ -710,6 +710,8 @@ function updateDeath(g, dt) {
     p.group.rotation.x += dt * 0.55; p.group.rotation.z += dt * 0.42;
     p.group.position.y -= dt * (4 + 30 * k); p.group.position.x += dt * 26;
     p.group.position.z += dt * 58;
+    hum('gunship', engGunship, p.group.position, 0.75 * (1 - k), 1 - 0.55 * k);
+    hum('gunship-fire', engFire, p.group.position, 0.7);
     if (g.deathT < 2.8 && Math.floor(g.deathT * 7) !== Math.floor((g.deathT - dt) * 7)) {
         spawnGroundPuff(p.group.position.x, p.group.position.z, 0x4a4640, 4 + k * 5, p.group.position.y);
         spawnGibs(p.group.position.x, p.group.position.y, p.group.position.z,
@@ -775,6 +777,9 @@ export function updateCombatGunship(g, dt, ctx = {}) {
     p.materials.warn.emissiveIntensity = EMISSIVE_MAX * clamp(warnBase, 0, 1);
 
     p.muzzleFlash.material.opacity *= Math.max(0, 1 - dt * 18);
+    // Turbin kembar meraung lebih tinggi saat menyerang; laras gatling terdengar berputar.
+    hum('gunship', engGunship, p.group.position, 0.75, 0.96 + heat * 0.08 + drift * 0.03);
+    if (g.gatSpin > 1.5) hum('gunship-gat', engGatling, p.group.position, 0.4 * g.gatSpin / 26, 0.5 + 0.5 * g.gatSpin / 26);
     if (g.hitT > 0) {
         g.hitT = Math.max(0, g.hitT - dt * 4);
         p.materials.sensor.emissiveIntensity = EMISSIVE_MAX * (0.45 + g.hitT * 0.5);

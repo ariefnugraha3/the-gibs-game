@@ -28,7 +28,7 @@ import { activeScene, setScene, resumeScene } from '../../../core/sceneManager.j
 import { requestLock } from '../../../core/input.js';
 import { blocker } from '../../../core/dom.js';
 import { clearMoveTarget } from '../../../entities/player.js';
-import { playSFX, sfxSwitch, sfxPurchase, sfxEmpty, sfxRobotSpawn } from '../../../utils/sfx.js';
+import { playSFX, sfxSwitch, sfxSuccess, sfxReject, sfxAlarm } from '../../../utils/sfx.js';
 import { stage1Scene } from '../stages/stage1/index.js';   // hanya utk restartScene (circular aman: dipakai DI DALAM fungsi)
 
 // Arah: 0=N (atas), 1=E (kanan), 2=S (bawah), 3=W (kiri); bit = 1<<d.
@@ -346,7 +346,7 @@ export function hackRotate(i, dir = 1) {
 function win() {
     phase = 'won';
     stopTick();
-    playSFX(sfxPurchase);
+    playSFX(sfxSuccess);
     banner('ACCESS GRANTED', 'ok');
     finishTimer = setTimeout(() => finish('ok'), FINISH_MS);
 }
@@ -356,8 +356,8 @@ function win() {
 function lose() {
     phase = 'lost';
     stopTick();
-    playSFX(sfxEmpty);
-    playSFX(sfxRobotSpawn, 0.9);   // dengung alarm = suara robot dilepas (aset yang sudah ada)
+    playSFX(sfxReject);
+    playSFX(sfxAlarm);
     banner('ALARM TRIGGERED / LOCKED OUT', 'bad');
     finishTimer = setTimeout(() => finish('fail'), ALARM_MS);
 }

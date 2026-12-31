@@ -5,6 +5,7 @@
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
 import { batchRig } from '../utils/rigBatch.js';
+import { hum, engPickup } from '../utils/sfx.js';
 
 // Carrier juga harus muat di lajur 2,5 m. Sedikit lebih lebar dari GRD LTV-45
 // untuk ruang tiga rider, tetapi masih menyisakan clearance terhadap marka.
@@ -134,6 +135,7 @@ export function resetEnemyPickupVisual(pickup) {
     pickup.materials.glass.emissiveIntensity = 0.08;
 }
 
+let pickupSerial = 0;
 export function updateEnemyPickupVisual(pickup, dt, state = {}) {
     if (!pickup) return;
     pickup.active = state.active == null ? pickup.active : !!state.active;
@@ -150,6 +152,10 @@ export function updateEnemyPickupVisual(pickup, dt, state = {}) {
     } else {
         pickup.group.rotation.x *= Math.max(0, 1 - dt * 6);
         pickup.group.rotation.z *= Math.max(0, 1 - dt * 6);
+    }
+    if (!pickup.wreck) {
+        pickup.humKey ??= 'pickup-' + pickupSerial++;
+        hum(pickup.humKey, engPickup, pickup.group.position, 0.5, 0.75 + Math.min(0.5, pickup.speed / 220));
     }
     // Bangkai berkeping-keping tidak memutar bannya lagi — rodanya sudah
     // terlepas dari as-nya.

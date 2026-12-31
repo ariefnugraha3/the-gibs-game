@@ -8,7 +8,7 @@ import { activeScene, setScene, resumeScene } from '../../../core/sceneManager.j
 import { requestLock } from '../../../core/input.js';
 import { blocker } from '../../../core/dom.js';
 import { clearMoveTarget } from '../../../entities/player.js';
-import { playSFX, sfxSwitch, sfxPurchase, sfxEmpty, sfxRobotSpawn } from '../../../utils/sfx.js';
+import { playSFX, sfxLink, sfxSuccess, sfxReject, sfxAlarm } from '../../../utils/sfx.js';
 import { stage1Scene } from '../stages/stage1/index.js';
 
 const FINISH_MS = 850;
@@ -207,7 +207,7 @@ function win() {
     if (phase !== 'play') return;
     phase = 'won';
     stopTick();
-    playSFX(sfxPurchase);
+    playSFX(sfxSuccess);
     showBanner('SIGNAL CAPTURED', 'ok');
     finishTimer = setTimeout(() => finish('ok'), FINISH_MS);
 }
@@ -216,8 +216,8 @@ function lose() {
     if (phase !== 'play') return;
     phase = 'lost';
     stopTick();
-    playSFX(sfxEmpty);
-    playSFX(sfxRobotSpawn, 0.9);
+    playSFX(sfxReject);
+    playSFX(sfxAlarm);
     showBanner('TRACE LOST - ALARM TRIGGERED', 'bad');
     finishTimer = setTimeout(() => finish('fail'), ALARM_MS);
 }
@@ -227,10 +227,10 @@ export function signalLock() {
     const result = lockSignalGame(game);
     if (result === 'none') return false;
     if (result === 'miss') {
-        playSFX(sfxEmpty, 0.65);
+        playSFX(sfxReject);
         showBanner('CAPTURE MISSED - CARRIER REVERSED', 'bad');
     } else {
-        playSFX(sfxSwitch, 0.7);
+        playSFX(sfxLink);
         showBanner(subText, '');
     }
     const focused = document.activeElement;

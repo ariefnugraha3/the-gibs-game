@@ -131,7 +131,7 @@ function launch() {
     m.marker.visible = true; m.marker.scale.setScalar(1);
     m.lock.position.set(m.targetX, GROUND_Y + .46, m.targetZ);
     m.lock.visible = false; m.lock.scale.setScalar(1);
-    playSFX(sfxTankMortar, .68);
+    playSFX(sfxTankMortar, .7, m.shell.position);
     spawnGroundPuff(sx, sz, PAL.concrete, 4, sy);
     return true;
 }
@@ -202,7 +202,7 @@ export function updateStage11ForestMortar(dt, context = {}) {
             m.shell.quaternion.setFromUnitVectors(MORTAR_UP, shellVel);
         }
         if (m.tLeft <= C.incomingSec && !m.snd)
-            m.snd = playSFX(sfxTankIncoming, .62);
+            m.snd = playSFX(sfxTankIncoming, .7, m.shell.position);
         if ((m.vy < 0 && m.shell.position.y <= LAND_Y) || m.life <= 0)
             detonate(m);
     }

@@ -109,7 +109,7 @@ import {
     buildMachineBay, resetMachineBay, poseMachineBay, deploySpin, killMachineBay,
     deployPhaseAt, deployActSecs, deployTotalSec, machineBayDebug, MACHINE_SINK,
 } from './machineDeploy.js';
-import { playSFX, sfxRobotSpawn, sfxExplode } from '../../../../utils/sfx.js';
+import { playSFX, hum, engHydraulic, sfxClamp, sfxRamp, sfxSlam, sfxAlarm, sfxPowerUp } from '../../../../utils/sfx.js';
 import { buildStairwellUp, stairwellUpFootprint } from '../../utility/stairwell.js';
 import { buildLiftBank } from '../../utility/lift.js';
 import { buildCampaignCityscape, enterCityEnv } from '../../utility/cityscape.js';
@@ -1083,33 +1083,33 @@ function s3MachineSolid(m, on) {
 // pertama; hanya dia yang berhak menulis ke HUD supaya pesannya tak dobel.
 function s3DeployBeat(m, phase, lead) {
     if (phase === 'warn') {
-        s3DeploySFX(m, sfxRobotSpawn, 0.55);
+        s3DeploySFX(m, sfxAlarm, 0.55);
         s3DeployShake(m, 2.4);
         s3BayPuffs(m, PAL.amberDim, 5, 4);
         // Player biasanya masih di ruangan lain melawan gelombang hack terakhir:
         // tanpa baris ini, guncangan + alarm dari lantai pabrik tak punya sebab.
         if (lead) showStageMsg('WARNING — FABRICATION BAYS UNSEALING UNDER THE FACTORY FLOOR', 4200);
     } else if (phase === 'hatch') {
-        s3DeploySFX(m, sfxExplode, 0.3);
+        s3DeploySFX(m, sfxRamp, 0.7);
         s3DeployShake(m, 5.5);
         s3BayPuffs(m, PAL.concrete, 9, 6);
         spawnBloodBurst(m.cx, 3, m.cz, 0, 0, 8, 0.7, 6.283, PAL.amberDim);
     } else if (phase === 'rise') {
         // Mesin mulai menembus lantai → ia TERLIHAT, jadi ia MENGHALANGI lagi.
         s3MachineSolid(m, true);
-        s3DeploySFX(m, sfxRobotSpawn, 0.8);
+        s3DeploySFX(m, sfxSlam, 0.6);
         s3DeployShake(m, 7.5);
         spawnGroundPuff(m.cx, m.cz, PAL.tech, 17, 1);
         spawnBloodBurst(m.cx, 5, m.cz, 0, 0, 12, 1.05, 6.283, PAL.tech);
         if (lead) showStageMsg('ASSEMBLY RIGS RISING — clear the bay platforms!', 4000);
     } else if (phase === 'lock') {
-        s3DeploySFX(m, sfxExplode, 0.45);
+        s3DeploySFX(m, sfxClamp, 0.8);
         s3DeployShake(m, 11);
         s3BayPuffs(m, PAL.concrete, 12, 8);
         spawnBloodBurst(m.cx, 4, m.cz, 0, 0, 14, 1.2, 6.283, PAL.hazard);
     } else if (phase === 'online') {
         m.deployed = true;
-        s3DeploySFX(m, sfxRobotSpawn, 0.9);
+        s3DeploySFX(m, sfxPowerUp, 0.8);
         s3DeployShake(m, 4);
         spawnGroundPuff(m.cx, m.cz, PAL.tech, 22, 1.2);
         spawnBloodBurst(m.cx, 9, m.cz, 0, 0, 16, 1.1, 6.283, PAL.tech);
@@ -1404,6 +1404,7 @@ export const stage3Scene = {
             if (m.hitT > 0) m.hitT = Math.max(0, m.hitT - dt * 6);
             const live = m.deployPhase === 'rise' || m.deployPhase === 'lock'
                 || m.deployPhase === 'online' || m.deployed;
+            if (m.deployPhase === 'rise') hum(m.rig, engHydraulic, { x: m.cx, z: m.cz }, 0.8, 0.9);
             updateSpawnMachine(m.rig, dt, live, m.hitT);
         }
     },

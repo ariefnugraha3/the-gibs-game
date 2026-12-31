@@ -37,6 +37,7 @@ import { player, robots, _v3, keys, setCinematicActive } from '../../../../core/
 import { scene, camera } from '../../../../core/renderer.js';
 import { makeTexture, speckle } from '../../../../utils/textures.js';
 import { rand } from '../../../../utils/math.js';
+import { hum, playSFX, sfxGenStart, engGenerator, engLift } from '../../../../utils/sfx.js';
 import { slideWalk, resolveBlockers, blockersGroundHeight, makeBlockerIndex } from '../../../../utils/collision.js';
 import { makeNavGrid } from '../../../../utils/pathfind.js';
 import { addMergedStatic } from '../../../../utils/meshBatch.js';
@@ -1105,7 +1106,7 @@ export const stage2Scene = {
                     onSuccess: () => {
                         // Selesai: lift BERDAYA. Bala bantuan datang tapi player TIDAK
                         // wajib membunuh semua (2026-07-21, permintaan user) — 'done'.
-                        s2Phase = 'done';
+                        s2Phase = 'done'; playSFX(sfxGenStart, 0.8);
                         s2Installed = REPAIR_PARTS.length;
                         spawnWave2();
                         queueS2Dialogue('generatorRestored');
@@ -1126,6 +1127,10 @@ export const stage2Scene = {
         for (const cmp of s2Components) if (cmp.marker && cmp.marker.visible)
             cmp.mat.opacity = 0.24 + 0.18 * (0.5 + 0.5 * Math.sin(Date.now() * 0.005 + cmp.col));
 
+        if (s2Phase === 'done') {
+            if (s2GenPos) hum('generator', engGenerator, s2GenPos, 0.7);
+            if (s2LiftPos) hum('lift', engLift, s2LiftPos, 0.5);
+        }
         // LIFT: peringatan "belum berdaya" (sebelum generator dipulihkan)
         if (s2LiftPos && Math.hypot(px - s2LiftPos.x, pz - s2LiftPos.z) < s2.liftRange
             && s2Phase !== 'done' && Date.now() - s2LiftT > 4200) {

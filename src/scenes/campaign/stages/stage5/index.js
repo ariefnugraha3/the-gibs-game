@@ -27,7 +27,7 @@ import {
 } from './world.js';
 import {
     phase, complete, setPhase, setComplete, cine, cineCam, sub, enterSub, resetSub,
-    updateSubFade, updateDialogue, resetDialogue, cleanupCine, stopTrainLoop,
+    updateSubFade, updateDialogue, resetDialogue, cleanupCine, stopTrainLoop, trainSound,
     resetRide, rideT, routeK, resetEnemyTrain, enemyTrainDebug,
 } from './runtime.js';
 import { resetHighway, highwayDebug } from './highway.js';
@@ -138,12 +138,14 @@ export const stage5Scene = {
         updateSubFade();
         updateDialogue(dt);
         activeSub().updateMode(dt);
+        trainSound();
         updateUI();
     },
 
     playerCollide(pos, oldX, oldZ, feetY) { activeSub().playerCollide(pos, oldX, oldZ, feetY); },
     groundHeight(x, z, feetY) { return activeSub().groundHeight(x, z, feetY); },
     get camOffset() { return cine ? cineCam : null; },
+    get soundPlace() { return RIDE_PHASES.includes(phase) ? 'campaign-5-ride' : null; },
     bulletBlocked(b) { return activeSub().bulletBlocked(b); },
     blastBlocked(x0, z0, x1, z1, y = 0) { return activeSub().blastBlocked(x0, z0, x1, z1, y); },
     grenadeCollide(g, oldX, oldZ) { activeSub().grenadeCollide(g, oldX, oldZ); },

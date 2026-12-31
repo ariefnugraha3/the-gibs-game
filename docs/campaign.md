@@ -684,7 +684,7 @@ Measured on a standalone pool at `trainSpeed` 92: the old act is gone from the s
 | Shot | Camera (offset from focus) | What moves |
 | --- | --- | --- |
 | 1 | extreme close-up **in front of the locomotive**, `{40, −CAM_LOOK_DROP, 17}` off the **nose** | The train brakes to a dead stop over `stopSec`, then `stopTrainLoop()` kills the train sound. Brake sparks run while it is still rolling, and the terminal slides in with the ground. |
-| 2 | `{24, 30, 42}` on the boarding door — the departure shot's framing | The two door leaves slide open; one `door-open.mp3` through the shared rig. |
+| 2 | `{24, 30, 42}` on the boarding door — the departure shot's framing | The two door leaves slide open; one `sfxDoorOpen` through the shared rig. |
 | 3 | `{16, 40, 54}` on the midpoint of the walk | Gibran walks out of the car onto the arrival platform (the pivot moves, so the avatar plays its real step cycle). |
 | 4 | extreme close-up **in front of Gibran**, `{7, 19, 22}` | `arrivedCommand` / `arrivedGibran` type out with the radio pose; then the shot holds `endHoldSec` (3 s) before the stage closes. |
 

@@ -9,7 +9,8 @@ import { CFG } from '../core/config.js';
 import { player, keys, robots, setDodgeInvuln } from '../core/state.js';
 import { camera, SCREEN_UP, SCREEN_LEFT, addCamShake } from '../core/renderer.js';
 import { activeScene } from '../core/sceneManager.js';
-import { playSFX, sfxFootstep, sfxRobotStep, sfxMeleeSwing } from '../utils/sfx.js';
+import { playSFX, sfxRoll, sfxLand, ROBOT_STEP_SFX } from '../utils/sfx.js';
+import { stepSoundAt } from '../audio/places.js';
 import { spawnGroundPuff } from './effects.js';   // sirkular aman: dipakai di dalam fungsi
 import { staminaFill } from '../core/dom.js';
 import { medkitMode } from './weapons.js';
@@ -110,7 +111,7 @@ export function tryDodge() {
     // (2026-07-27 — gulingan lama tak berbunyi & tak berjejak sama sekali).
     const fy = camera.position.y - eyeHCur;
     spawnGroundPuff(camera.position.x, camera.position.z, 0xb8a58c, 4.5, fy + 0.5);
-    playSFX(sfxMeleeSwing, 0.32);
+    playSFX(sfxRoll);
 }
 
 // ===== Gerak klik-kanan "move to point" (kontrol top-down 2026-07-11) =====
@@ -189,7 +190,7 @@ export function updatePlayerMovement(dt, step) {
             // (kecil — dodge sering dipakai, jangan bikin pusing).
             const ly = camera.position.y - eyeHCur;
             spawnGroundPuff(camera.position.x, camera.position.z, 0xb8a58c, 5.5, ly + 0.6);
-            playSFX(sfxFootstep, 0.55);
+            playSFX(stepSoundAt(camera.position.x, camera.position.z));
             addCamShake(1.4);
         }
     } else {
@@ -268,7 +269,7 @@ export function updatePlayerMovement(dt, step) {
         newFeet = gH;
         player.vy = 0;
         player.onGround = true;
-        if (wasAirborne) playSFX(sfxFootstep, 0.55);   // bunyi mendarat setelah jatuh
+        if (wasAirborne) playSFX(sfxLand);   // bunyi mendarat setelah jatuh
     } else {
         player.onGround = false;
     }
@@ -280,16 +281,16 @@ export function updatePlayerMovement(dt, step) {
     if (player.onGround && moving && !dodgeActive) {
         footT -= dt;
         if (footT <= 0) {
-            playSFX(sfxFootstep, 0.4);
+            playSFX(stepSoundAt(camera.position.x, camera.position.z));
             footT = 0.42;   // irama langkah jalan (sprint dihapus)
         }
     } else {
         footT = 0.12;   // langkah pertama cepat terdengar saat mulai bergerak
     }
 
-    // Langkah robot: HEMAT PERFORMA — cuma SATU playSFX tiap ~0.55 dtk dari
-    // robot bergerak terdekat, volume mengecil dgn jarak. Cukup sebagai
-    // penanda "ada yang mendekat" tanpa membebani audio/CPU per robot.
+    // Langkah robot: HEMAT PERFORMA — satu hentakan tiap jeda singkat, dari robot
+    // terdekat yang kakinya SEDANG menapak. Kelasnya terdengar (C ringan, A berat)
+    // dan posisinya membuat kerumunan terdengar datang dari arahnya.
     // DISINKRONKAN KE KAKI MENDARAT (2026-07-28): dulu bunyinya dilepas tiap
     // 0,55 dtk apa pun pose kakinya, jadi tak pernah cocok dgn langkah yang
     // terlihat. Kini animasi (`animateRobotRig`) menyalakan `z.stepPulse` TEPAT
@@ -297,17 +298,19 @@ export function updatePlayerMovement(dt, step) {
     // Pemindaian tetap hemat: hanya berjalan setelah jeda minimum habis.
     zStepT -= dt;
     if (zStepT <= 0) {
-        let nd = 120, nz = null;   // radius dengar
+        let nd = 170, nz = null, near = false;   // radius dengar
         for (let zi = 0; zi < robots.length; zi++) {
             const zz = robots[zi];
             if (zz.state !== 'chasing' || zz.moving === false) continue;
             const d = Math.hypot(zz.mesh.position.x - camera.position.x, zz.mesh.position.z - camera.position.z);
-            if (d < nd) { nd = d; nz = zz; }
+            if (d > 170) continue;
+            near = true;
+            if (zz.stepPulse > 0.6 && d < nd) { nd = d; nz = zz; }
         }
-        if (nz && nz.stepPulse > 0.6) {
+        if (nz) {
             nz.stepPulse = 0;
-            zStepT = 0.34;   // jeda minimum: hentakan berikutnya menunggu kaki berikutnya
-            playSFX(sfxRobotStep, Math.max(0.08, 0.5 * (1 - nd / 120)));
-        } else if (!nz) zStepT = 0.3;   // tak ada yang mengejar: jangan pindai tiap frame
+            zStepT = 0.13;
+            playSFX(ROBOT_STEP_SFX[nz.kind] || ROBOT_STEP_SFX.C, 0.7, nz.mesh.position);
+        } else if (!near) zStepT = 0.3;   // tak ada yang mengejar: jangan pindai tiap frame
     }
 }

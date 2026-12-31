@@ -58,7 +58,7 @@ import {
 import { releaseInputs, aimPoint } from '../../../../core/input.js';
 import { addHitStop } from '../../../../core/timeScale.js';
 import { spawnGroundPuff } from '../../../../entities/effects.js';
-import { playSFX, sfxExplode, sfxTankBlast, playLoopSFX, stopLoopSFX, sfxHeli, stopMusic, startBossMusic } from '../../../../utils/sfx.js';
+import { playSFX, sfxTankCannon, sfxTankBlast, sfxSlam, sfxCollapse, stopMusic, startBossMusic } from '../../../../utils/sfx.js';
 import { spawnHelicopter, updateHelicopter, blastHelicopter, disposeHelicopter } from '../../../../entities/helicopter.js';
 import { spawnTank, tankMovingTick } from '../../../../entities/tank.js';
 import { rand } from '../../../../utils/math.js';
@@ -138,7 +138,6 @@ export function createTankBossIntro(deps) {
     let heli = null, heliSpawned = false, heliBlocker = null, heliDead = false;
     let cine = null, cutsceneDone = false;
     let tank = null;   // dibuat cutscene; juga diteruskan ke stage4 lewat setTank
-    let heliSnd = null;   // loop helicopter-flying selama heli diperlihatkan cutscene (2026-07-19)
     let savedFog = null;  // {near,far} kabut global stage 4 (kabut per-shot dipulihkan di akhir)
     let musicOn = false;  // musik boss sudah dinyalakan? (panBack menyalakannya lebih awal)
     let dialogueCurrent = null, dialogueQueue = [], dialogueSeen = new Set();
@@ -351,12 +350,10 @@ export function createTankBossIntro(deps) {
         }
         aimFocus(cine.player.x, cine.player.z);
         settleAll(0, true);
-        // AUDIO CUTSCENE (2026-07-19): musik battle berhenti (adegan sinematik),
-        // suara HELI TERBANG menyala selama heli diperlihatkan — dihentikan
-        // tepat saat heli hancur ditembak tank (fase 'crash').
+        // Musik battle berhenti (adegan sinematik); suara rotornya milik heli itu
+        // sendiri (updateHelicopter) dan mati saat ia jadi bangkai.
         stopMusic();
         musicOn = false;
-        heliSnd = playLoopSFX(sfxHeli, 0.55);
         showCutsceneSkip(skip);   // tombol SKIP kanan-bawah (2026-07-19; SPACE — kursor tersembunyi saat pointer lock)
         return true;
     }
@@ -372,7 +369,6 @@ export function createTankBossIntro(deps) {
             blastHelicopter(heli); heliDead = true;
             heli.parts.group.position.y = -1.2;   // (skip melewati animasi jatuhnya)
         }
-        stopLoopSFX(heliSnd); heliSnd = null;
         tank.parts.group.position.set(BOSS_POS.x, 0, BOSS_POS.z);
         resetDialogue();
         endCutscene();
@@ -573,7 +569,7 @@ export function createTankBossIntro(deps) {
             faceAction(HELI_POS.x, HELI_POS.z);
             if (k >= 1) {
                 tank.parts.cannonFlash.material.opacity = 1;
-                playSFX(sfxExplode);
+                playSFX(sfxTankCannon, 0.8);
                 addCamShake(3.4);
                 addHitStop(0.30, 0.32);   // GERAK LAMBAT: tembakan terasa punya bobot
                 cine.shell = new THREE.Mesh(GEO.grenade,
@@ -604,7 +600,6 @@ export function createTankBossIntro(deps) {
                 cine.hitY = heli.parts.group.position.y;     // tertembak DI UDARA...
                 blastHelicopter(heli); heliDead = true;      // heli MELEDAK HANCUR (+ ledakan besar explodeAt)
                 heli.parts.group.position.y = cine.hitY;     // ...blast men-set y=-1.2; kembalikan, ia JATUH di fase crash
-                stopLoopSFX(heliSnd); heliSnd = null;        // rotor mati bersama helinya (2026-07-19)
                 queueDialogue('gibranReaction');
                 // Ledakan memutus sisa hold radio Pilot dan langsung menyerahkan
                 // panel ke reaksi Gibran; body cutoff sudah sempat diketik utuh
@@ -633,7 +628,7 @@ export function createTankBossIntro(deps) {
             if (fall >= 1 && !cine.landed) {
                 cine.landed = true;                          // HANTAMAN ke pelataran
                 addCamShake(6);
-                playSFX(sfxExplode, 0.55);
+                playSFX(sfxSlam); playSFX(sfxCollapse, 0.5);
                 for (let i = 0; i < 8; i++) {
                     const a = Math.random() * 6.283, r = 10 + Math.random() * 22;
                     spawnGroundPuff(HELI_POS.x + Math.sin(a) * r, HELI_POS.z + Math.cos(a) * r,
@@ -787,7 +782,6 @@ export function createTankBossIntro(deps) {
         clearShell();
         cine = null;
         restoreFog();
-        stopLoopSFX(heliSnd); heliSnd = null;   // loop heli mati bila cutscene dibatalkan (restart/cheat)
         resetDialogue();
         hideCutsceneSkip();
         hideCineCaption();

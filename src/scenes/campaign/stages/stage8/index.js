@@ -61,8 +61,7 @@ import {
 import { explodeAt, spawnGroundPuff } from '../../../../entities/effects.js';
 import { spawnGibs, driftGore } from '../../../../entities/gore.js';
 import {
-    playLoopSFX, stopLoopSFX, playSFX, sfxTankMove, sfxHeli,
-    sfxTankExplode, startBossMusic, stopMusic,
+    sfxVehicleExplode, sfxTankExplode, startBossMusic, stopMusic,
 } from '../../../../utils/sfx.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
@@ -158,7 +157,7 @@ let pickupsSpawned = 0, pickupsDestroyed = 0, firstPickupShown = false;
 // perubahan ini murah: seluruh sistem yang bertanya "player di lajur mana"
 // (telegraph bos, kejaran truk barel) tetap berjalan apa adanya.
 let laneIndex = 1, currentZ = S8_START.z, steerVel = 0;
-let deathDelayT = 0, cine = null, vehicleLoop = null, rotorLoop = null;
+let deathDelayT = 0, cine = null;
 const cineCam = new THREE.Vector3().copy(CAM_OFF_DEFAULT);
 // Gameplay Stage 8 membutuhkan pandangan lebar untuk membaca carrier dari
 // belakang sekaligus telegraph boss di lajur depan. Semua komponen offset awal
@@ -633,7 +632,7 @@ function destroyPickup(p) {
     if (p.wreck) return;
     p.wreck = true; p.wreckT = 0; pickupsDestroyed++;
     const px = p.group.position.x, pz = p.group.position.z;
-    explodeAt(new THREE.Vector3(px, 7, pz), 0.1, 0, sfxTankExplode);
+    explodeAt(new THREE.Vector3(px, 7, pz), 0.1, 0, sfxVehicleExplode);
     // HANCUR BERKEPING-KEPING (2026-08-18, permintaan user "mobil yang dikendarai
     // musuh juga hancur berkeping-keping") — sistem bangkai yang sama dengan
     // GRD LTV-45 milik player. Nada genangannya HITAM: hanya robot yang punya
@@ -777,7 +776,6 @@ function startGunshipIntro() {
     phase = 'gunshipIntro'; releaseInputs(); clearMoveTarget();
     setCinematicActive(true); setCineBars(true); setCineFade(1, 0);
     resetCombatGunship(gunship, { active: true, x: currentX + 150, y: 55, z: 0, holdSec: 1 });
-    startRotorLoop();
     cine = { kind: 'gunship', t: 0, fadeIn: false,
         dialogueStarted: false, fading: false, fadeT: 0 };
     cineCam.set(-90, 92, 118); setCineFocus(currentX + 100, 0, true);
@@ -830,7 +828,7 @@ function finishStage() {
     complete = true; phase = 'complete'; resetDialogue();
     hideBossHud();
     roadRoot.visible = false; airportRoot.visible = true;
-    stopVehicleLoop(); stopRotorLoop(); stopMusic();
+    stopMusic();
     resetCombatGunship(gunship, { active: false });
     cleanupCine(0); setAvatarVehiclePose(false); setAvatarCarried(false);
     if (avatarGroup) avatarGroup.visible = true;
@@ -984,7 +982,7 @@ function updateBoss(dt) {
         bossX: currentX + 130, bossZ: 0, allowAttack: phase === 'gunshipBattle',
     });
     if (phase === 'gunshipBattle' && gunship.dead) {
-        phase = 'gunshipDeath'; stopMusic(); stopRotorLoop(); deathDelayT = -1;
+        phase = 'gunshipDeath'; stopMusic(); deathDelayT = -1;
         hideBossHud();
         // Kendaraan pengawal yang masih hidup ikut meledak SEKETIKA di frame
         // yang sama — bukan dibersihkan diam-diam nanti saat cutscene.
@@ -1035,11 +1033,10 @@ function wreckPlayerVehicle(dirx = -1, dirz = 0) {
     if (!tacticalVehicle || tacticalVehicle.wrecked) return;
     const x = tacticalVehicle.group.position.x || currentX;
     const z = tacticalVehicle.group.position.z || currentZ;
-    stopVehicleLoop();
     // Satu bola api besar di kabin, satu lagi rendah di kolong: sekali ledak di
     // satu titik terbaca datar dari kamera oblik Stage 8.
     explodeAt(new THREE.Vector3(x, 12, z), 0.1, 0, sfxTankExplode);
-    explodeAt(new THREE.Vector3(x - 6, 4, z), 0.1, 0, sfxTankExplode);
+    explodeAt(new THREE.Vector3(x - 6, 4, z), 0.1, 0, sfxVehicleExplode);
     spawnGroundPuff(x, z, 0x6b5a44, 10, 2.2);
     // Kepingan: pelat bodi ke arah dorongan yang membunuh player, sisanya
     // menyebar 360 derajat. Genangannya HITAM — hanya robot yang bercairan hijau.
@@ -1059,7 +1056,7 @@ function resetStage() {
     currentX = PLAYER_X; advanceVel = 0;
     advanceBoundsFov = NaN; advanceBoundsAspect = NaN;
     currentZ = laneWorldZ(1); roadWraps = 0; dustCursor = 0;
-    resetDialogue(); stopVehicleLoop(); stopRotorLoop(); stopMusic();
+    resetDialogue(); stopMusic();
     hideBossHud();
     if (cine) cleanupCine(0);
     roadRoot.visible = true; airportRoot.visible = false;
@@ -1087,17 +1084,6 @@ function resetStage() {
     setCineBars(false); setCineFade(0, 0); syncVehicle(0);
 }
 
-function startVehicleLoop() {
-    if (vehicleLoop) return;
-    vehicleLoop = playLoopSFX(sfxTankMove, 0.18);
-    try { vehicleLoop.playbackRate = 1.65; } catch (e) { }
-}
-function stopVehicleLoop() { if (vehicleLoop) { stopLoopSFX(vehicleLoop); vehicleLoop = null; } }
-function startRotorLoop() {
-    if (rotorLoop) return; rotorLoop = playLoopSFX(sfxHeli, 0.42);
-    try { rotorLoop.playbackRate = 1.18; } catch (e) { }
-}
-function stopRotorLoop() { if (rotorLoop) { stopLoopSFX(rotorLoop); rotorLoop = null; } }
 
 export function stage8Walk(x, z, radius = 0) {
     return x >= advanceMinX() + radius && x <= advanceMaxX() - radius
@@ -1231,12 +1217,12 @@ export const stage8Scene = {
         resetStage(); applyLightPreset(scene, 'night'); enterCityEnv();
         camera.position.set(currentX, CFG.player.eyeHeight, currentZ);
         camera.quaternion.set(0, -0.7071, 0, 0.7071);
-        player.vy = 0; player.onGround = true; startVehicleLoop(); startOpening(); updateUI();
+        player.vy = 0; player.onGround = true; startOpening(); updateUI();
     },
     exit() {
         resetDialogue(); if (cine) cleanupCine(0);
         hideBossHud();
-        stopVehicleLoop(); stopRotorLoop(); stopMusic();
+        stopMusic();
         setAvatarVehiclePose(false); setAvatarRadioPose(false);
         setAvatarCarried(false); setAvatarVehicleLean(0); setAvatarVehicleLeanCage(0);
         if (avatarGroup) avatarGroup.visible = true;

@@ -14,8 +14,8 @@ import { avatarGunTip, flashMeleeBlades } from './playerAvatar.js';
 import { makeTexture, speckle } from '../utils/textures.js';
 import { rand, clamp, smooth01 } from '../utils/math.js';
 import {
-    playSFX, sfxShoot, sfxShotgun, sfxPistol, sfxSwitch, sfxEmpty,
-    sfxLauncherShot, sfxRocketShot, sfxRocketExplode, sfxHeal, sfxMeleeSwing, sfxMeleeHit
+    playSFX, hum, SHOT_SFX, DRAW_SFX, sfxSwitch, sfxEmpty,
+    sfxRocketExplode, sfxHeal, sfxMeleeSwing, sfxMeleeHit, engGatling
 } from '../utils/sfx.js';
 import { crosshair, showPickup, medkitBar, medkitBarFill } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
@@ -856,7 +856,7 @@ export function startSwitch(target) {
     switchTarget = target;
     switchAnim = 0;
     cancelReload();   // ganti senjata membatalkan reload + SUARANYA (ala CS)
-    playSFX(sfxSwitch);                 // suara handling saat mulai berganti senjata
+    playSFX(DRAW_SFX[target] || sfxSwitch);   // tiap senjata punya bunyi pegangannya
     updateUI();
 }
 
@@ -930,7 +930,7 @@ export function useMedkit() {
     player.medkits--;
     player.hp = Math.min(player.maxHp,
         player.hp + Math.round(player.maxHp * CFG.player.medkitHealPct));
-    playSFX(sfxHeal);   // suara penyembuhan (player-heal.mp3, 2026-07-19 — dulu meminjam pick-up)
+    playSFX(sfxHeal);
     showPickup('Medkit used', '#ff6b81');
     updateUI();
 }
@@ -970,7 +970,7 @@ function finishMedkit() {
     player.medkits--;
     player.hp = Math.min(player.maxHp,
         player.hp + Math.round(player.maxHp * CFG.player.medkitHealPct));
-    playSFX(sfxHeal);   // suara penyembuhan (player-heal.mp3, 2026-07-19 — dulu meminjam pick-up)
+    playSFX(sfxHeal);
     showPickup('Medkit used', '#ff6b81');
     holsterMedkit();
 }
@@ -1191,8 +1191,11 @@ export function updateShooting() {
     const isLauncher = currentWeapon === 'launcher';   // peluru MELEDAK saat kena (AoE)
     // Launcher Charlie = ROKET (di-hoist dari loop pelet 2026-07-19 — dipakai juga
     // utk memilih suara tembak/ledakan: grenade vs rocket).
-    const isRocket = isLauncher
-        && (player.weaponLvl && player.weaponLvl.launcher != null ? player.weaponLvl.launcher : 0) >= 3;
+    const lv3 = ((player.weaponLvl && player.weaponLvl[currentWeapon]) || 0) >= 3;
+    const isRocket = isLauncher && lv3;
+    // Motor gatling: berputar selama menembak, lalu meluncur turun sesudahnya.
+    const spin = lv3 && currentWeapon === 'rifle' ? 1 - (Date.now() - player.lastShot) / 900 : 0;
+    if (spin > 0) hum('gatling', engGatling, null, 0.55 * Math.min(1, spin * 1.6), 0.55 + 0.5 * spin);
     if (mouse.isDown && !player.isReloading && switchAnim < 0 && meleeT <= 0
         && Date.now() - player.lastShot > weaponFireDelay(currentWeapon) && wpn.ammo > 0) {
         muzzlePoint.getWorldPosition(_tip);   // muzzle senjata aktif
@@ -1266,8 +1269,7 @@ export function updateShooting() {
                 // radius = granat lama (killRadius+3.5), damage AoE dari CFG.grenade (100).
                 explosive: isLauncher || undefined,
                 explodeR: isLauncher ? CFG.grenade.killRadius + 3.5 : undefined,
-                // Suara ledakan per level (2026-07-19): Lv3 roket = rocket-explode;
-                // Lv1-2 pakai default grenade-explode (boomSfx kosong).
+                // Lv3 roket meledak lebih panas; Lv1-2 memakai ledakan granat bawaan.
                 boomSfx: isRocket ? sfxRocketExplode : undefined,
                 // Batas kursor: maxDist dari titik tembak sx/sz; pelet pertama
                 // ditandai fx = efek lantai di posisi akhir peluru (launcher
@@ -1283,11 +1285,8 @@ export function updateShooting() {
         // (Tendangan kamera FPS dihapus — top-down: yaw pivot di-set ulang dari
         // kursor tiap frame; recoil terasa lewat spread/heat, bukan kamera.)
 
-        // Suara tembak per senjata (2026-07-19): launcher Lv1-2 = grenade-launcher-shot,
-        // Lv3 = rocket-launcher-shot (bukan lagi meminjam suara shotgun).
-        playSFX(currentWeapon === 'pistol' ? sfxPistol
-            : currentWeapon === 'shotgun' ? sfxShotgun
-                : isLauncher ? (isRocket ? sfxRocketShot : sfxLauncherShot) : sfxShoot);
+        // Satu letusan per senjata, dan bentuk Charlie-nya (Lv3 ke atas) berbunyi lain.
+        playSFX(SHOT_SFX[currentWeapon][lv3 ? 1 : 0]);
 
         wpn.ammo--;
         player.lastShot = Date.now();

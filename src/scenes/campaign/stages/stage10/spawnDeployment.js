@@ -16,7 +16,7 @@ import {
     buildSpawnMachineMesh, resetSpawnMachine, updateSpawnMachine, spawnMachineDebug,
     spawnMachineHp, wreckSpawnMachine, spawnMachineWreckFx,
 } from '../../../../entities/spawnMachine.js';
-import { playSFX, sfxRobotSpawn } from '../../../../utils/sfx.js';
+import { playSFX, sfxRobotSpawn, sfxLanding } from '../../../../utils/sfx.js';
 import { PAL } from '../../../../world/palette.js';
 import { spawnCampaignRobot } from '../../utility/common.js';
 
@@ -267,7 +267,7 @@ function spawnBirth(pool, deployment, plan, index) {
     deployment.launched++;
     if (deployment.firstRobotAt == null) deployment.firstRobotAt = pool.elapsed;
     spawnGroundPuff(start.x, start.z, PAL.tech, 9, start.y + 0.8);
-    if (index < MACHINE_COUNT || index % 4 === 0) playSFX(sfxRobotSpawn, 0.52);
+    if (index < MACHINE_COUNT || index % 4 === 0) playSFX(sfxRobotSpawn, 0.6, start);
 }
 
 function circleEntryT(x0, z0, x1, z1, cx, cz, radius) {
@@ -451,7 +451,7 @@ export function updateStage10SpawnDeployment(key, dt) {
                 spawnGroundPuff(machine.x, machine.z, PAL.amber, 18, 0.8);
                 spawnGroundPuff(machine.x, machine.z, PAL.steel, 12, 0.5);
             }
-            playSFX(sfxRobotSpawn, 0.82); addCamShake(5.5);
+            playSFX(sfxLanding, 0.75); addCamShake(5.5);
         }
     } else if (d.phase === 'land') {
         const k = clamp01(d.t / Math.max(0.05, C.machineLandSec));

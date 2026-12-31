@@ -3,7 +3,7 @@
 import { CFG } from '../core/config.js';
 import { addCamShake } from '../core/renderer.js';
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
-import { playSFX, sfxTankExplode, sfxTankBlast } from '../utils/sfx.js';
+import { playSFX, sfxTankExplode, sfxVehicleExplode } from '../utils/sfx.js';
 
 const tuning = () => CFG.campaign.bosses.mahapatih;
 const sat = x => Math.max(0, Math.min(1, x));
@@ -237,7 +237,7 @@ export function updateMahapatihDeath(b, dt) {
         if (!blast.fired && t >= blast.at * B.deathSec) {
             blast.fired = true;
             if (t - blast.at * B.deathSec < D.blastSec) {
-                playSFX(i === 2 ? sfxTankExplode : sfxTankBlast, 0.85);
+                playSFX(i === 2 ? sfxTankExplode : sfxVehicleExplode, 0.8);
                 addCamShake(i === fx.blasts.length - 1 ? D.impactShake : D.blastShake);
             }
         }

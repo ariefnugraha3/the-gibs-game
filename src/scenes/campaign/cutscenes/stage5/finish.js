@@ -55,6 +55,7 @@ import {
     updateRide, trainSpeed, setTrainSpeed, stopTrainLoop, TRAIN_HOOKS,
 } from '../../stages/stage5/runtime.js';
 import { stopHighway } from '../../stages/stage5/highway.js';
+import { playSFX, sfxAirBrake } from '../../../../utils/sfx.js';
 
 // Titik berdiri DI DALAM gerbong tepat di belakang bukaan (shot 1-2: ia berada
 // di sisi jauh pintu dari kamera, jadi punggungnya tidak menutupi daun pintu
@@ -175,6 +176,7 @@ function updateBraking() {
     setTrainSpeed((cine.v0 || 0) * (1 - smooth(k)));
     if (k >= 1 && !stopped) {
         stopped = true; setTrainSpeed(0); stopTrainLoop();
+        playSFX(sfxAirBrake, 0.8);
         dockArrivalTerminal(journey, 0);   // mendarat persis di rumahnya
     }
 }

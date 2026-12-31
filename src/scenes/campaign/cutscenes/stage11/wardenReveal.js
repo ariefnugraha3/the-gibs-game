@@ -43,7 +43,7 @@ import { setCineBars, showCutsceneSkip, hideCutsceneSkip } from '../../../../cor
 import { releaseInputs, aimPoint } from '../../../../core/input.js';
 import { clearMoveTarget } from '../../../../entities/player.js';
 import { setAvatarRadioPose } from '../../../../entities/playerAvatar.js';
-import { playSFX, sfxRobotSpawn } from '../../../../utils/sfx.js';
+import { playSFX, sfxPowerUp } from '../../../../utils/sfx.js';
 import {
     activateNusantaraWarden, nusantaraWardenEnvelope,
 } from '../../../../entities/nusantaraWarden.js';
@@ -217,7 +217,7 @@ export function createStage11WardenReveal({ getWarden, setUpload, onComplete }) 
             // Dibingkai SESUDAH ia lahir: frame pertama shot ini sudah
             // memperlihatkannya di atap, bukan lantai kosong yang lalu disusul.
             lookY = wardenFocusY(); cam.y = lookY - eyeY(); placeFollowCam();
-            playSFX(sfxRobotSpawn, .6);
+            playSFX(sfxPowerUp, .8);
         } else {
             setCineFocus(S11_INSERT_STAND.x - 2, S11_INSERT_STAND.z, true);
             setAvatarRadioPose(true, faceYaw(c.face), 'wardenSighted', 0);

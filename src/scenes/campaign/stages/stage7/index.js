@@ -58,8 +58,8 @@ import {
     updateTacticalVehicleVisual, tacticalVehicleDebug as vehicleDebug,
 } from '../../../../entities/tacticalVehicle.js';
 import {
-    sfxTankMove, sfxTankMortar, sfxTankIncoming, sfxTankBlast,
-    sfxRobotSpawn, playLoopSFX, stopLoopSFX, playSFX,
+    sfxTankMortar, sfxTankIncoming, sfxTankBlast,
+    sfxRobotSpawn, stopLoopSFX, playSFX,
 } from '../../../../utils/sfx.js';
 import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
@@ -347,7 +347,7 @@ let vehicleChunkStats = { chunkMeters: VEHICLE_CHUNK_METERS, chunks: 0,
     raw: 0, maxRaw: 0, batches: 0 };
 let landmarkSeen = false, tollSighted = false;
 let phase = 'opening', complete = false, stageElapsed = 0, barrierBroken = false;
-let cine = null, vehicleLoop = null;
+let cine = null;
 let mortarArmed = false, mortarTimer = 0, mortarShots = 0, mortarImpacts = 0;
 let mortarCursor = 0, mortarLastImpact = null;
 const cineCam = { x: PLAY_CAM.x, y: PLAY_CAM.y, z: PLAY_CAM.z };
@@ -1545,7 +1545,7 @@ function spawnMachineBirth(m, slot) {
     spawnGroundPuff(start.x, start.z, PAL.tech, 10, start.y + 1.1);
     spawnBloodBurst(start.x, start.y + 9, start.z,
         -1, 0, 8, 0.9, 2.4, PAL.tech);
-    playSFX(sfxRobotSpawn, 0.48);
+    playSFX(sfxRobotSpawn, 0.6, start);
 }
 
 function updateMachineBirths(dt) {
@@ -1697,10 +1697,6 @@ function cleanupCine(revealSec = 0) {
     setCineFade(0, revealSec); setCinematicActive(false); setAvatarRadioPose(false);
 }
 
-function stopVehicleLoop() {
-    if (vehicleLoop) { stopLoopSFX(vehicleLoop); vehicleLoop = null; }
-}
-
 function finishOpening(skipped = false) {
     asciiClose(LEAVE_SEC);
     if (skipped) resetDialogue();
@@ -1721,12 +1717,6 @@ function startOpening() {
     asciiScript('pasupati', CFG.campaign.stage7.openingDialogueDelaySec);
     showCutsceneSkip(() => finishOpening(true));
     void L;
-}
-
-function startVehicleLoop() {
-    if (vehicleLoop) return;
-    vehicleLoop = playLoopSFX(sfxTankMove, 0.16);
-    try { vehicleLoop.playbackRate = 1.55; } catch (e) { }
 }
 
 function startOutro() {
@@ -1755,7 +1745,7 @@ function finishStage() {
         updateTacticalVehicleVisual(tacticalVehicle, 0,
             { doorOpen: 0, engineOn: true, speed: 72 });
     }
-    cleanupCine(0); stopVehicleLoop(); clearMortars();
+    cleanupCine(0); clearMortars();
     beginStageTransition(stage8Scene);
 }
 
@@ -1797,7 +1787,7 @@ function updateCine(dt) {
         if (!dialogueCurrent && !dialogueQueue.length) {
             cine.stage = 'board'; cine.stageT = 0;
             queueDialogue('warningCommand'); queueDialogue('finalGibran');
-            setAvatarRadioPose(false); startVehicleLoop();
+            setAvatarRadioPose(false);
         }
     } else if (cine.stage === 'board') {
         const k = Math.min(1, cine.stageT / 3.2);
@@ -1920,7 +1910,7 @@ function launchMortar() {
     m.lock.position.set(m.targetX, m.targetY + 0.46, m.targetZ);
     m.lock.visible = false;
     m.marker.scale.setScalar(1); m.lock.scale.setScalar(1);
-    playSFX(sfxTankMortar, 0.68);
+    playSFX(sfxTankMortar, 0.7, m.shell.position);
     spawnGroundPuff(sx, sz, PAL.concrete, 4, sy);
     return true;
 }
@@ -1998,7 +1988,7 @@ function updateMortars(dt) {
             m.shell.quaternion.setFromUnitVectors(MORTAR_UP, mortarVelocity);
         }
         if (m.tLeft <= C.incomingSec && !m.snd)
-            m.snd = playSFX(sfxTankIncoming, 0.62);
+            m.snd = playSFX(sfxTankIncoming, 0.7, m.shell.position);
         if ((m.vy < 0 && m.shell.position.y <= m.landY) || m.life <= 0)
             detonateMortar(m);
     }
@@ -2012,7 +2002,7 @@ function resetStage() {
     mortarShots = mortarImpacts = mortarCursor = 0; mortarLastImpact = null;
     clearMortars();
     machineBirths.length = 0;
-    resetDialogue(); stopVehicleLoop();
+    resetDialogue();
     if (cine) cleanupCine(0);
     if (avatarGroup) avatarGroup.visible = true;
     setAvatarRadioPose(false); setCineBars(false); setCineFade(0, 0);
@@ -2475,7 +2465,7 @@ export const stage7Scene = {
         player.vy = 0; player.onGround = true; startOpening(); updateUI();
     },
     exit() {
-        resetDialogue(); if (cine) cleanupCine(0); stopVehicleLoop(); clearMortars();
+        resetDialogue(); if (cine) cleanupCine(0); clearMortars();
         setAvatarRadioPose(false); if (avatarGroup) avatarGroup.visible = true;
     },
     restartScene: () => stage1Scene,

@@ -19,7 +19,7 @@ import { bullets, player, recordLootBoxDestroyed } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
 import { PAL } from '../world/palette.js';
 import { batchRig, releaseRigs } from '../utils/rigBatch.js';
-import { playSFX, sfxMelee } from '../utils/sfx.js';
+import { playSFX, sfxCrateBreak } from '../utils/sfx.js';
 import { spawnGroundPuff } from './effects.js';                     // call-time (circular aman)
 import { spawnGibs } from './gore.js';                              // call-time
 import { spawnAmmoDrop, spawnMedkitDrop, spawnLoot } from './drops.js';
@@ -215,7 +215,7 @@ export function breakCrate(cr) {
     recordLootBoxDestroyed();
     spawnGibs(cr.x, cr.y, cr.z, 8, rand(-1, 1), rand(-1, 1), 1.3, PAL.wood, (cr.groundY || 0) + 0.3, 0x2a1c10);
     spawnGroundPuff(cr.x, cr.z, 0x9a7a4a, 8, (cr.groundY || 0) + 0.6);
-    playSFX(sfxMelee, 0.55);
+    playSFX(sfxCrateBreak, 0.7, cr);
     releaseRigs(cr.mesh);
     scene.remove(cr.mesh);
     return rollCrateLoot(cr.x, cr.z);

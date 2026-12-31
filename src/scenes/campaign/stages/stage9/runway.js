@@ -12,6 +12,7 @@ import { avatarGroup } from '../../../../entities/playerAvatar.js';
 import { resolveCrateBlock } from '../../../../entities/crates.js';
 import { resolveBarrelBlock } from '../../../../entities/barrels.js';
 import { slideWalk } from '../../../../utils/collision.js';
+import { hum, playSFX, sfxClamp, sfxGenStart, sfxTurbineStart, engPump, engFanIdle, engFanThrust } from '../../../../utils/sfx.js';
 import { setActiveCampaignWorldRoots } from '../../utility/campaignWorldRegistry.js';
 import { setActiveStageLights } from '../../../../world/lighting.js';
 import { enterCityEnv } from '../../utility/cityscape.js';
@@ -51,7 +52,7 @@ function startFuelPump() {
     if (phase !== 'fuelPump' || fuelPumpOn
         || !near(S9_PUMP_STAND, CFG.campaign.stage9.fuel.interactionRange)) return;
     setStage9FuelPumpOn(true);
-    setStage9Phase('fueling');
+    setStage9Phase('fueling'); playSFX(sfxGenStart, 0.7, S9_PUMP);
     stage9SetFuelPumpOn(true);
     stage9SetMarkers([]);
     beginStage9FuelDefense();
@@ -95,7 +96,7 @@ function startTakeoff() {
     setCinematicActive(true); setCineBars(true);
     setStage9Cine({ kind: 'takeoff', t: 0, shot: -1 });
     if (avatarGroup) avatarGroup.visible = false;
-    queueStage9Dialogue('departure');
+    queueStage9Dialogue('departure'); playSFX(sfxClamp, 0.7); playSFX(sfxTurbineStart, 0.7);
     setCineFocus(stage9Transport().position.x, stage9Transport().position.z, true);
     showCutsceneSkip(() => finishTakeoff(true));
 }
@@ -110,6 +111,9 @@ function updateTakeoff(dt) {
     // lepas, pesawat memanjat menjauh keluar bingkai — jauh lebih terbaca
     // daripada mengejar benda yang toh mengecil, dan itu menjaga lantai tetap
     // ada di bawah bingkai sampai shot terakhir.
+    const thrust = Math.min(1, progress * 3.2);
+    hum('fans', engFanIdle, aircraft.position, 0.6 * (1 - thrust * 0.7), 0.9 + thrust * 0.4);
+    hum('thrust', engFanThrust, aircraft.position, 0.8 * thrust, 0.7 + 0.35 * thrust);
     const heldX = S9_TAKEOFF.yaw > Math.PI * 0.5
         ? Math.max(aircraft.position.x, S9_TAKEOFF.rotateX)
         : Math.min(aircraft.position.x, S9_TAKEOFF.rotateX);
@@ -185,6 +189,8 @@ export const runwayScene = {
                 CFG.campaign.stage9.fuel.durationSec > 0
                     ? fuelT / CFG.campaign.stage9.fuel.durationSec : 1,
                 fuelPumpOn, complete ? 1 : 0);
+            if (phase === 'fueling') hum('pump', engPump, S9_PUMP, 0.6);
+            if (phase === 'fueling' || phase === 'board') hum('fans', engFanIdle, S9_AIRCRAFT, 0.45, 0.8);
             if (!complete) updateObjective(dt);
         }
     },

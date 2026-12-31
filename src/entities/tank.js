@@ -84,9 +84,9 @@ import { queueBoom, attackerAngle } from './robots.js';
 import { spawnGroundPuff, spawnBloodBurst, explodeAt } from './effects.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
 import {
-    playSFX, playLoopSFX, stopLoopSFX, sfxExplode, sfxHit,
-    sfxTankMG, sfxTankMortar, sfxTankBlast, sfxTankExplode,
-    sfxTankIncoming, sfxTankMove, sfxTankTurret
+    playSFX, hum, stopLoopSFX, sfxZap, sfxTankMG, sfxTankCannon, sfxTankMortar, sfxTankBlast, sfxTankExplode,
+    sfxTankIncoming, sfxCollapse, sfxVehicleExplode, sfxAirPop, sfxSlam,
+    engTankMove, engTankIdle, engTurret, engFire
 } from '../utils/sfx.js';
 import { EMISSIVE_MAX } from '../world/palette.js';   // batas emissive gaya "GIBS 2045"
 import { addHitStop } from '../core/timeScale.js';   // slow-mo sekuens mati (sumber pelambatan RESMI)
@@ -427,7 +427,7 @@ export function spawnTank({ homeX, homeZ, wallX, faceX, arena, avoid }) {
         shockFxT: 0, shockSfxT: 0, idleZapT: 1.5,
         // SUARA (2026-07-19): timer heartbeat gerak/turret + node loop aktifnya
         // (tank-moving / tank-turret-rotate) — dikelola updateTankAudio.
-        moveT: 0, moveSnd: null, turretT: 0, turretSnd: null,
+        moveT: 0, turretT: 0, revK: 0,
         shells: [], mortars: [],
         turretYaw: Math.atan2((faceX != null ? faceX : homeX - 300) - homeX, 0),
         // Mekanik ENRAGE/CHARGE (2026-07-17): hullYaw HANYA berubah dalam fase
@@ -448,7 +448,6 @@ export function spawnTank({ homeX, homeZ, wallX, faceX, arena, avoid }) {
 export function disposeTank(tank) {
     if (!tank || !tank.parts) return;
     hideZap();   // busur petir di-share antar tank -> cukup disembunyikan
-    stopTankAudio(tank);   // loop gerak/turret mati bersama tank (2026-07-19)
     tank.shells.forEach(s => scene.remove(s.mesh));
     tank.mortars.forEach(m => { stopLoopSFX(m.snd); scene.remove(m.mesh); });
     const dispose = (root) => root.traverse(o => { if (o.isMesh && o.material && o.material.dispose) o.material.dispose(); });
@@ -465,23 +464,16 @@ export function disposeTank(tank) {
 // ===== AUDIO TANK (2026-07-19, permintaan user): loop tank-moving saat BADAN
 // bergerak (fase spawn/charge/pivot + drive cutscene — BUKAN rotasi turret) dan
 // loop tank-turret-rotate saat turret benar-benar berputar. Pola "heartbeat":
-// tiap kode penggerak memanggil tankMovingTick / men-set turretT; timer > 0 →
-// loop menyala, habis → berhenti. Satu node loop per tank (bukan per frame). =====
+// tiap kode penggerak memanggil tankMovingTick / men-set turretT. Diesel V12-nya
+// bergumam selama tank hidup, menggeram + berderak rantai saat badan bergerak. =====
 export function tankMovingTick(tank) { tank.moveT = 0.15; }
 function updateTankAudio(tank, dt) {
-    if (tank.moveT > 0) {
-        tank.moveT -= dt;
-        if (!tank.moveSnd) tank.moveSnd = playLoopSFX(sfxTankMove, 0.55);
-    } else if (tank.moveSnd) { stopLoopSFX(tank.moveSnd); tank.moveSnd = null; }
-    if (tank.turretT > 0) {
-        tank.turretT -= dt;
-        if (!tank.turretSnd) tank.turretSnd = playLoopSFX(sfxTankTurret, 0.3);
-    } else if (tank.turretSnd) { stopLoopSFX(tank.turretSnd); tank.turretSnd = null; }
-}
-function stopTankAudio(tank) {
-    if (tank.moveSnd) { stopLoopSFX(tank.moveSnd); tank.moveSnd = null; }
-    if (tank.turretSnd) { stopLoopSFX(tank.turretSnd); tank.turretSnd = null; }
-    tank.moveT = 0; tank.turretT = 0;
+    const at = tank.parts.group.position;
+    tank.moveT = Math.max(0, tank.moveT - dt); tank.turretT = Math.max(0, tank.turretT - dt);
+    tank.revK += ((tank.moveT > 0 ? 1 : 0) - tank.revK) * Math.min(1, dt * 5);
+    if (tank.revK < 0.95) hum('tank-idle', engTankIdle, at, 0.55 * (1 - tank.revK * 0.8), 1 + tank.revK * 0.35);
+    if (tank.revK > 0.03) hum('tank-move', engTankMove, at, 0.75 * tank.revK, 0.8 + tank.revK * 0.2);
+    if (tank.turretT > 0) hum('tank-turret', engTurret, at, 0.4);
 }
 
 // Sudut yaw turret (DUNIA) agar cannon (+Z lokal) menghadap titik (tx,tz) —
@@ -780,7 +772,7 @@ function chargeMove(tank, dt) {
         spawnGibs(x, 20, z, 10, tank.chargeDirX, tank.chargeDirZ, 2.0, 0x8a8378, 0.4, TANK_FLUID);
         spawnGroundPuff(x, z, 0xcbbfa6, 10, 10);
         addCamShake(5);
-        playSFX(sfxExplode);
+        playSFX(sfxCollapse, 0.7, p.group.position);
     }
 }
 
@@ -858,7 +850,7 @@ function updateShock(tank, dt) {
             addCamShake(0.5);
         }
         tank.shockSfxT -= dt;
-        if (tank.shockSfxT <= 0) { tank.shockSfxT = 1.0; playSFX(sfxHit); }
+        if (tank.shockSfxT <= 0) { tank.shockSfxT = 0.45; playSFX(sfxZap); }
         tank.idleZapT = 0.6;   // tunda crackle idle agar tak menimpa busur utama
         return;
     }
@@ -895,7 +887,7 @@ function smashWall(tank) {
     spawnGroundPuff(wx, wz + 14, 0xcbbfa6, 8, 8);
     spawnGroundPuff(wx, wz - 14, 0xcbbfa6, 8, 8);
     addCamShake(6);
-    playSFX(sfxExplode);
+    playSFX(sfxCollapse);
     if (typeof tank.onWallSmash === 'function') tank.onWallSmash();
 }
 
@@ -945,7 +937,7 @@ function fireCannon(tank) {
         tx, tz, travelled: 0, dist, life: 220, id: tank.pendingId
     });
     p.cannonFlash.material.opacity = 1;
-    playSFX(sfxExplode);
+    playSFX(sfxTankCannon, 0.7, _wp);
     addCamShake(2.4);
 }
 
@@ -983,7 +975,7 @@ function fireMG(tank) {
         dmg: CFG.campaign.bosses.tank.mgDamage || 5, monasDmg: 0,
         px: _wp.x, py: _wp.y, pz: _wp.z
     });
-    playSFX(sfxTankMG);   // rentetan MG tank (boss-tank/tank-machine-gun, 2026-07-19)
+    playSFX(sfxTankMG, 0.6, _wp);
 }
 
 // --- MORTAR: 1 proyektil LOB PARABOLA (balistik, gravitasi) ke posisi player
@@ -1029,7 +1021,7 @@ function fireMortar(tank) {
         life: (T.mortarMaxSec || 6) * 60, id: tank.pendingId
     });
     p.mortarGlow.material.opacity = 1;
-    playSFX(sfxTankMortar);   // "bloop" tabung mortar (boss-tank/tank-mortar-shot, 2026-07-19)
+    playSFX(sfxTankMortar, 0.7, _wp);   // "bloop" tabung mortar
     addCamShake(1.2);
 }
 
@@ -1071,7 +1063,7 @@ function updateMortars(tank, dt, step) {
         // menyala saat sisa terbang <= INCOMING_SEC (jadi tak pernah berbunyi
         // sebelum ditembakkan), dan DIHENTIKAN PAKSA saat meledak di bawah.
         if (mo.tLeft != null && mo.tLeft <= INCOMING_SEC && !mo.snd)
-            mo.snd = playSFX(sfxTankIncoming, 0.6);
+            mo.snd = playSFX(sfxTankIncoming, 0.7, mo.mesh.position);
         // meledak saat proyektil MENDARAT (menurun melewati landY) / umur habis
         if ((mo.vy < 0 && mo.mesh.position.y <= mo.landY) || mo.life <= 0) {
             stopLoopSFX(mo.snd);   // desing berhenti TEPAT saat ledakan (tak tersisa)
@@ -1095,7 +1087,7 @@ function gapFor(tank) {
 // serangan yang menanti meledak -> MULAI jeda `gapSec` (BUKAN langsung menembak
 // lagi): set cd penuh + lepas blastPending supaya cooldown baru dihitung.
 function detonate(tank, x, z, radius, damage, id) {
-    queueBoom(x, 5, z, radius, true, damage, 1, sfxTankBlast);   // ledakan meriam/mortar = tank-explosive-attack (2026-07-19)
+    queueBoom(x, 5, z, radius, true, damage, 1, sfxTankBlast);
     if (tank && !tank.dead && id === tank.pendingId && tank.blastPending) {
         tank.blastPending = false;
         tank.cd = gapFor(tank);   // jeda BARU dimulai SETELAH ledakan (enrageGapSec saat enrage)
@@ -1220,7 +1212,6 @@ function killTank(tank) {
     recordBossAchievement('tank');
     tank.dead = true; tank.hp = 0; tank.deathT = 0;
     hideZap();   // listrik padam bersama tank
-    stopTankAudio(tank);          // loop gerak/turret mati seketika (2026-07-19)
     clearTankProjectiles(tank);   // shell/mortar/peluru MG terbang -> lenyap (tak melukai player)
     // Campaign TAK memberi skor saat kill (2026-07-22): skor akhir = UANG hasil
     // loot sepanjang run. Boss tank pun tak menambah skor langsung (mengakhiri game).
@@ -1239,7 +1230,7 @@ function killTank(tank) {
     if (p.sensorMat && p.sensorMat.emissive) p.sensorMat.emissive.setHex(0x140505);
     p.cannonFlash.material.opacity = 0;
     p.mortarGlow.material.opacity = 0;
-    explodeAt(new THREE.Vector3(px + 12, 18, pz), 10, 1);
+    explodeAt(new THREE.Vector3(px + 12, 18, pz), 10, 1, sfxVehicleExplode);
     spawnGibs(px, 18, pz, 6, 1, 0, 1.4, 0x3d444c, 0.4, TANK_FLUID);
     addCamShake(5);
     updateUI();
@@ -1292,7 +1283,7 @@ function updateCookOff(tank, dt) {
         const bx = g.position.x + rand(-16, 16), bz = g.position.z + rand(-10, 10);
         spawnBloodBurst(bx, 20 + Math.random() * 6, bz, rand(-1, 1), rand(-1, 1), 2, 0.8 + k, 3.0, 0xffb24a);   // percik api
         spawnGroundPuff(bx, bz, 0x2a2622, 4 + Math.random() * 4, 18 + Math.random() * 8);                        // asap hitam naik
-        if (Math.random() < 0.35) explodeAt(new THREE.Vector3(bx, 18, bz), 7, 1);                                // letupan amunisi
+        if (Math.random() < 0.35) explodeAt(new THREE.Vector3(bx, 18, bz), 7, 1, sfxAirPop);                                // letupan amunisi
     }
     addCamShake(1 + 2.4 * k);
     if (t >= DEATH_COOK_SEC) blowTurret(tank);
@@ -1385,7 +1376,7 @@ function updateTurretFly(tank, dt) {
         const heavy = f.bounces <= 0;
         spawnGroundPuff(m.position.x, m.position.z, 0xcbbfa6, heavy ? 14 : 10, 1.5);
         spawnGibs(m.position.x, 6, m.position.z, heavy ? 8 : 5, f.sx, f.sz, 1.4, CHAR_HEX, 0.4, TANK_FLUID);
-        playSFX(sfxTankBlast);   // HANTAMAN logam berat ke aspal
+        playSFX(sfxSlam, 0.7, m.position);   // HANTAMAN logam berat ke aspal
         addCamShake(heavy ? 7 : 4);
         if (heavy) {
             spawnBloodDecal(m.position.x, m.position.z, 6, TANK_FLUID);
@@ -1419,6 +1410,7 @@ function updateWreck(tank, dt) {
     g.position.y = -1.0 * (1 - Math.exp(-tk * 6)) + Math.sin(tk * 14) * 1.6 * damp;
     g.rotation.z = WRECK_TILT * (1 - damp) + Math.sin(tk * 11 + 0.6) * 0.09 * damp;
     g.rotation.x = Math.sin(tk * 9) * 0.05 * damp;
+    if (tk < WRECK_BURN_SEC + 6) hum('tank-fire', engFire, g.position, 0.7);
     tank.burnT -= dt;
     if (tank.burnT <= 0) {
         const burning = tk < WRECK_BURN_SEC;
@@ -1427,7 +1419,7 @@ function updateWreck(tank, dt) {
         spawnGroundPuff(bx, bz, 0x2a2622, 6 + Math.random() * 6, 16 + Math.random() * 14);   // kolom asap
         if (burning) {
             spawnBloodBurst(tank.deathX, 22, tank.deathZ, rand(-1, 1), rand(-1, 1), 2, 1.0, 2.2, 0xffb24a);
-            if (Math.random() < 0.35) explodeAt(new THREE.Vector3(bx, 18, bz), 8, 1);
+            if (Math.random() < 0.35) explodeAt(new THREE.Vector3(bx, 18, bz), 8, 1, sfxAirPop);
         }
     }
 }

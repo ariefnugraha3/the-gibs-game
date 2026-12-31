@@ -9,6 +9,10 @@ import { scene, camera, addCamShake } from '../core/renderer.js';
 import { bullets, player, stats } from '../core/state.js';
 import { queueBoom } from './robots.js';
 import { explodeAt, spawnGroundPuff } from './effects.js';
+import {
+    playSFX, hum, sfxLanding, sfxVehicleExplode, sfxRail, sfxZap, sfxSlam, sfxOrb, sfxEnergyCannon,
+    sfxPowerUp, sfxRoar, sfxStomp, sfxMeleeHit, engWarden, engWhirl
+} from '../utils/sfx.js';
 import { spawnGibs } from './gore.js';
 import { segPointDist2, clamp } from '../utils/math.js';
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
@@ -575,7 +579,7 @@ function updateDescent(w, dt) {
         w.landed = true;
         const p = w.parts.group.position, D = C().descent || {};
         addCamShake(Math.max(0, D.impactShake || 0));
-        explodeAt(new THREE.Vector3(p.x, 4, p.z), 22, 0);
+        explodeAt(new THREE.Vector3(p.x, 4, p.z), 22, 0, sfxLanding);
         for (let i = 0; i < 6; i++) {
             const a = i * Math.PI / 3;
             spawnGroundPuff(p.x + Math.cos(a) * C().bodyRadius,
@@ -594,6 +598,7 @@ function setPhase(w, phase) {
 }
 function startJam(w, phase) {
     setPhase(w, phase); w.jamSerial++;
+    playSFX(sfxPowerUp, .75, w.parts.group.position);
     w.parts.shield.visible = true;
     if (phase === 'jam1') for (const q of w.parts.capacitors) q.exposed = q.alive;
     else for (const q of w.parts.couplings) q.exposed = q.alive;
@@ -603,7 +608,8 @@ function endJam(w, next) {
     const prior = w.phase;
     if (prior === 'jam1') for (const q of w.parts.capacitors) q.exposed = false;
     else for (const q of w.parts.couplings) q.exposed = false;
-    setPhase(w, next); w.callbacks.onJamEnd?.(prior, w);
+    setPhase(w, next); playSFX(sfxRoar, .8, w.parts.group.position);
+    w.callbacks.onJamEnd?.(prior, w);
 }
 
 function targetWorld(w, target, out = TMP) {
@@ -676,7 +682,7 @@ function damageTarget(w, target, damage, kind) {
     target.rig.rotation.z = kind === 'capacitor' ? .82 : -.72;
     target.rig.position.y -= 5; target.rig.scale.y = .72;
     const p = targetWorld(w, target);
-    explodeAt(new THREE.Vector3(p.x, Math.max(4, p.y), p.z), 13, 0);
+    explodeAt(new THREE.Vector3(p.x, Math.max(4, p.y), p.z), 13, 0, sfxVehicleExplode);
     spawnGibs(p.x, p.y, p.z, 6, 1, 0, 1.2, PAL.gunmetal, .4, PAL.ink);
     addCamShake(3.5);
     if (kind === 'capacitor' && w.parts.capacitors.every(q => !q.alive)) endJam(w, 'phase2');
@@ -722,7 +728,7 @@ function beginRail(w, charge = true) {
     return true;
 }
 function fireRail(r) {
-    r.warned = false;
+    r.warned = false; playSFX(sfxRail, .75, { x: r.sx, z: r.sz });
     r.shot.visible = r.trail.visible = true;
     r.shot.position.set(r.sx, 12, r.sz); r.shot.rotation.y = -Math.atan2(r.dz, r.dx);
     r.trail.position.set(r.sx - r.dx * 30, 8, r.sz - r.dz * 30);
@@ -752,7 +758,7 @@ function updateRails(w, dt) {
             r.shot.position.z, camera.position.x, 0, camera.position.z)
             <= (C().rail.width * .55 + player.radius) ** 2) {
             r.hit = true; queueBoom(camera.position.x, 5, camera.position.z,
-                player.radius + 2, true, C().rail.damage, 0);
+                player.radius + 2, true, C().rail.damage, 0, sfxZap);
         }
         if (r.traveled >= 620) {
             r.active = false; r.shot.visible = r.trail.visible = false;
@@ -781,7 +787,7 @@ function beginStomp(w) {
 function resolveStomp(w) {
     for (const s of w.stomps) if (s.active) {
         queueBoom(s.mesh.position.x, 4, s.mesh.position.z, s.radius,
-            true, C().stomp.damage, 0);
+            true, C().stomp.damage, 0, sfxSlam);
         s.active = false; s.impactT = C().stomp.impactSec;
         s.mesh.material.color.setHex(PAL.amber);
         spawnGroundPuff(s.mesh.position.x, s.mesh.position.z, PAL.concrete, 10, 1);
@@ -799,6 +805,7 @@ function emitBurst(w, shot, volley) {
     const free = w.bursts.find(b => !b.active); if (!free) return;
     const a = shot * Math.PI * 2 / Math.max(1, C().burst.count)
         + w.burstBase + volley * Math.PI / C().burst.count;
+    playSFX(sfxOrb, .6, w.parts.group.position);
     free.active = true; free.dx = Math.cos(a); free.dz = Math.sin(a); free.life = 5;
     free.mesh.position.set(w.parts.group.position.x, 18, w.parts.group.position.z);
     free.px = free.mesh.position.x; free.pz = free.mesh.position.z; free.mesh.visible = true;
@@ -824,7 +831,7 @@ function updateBursts(w, dt) {
         if (segPointDist2(b.px, 0, b.pz, b.mesh.position.x, 0, b.mesh.position.z,
             camera.position.x, 0, camera.position.z) <= (player.radius + 3) ** 2) {
             queueBoom(camera.position.x, 5, camera.position.z, player.radius + 2,
-                true, C().burst.damage, 0); b.life = 0;
+                true, C().burst.damage, 0, sfxZap); b.life = 0;
         }
         if (b.life <= 0) { b.active = false; b.mesh.visible = false; }
     }
@@ -863,11 +870,12 @@ function resolveSector(w) {
         if (Math.abs(wrap(a - center)) <= gap / 2) safe = true;
     }
     if (!safe && d <= C().sector.radius) queueBoom(camera.position.x, 5,
-        camera.position.z, player.radius + 2, true, C().sector.damage, 0);
+        camera.position.z, player.radius + 2, true, C().sector.damage, 0, sfxZap);
     for (const s of w.sectors) if (s.active) {
         s.active = false; s.impactT = C().sector.impactSec;
         s.mesh.material.color.setHex(PAL.amber); s.crest.visible = true;
     }
+    playSFX(sfxEnergyCannon, .75, p, .8);
     addCamShake(6);
 }
 
@@ -1022,13 +1030,13 @@ function updateWhirlwind(w, dt, ctx) {
     w.whirlContact += contact;
     while (w.whirlContact + 1e-9 >= cfg.tickSec) {
         queueBoom(camera.position.x, 5, camera.position.z, player.radius + 2,
-            true, cfg.damagePerSec * cfg.tickSec, 0);
+            true, cfg.damagePerSec * cfg.tickSec, 0, sfxMeleeHit);
         w.whirlContact = Math.max(0, w.whirlContact - cfg.tickSec);
     }
     w.attackT = Math.max(0, w.attackT - step);
     if (w.attackT <= 1e-9 || (contact === 0 && w.whirlContact > 0)) {
         if (w.whirlContact > 0) queueBoom(camera.position.x, 5, camera.position.z,
-            player.radius + 2, true, cfg.damagePerSec * w.whirlContact, 0);
+            player.radius + 2, true, cfg.damagePerSec * w.whirlContact, 0, sfxMeleeHit);
         w.whirlContact = 0;
     }
     if (w.attackT <= 1e-9) beginWhirlwindRecovery(w);
@@ -1332,11 +1340,25 @@ export function updateNusantaraWarden(w, dt, ctx = {}) {
     if (w.phase === 'wreck') return;
     w.phaseT += dt;
     if (w.phase === 'descent') { updateDescent(w, dt); return; }
-    if (w.phase === 'reveal' && w.phaseT >= VISUAL.revealSec) setPhase(w, 'arm');
+    if (w.phase === 'reveal' && w.phaseT >= VISUAL.revealSec) { setPhase(w, 'arm'); playSFX(sfxRoar, .8, w.parts.group.position); }
     else if (w.phase === 'arm' && w.phaseT >= VISUAL.armSec) setPhase(w, 'phase1');
     projectileHits(w); if (w.dead) return;
     updateMovement(w, dt, ctx); updateAttackState(w, dt, ctx.allowAttack !== false, ctx);
-    animateRig(w, dt);
+    animateRig(w, dt); wardenSound(w);
+}
+
+// Reaktor badan selalu berdengung; pusaran bilah dan langkah enam kakinya terpisah.
+function wardenSound(w) {
+    if (w.phase === 'dormant') return;
+    const at = w.parts.group.position;
+    hum('warden', engWarden, at, .6, w.phase === 'phase3' ? 1.2 : nusantaraWardenIsJamming(w) ? .8 : 1);
+    if (w.whirlwindFx.visible) hum('warden-whirl', engWhirl, at, .8,
+        w.attackState === 'whirlwind' ? 1.12 : w.attackState === 'whirlwindRecover' ? .7 : .85);
+    const foot = Math.floor(w.animT * 4.2 / Math.PI);
+    if (foot !== w.footN) {
+        if (w.attackState === 'cooldown' && w.moveCycleT > 0) playSFX(sfxStomp, .55, at, 1.15);
+        w.footN = foot;
+    }
 }
 
 export function resolveNusantaraWardenBlock(w, pos, radius) {

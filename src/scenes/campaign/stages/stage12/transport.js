@@ -35,6 +35,7 @@ import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { buildTurbofan } from '../../utility/turbofan.js';
 import { clamp } from '../../../../utils/math.js';
 import { batchRig } from '../../../../utils/rigBatch.js';
+import { hum, engGaruda } from '../../../../utils/sfx.js';
 
 // Ukuran badan: 96 unit ~ 13,7 m pada CAMP_M 7. Dipublikasikan supaya dunia dan
 // tes membaca angka yang SAMA dengan yang digambar.
@@ -462,6 +463,7 @@ export function updateStage12TransportRig(rig, dt, progress = 0, deployed = fals
     // "Lampu" = emissiveIntensity, bukan PointLight: dorongan menyala saat
     // menahan berat di udara dan meredup begitu roda menapak.
     const thrust = deployed ? 0.3 : 0.55 + 0.45 * (1 - smooth(k));
+    if (dt > 0) hum('garuda', engGaruda, rig.group.position, 0.35 + 0.35 * thrust, 0.7 + 0.35 * thrust);
     rig.mats.exhaust.emissiveIntensity = EMISSIVE_MAX * clamp(thrust, 0, 1);
     rig.mats.land.emissiveIntensity =
         EMISSIVE_MAX * clamp(deployed ? 0.4 : 0.25 + 0.7 * smooth(k), 0, 1);

@@ -26,7 +26,7 @@ import { scene } from '../core/renderer.js';
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { spawnGroundPuff, explodeAt } from './effects.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
-import { playSFX, sfxExplode } from '../utils/sfx.js';
+import { playSFX, hum, sfxVehicleExplode, engHeli, engFire } from '../utils/sfx.js';
 import { makeTexture } from '../utils/textures.js';
 import { rand } from '../utils/math.js';
 import { batchRig } from '../utils/rigBatch.js';
@@ -221,6 +221,7 @@ export function updateHelicopter(heli, dt) {
     if (!heli || !heli.parts) return;
     const p = heli.parts;
     if (!heli.wrecked) {
+        hum('heli', engHeli, p.group.position, 0.7);
         // Rotor berputar CEPAT (menunggu penjemputan) + debu downwash tipis
         p.rotor.rotation.y += dt * ROTOR_SPEED;
         p.tailRotor.rotation.x += dt * TAIL_SPEED;
@@ -234,6 +235,7 @@ export function updateHelicopter(heli, dt) {
         return;
     }
     // BANGKAI: asap hitam + bara membubung dari badan yang hangus
+    hum('heli-fire', engFire, p.group.position, 0.7);
     heli.burnT -= dt;
     if (heli.burnT <= 0) {
         heli.burnT = BURN_GAP;
@@ -290,7 +292,7 @@ export function blastHelicopter(heli) {
         p.group.add(spr);
         heli.flames.push({ spr, ox, oy, oz, sx, sy, phase: Math.random() * 6.283, freq: 6 + Math.random() * 4 });
     }
-    playSFX(sfxExplode);
+    playSFX(sfxVehicleExplode, 0.7, p.group.position);
 }
 
 export function disposeHelicopter(heli) {

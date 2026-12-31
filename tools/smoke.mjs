@@ -7455,7 +7455,7 @@ const s5CarOffset0 = camera.position.x - s5DepartCarX();
 T('S5 SHOT 5: sudutnya dari DEPAN KANAN kereta dan loop suara kereta baru menyala di sini',
     s5Shot().shotKey === 'depart' && s5DepartCam.x > 0 && s5DepartCam.z > 0
     && s5mod.trainLoopDebug().on
-    && s5mod.trainLoopDebug().src === 'assets/sounds/train-sound.mp3');
+    && s5mod.trainLoopDebug().src === 'synth:engine.train');
 tickS5(Math.min(1, S5D.departSec / 3), 0.1);
 const s5DepartureMove = s5mod.stage5Debug();
 const s5StationDuringMove = s5mod.trainJourneyDebug().station;
@@ -14448,14 +14448,15 @@ for (const [name, build] of Object.entries(propBuilders)) {
     const sfxMod = await import(R('src/utils/sfx.js'));
     const srcOf = f => fs.readFileSync(ROOT + '/' + f, 'utf8');
     const sfxSrc = fs.readFileSync(ROOT + '/src/utils/sfx.js', 'utf8');
-    T('SFX PINTU/KERETA: ketiga klip terdaftar dengan berkas yang benar',
-        sfxMod.sfxDoorOpen.src === 'assets/sounds/door-open.mp3'
-        && sfxMod.sfxDoorClose.src === 'assets/sounds/door-closed.mp3'
-        && sfxMod.sfxTrain.src === 'assets/sounds/train-sound.mp3');
-    // Klip baru WAJIB ikut dipanaskan preload — kalau tidak, bunyi pertamanya
-    // men-decode di tengah aksi (aturan "no mid-game hitch").
-    T('SFX PINTU/KERETA: ketiganya ikut daftar preloadAllSFX',
-        /preloadAllSFX[\s\S]*?sfxDoorOpen[\s\S]*?sfxDoorClose[\s\S]*?sfxTrain[\s\S]*?\];/.test(sfxSrc));
+    // Sejak 2026-12-31 semua SFX DISINTESIS (src/audio/): id-nya harus punya resep.
+    const { LIBRARY } = await import(R('src/audio/library.js'));
+    T('SFX PINTU/KERETA: buka, tutup, dan kereta punya resep sintesis masing-masing',
+        !!LIBRARY[sfxMod.sfxDoorOpen.id] && !!LIBRARY[sfxMod.sfxDoorClose.id]
+        && !!LIBRARY[sfxMod.engTrain.id] && sfxMod.sfxDoorOpen.id !== sfxMod.sfxDoorClose.id);
+    T('SFX: seluruh daftar disiapkan sekaligus oleh preloadAllSFX, di luar thread utama',
+        /preloadAllSFX\(\) \{\s*primeSounds\(\);/.test(sfxSrc)
+        && /new Worker\(/.test(srcOf('src/audio/engine.js'))
+        && /Object\.keys\(LIBRARY\)/.test(srcOf('src/audio/engine.js')));
 
     // Gerbang jarak: pintu di ujung gedung tidak boleh ikut terdengar.
     doorsMod.resetDoorSfx();
@@ -14464,7 +14465,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
         doorsMod.playDoorSFX(true, 0, 30) === true
         && doorsMod.playDoorSFX(true, 0, 5000) === false
         && doorsMod.doorSfxDebug().open === 1
-        && doorsMod.doorSfxDebug().last === 'assets/sounds/door-open.mp3');
+        && doorsMod.doorSfxDebug().last === sfxMod.sfxDoorOpen.src);
 
     // Pintu geser sungguhan lewat updateStageDoors: buka -> tahan -> tutup.
     const DCELL = 20, DH = 22, DOX = 900000;
@@ -14486,7 +14487,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
     T('PINTU SFX: door-open berbunyi TEPAT SEKALI saat daun mulai membuka',
         tDoors[0].open > 0 && doorsMod.doorSfxDebug().open === 1
         && doorsMod.doorSfxDebug().close === 0
-        && doorsMod.doorSfxDebug().last === 'assets/sounds/door-open.mp3');
+        && doorsMod.doorSfxDebug().last === sfxMod.sfxDoorOpen.src);
     tick(120);
     T('PINTU SFX: klip tidak diulang selama pintu terus membuka / terbuka penuh',
         tDoors[0].open === 1 && doorsMod.doorSfxDebug().open === 1);
@@ -14522,7 +14523,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
     }
     T('PINTU SFX: door-closed berbunyi TEPAT SEKALI, dan tepat saat daun MENDARAT tertutup',
         closeAtLanding === 1 && doorsMod.doorSfxDebug().close === 1
-        && doorsMod.doorSfxDebug().last === 'assets/sounds/door-closed.mp3');
+        && doorsMod.doorSfxDebug().last === sfxMod.sfxDoorClose.src);
     tick(60);
     T('PINTU SFX: pintu yang sudah tertutup tidak berbunyi berulang tiap frame',
         doorsMod.doorSfxDebug().close === 1);
@@ -14592,129 +14593,26 @@ for (const [name, build] of Object.entries(propBuilders)) {
         wired.every(([f, needle]) => srcOf(f).includes(needle)) && rogue.length === 0);
 }
 
-// --- 22. LOOP KERETA TANPA JEDA (2026-08-07, laporan user: "train-sound ada
-//     jedanya di setiap pengulangan"). AKAR: `<audio loop>` mengulang padding
-//     encoder MP3 (train-sound: 576 sampel delay + 1498 padding = ~47 ms senyap)
-//     -> tiap putaran terdengar terputus, dan tak bisa diperbaiki dgn re-encode
-//     karena padding melekat pada format MP3. Perbaikannya jalur Web Audio:
-//     decodeAudioData + AudioBufferSourceNode.loop yang sampel-akurat, dengan
-//     loopStart/loopEnd dipotong ke sampel non-senyap. ---
+// --- 22. SFX SINTESIS (2026-12-31, permintaan user: "buang semua file sound
+//     effect ... kamu buatkan sendiri"). Kualitas & perbedaan bunyinya diuji oleh
+//     tools/sounds.test.mjs (merender semuanya); di sini cukup kontrak pemakaiannya:
+//     tanpa Web Audio semua panggilan aman, dan mesin tidak pernah dipegang manual. ---
 {
     const sfxG = await import(R('src/utils/sfx.js'));
-
-    // (a) Berkas yang dikirim memang membawa padding encoder — inilah alasan
-    //     jalur gapless ada. Kalau suatu saat asetnya diganti yang bersih,
-    //     assert ini yang memberi tahu bahwa jalurnya boleh disederhanakan.
-    {
-        const b = fs.readFileSync(ROOT + '/assets/sounds/train-sound.mp3');
-        let off = b.toString('latin1', 0, 3) === 'ID3'
-            ? 10 + (((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f)) : 0;
-        while (off < b.length - 4 && !(b[off] === 0xff && (b[off + 1] & 0xe0) === 0xe0)) off++;
-        let delay = 0, pad = 0;
-        for (const probe of [off + 4 + 32, off + 4 + 21, off + 4 + 17, off + 4 + 9]) {
-            const tag = b.toString('latin1', probe, probe + 4);
-            if (tag !== 'Xing' && tag !== 'Info') continue;
-            const flags = b.readUInt32BE(probe + 4);
-            let q = probe + 8;
-            if (flags & 1) q += 4;
-            if (flags & 2) q += 4;
-            if (flags & 4) q += 100;
-            if (flags & 8) q += 4;
-            const d = b.readUIntBE(q + 21, 3);
-            delay = (d >> 12) & 0xfff; pad = d & 0xfff;
-            break;
-        }
-        T(`LOOP KERETA: berkasnya memang membawa padding encoder MP3 [delay ${delay} + padding ${pad} sampel]`,
-            delay + pad > 0);
-    }
-
-    // (b) Matematika pemotongan senyap, diuji pada buffer sintetis berisi
-    //     senyap-di-depan + senyap-di-belakang yang panjangnya diketahui.
-    const SR = 44100, LEN = SR, HEAD = 2000, TAIL = 3000;
-    const pcm = new Float32Array(LEN);
-    for (let i = HEAD; i < LEN - TAIL; i++) pcm[i] = 0.5;
-    const fakeBuffer = {
-        sampleRate: SR, length: LEN, numberOfChannels: 1,
-        duration: LEN / SR, getChannelData: () => pcm,
-    };
-    const trim = sfxG.trimSilenceRange(fakeBuffer);
-    T('LOOP KERETA: senyap di kedua ujung dipotong tepat ke sampel non-senyap pertama/terakhir',
-        Math.abs(trim.start - HEAD / SR) < 1e-9
-        && Math.abs(trim.end - (LEN - TAIL) / SR) < 1e-9);
-    T('LOOP KERETA: buffer yang seluruhnya senyap TIDAK dipotong habis (jaga-jaga)',
-        (() => {
-            const q = sfxG.trimSilenceRange({
-                sampleRate: SR, length: 10, numberOfChannels: 1,
-                duration: 10 / SR, getChannelData: () => new Float32Array(10),
-            });
-            return q.start === 0 && Math.abs(q.end - 10 / SR) < 1e-9;
-        })());
-
-    // (c) Tanpa Web Audio (kondisi harness apa adanya) SEMUANYA tetap jalan
-    //     lewat elemen <audio> — jalur gapless tak boleh jadi syarat wajib.
-    T('LOOP KERETA: tanpa Web Audio tetap jatuh mulus ke elemen <audio>',
-        !sfxG.gaplessLoopDebug().ctx
-        && (() => {
-            const n = sfxG.playLoopSFX(sfxG.sfxTrain, 0.4);
-            const ok = n.loop === true && !n.gapless && n.src === 'assets/sounds/train-sound.mp3';
-            sfxG.stopLoopSFX(n);
-            return ok;
-        })());
-
-    // (d) DENGAN Web Audio: kereta memakai AudioBufferSourceNode ber-loop yang
-    //     loopStart/loopEnd-nya sudah dipotong -> tidak ada senyap tiap putaran.
-    const started = [];
-    globalThis.AudioContext = class {
-        constructor() { this.state = 'running'; this.destination = { }; }
-        resume() { return Promise.resolve(); }
-        createGain() { return { gain: { value: 1 }, connect() { }, disconnect() { } }; }
-        createBufferSource() {
-            const node = {
-                buffer: null, loop: false, loopStart: 0, loopEnd: 0,
-                playbackRate: { value: 1 }, stopped: false,
-                connect() { }, disconnect() { },
-                start(when, offset) { node.startedAt = offset; started.push(node); },
-                stop() { node.stopped = true; },
-            };
-            return node;
-        }
-        decodeAudioData() { return Promise.resolve(fakeBuffer); }
-    };
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
-    T('LOOP KERETA: primeGaplessLoops mendaftarkan kereta untuk jalur tanpa jeda',
-        sfxG.primeGaplessLoops() === true
-        && sfxG.gaplessLoopDebug().registered.includes('assets/sounds/train-sound.mp3'));
-    for (let i = 0; i < 20 && !sfxG.gaplessLoopDebug().ready.length; i++) await new Promise(r => setTimeout(r, 5));
-    T('LOOP KERETA: buffer ter-decode saat loading dan trim-nya tersimpan',
-        sfxG.gaplessLoopDebug().ready.includes('assets/sounds/train-sound.mp3')
-        && Math.abs(sfxG.gaplessLoopDebug().trims[0].start - HEAD / SR) < 1e-9);
-
-    const loop = sfxG.playLoopSFX(sfxG.sfxTrain, 0.42);
-    const node = started[started.length - 1];
-    T('LOOP KERETA: diputar sebagai AudioBufferSourceNode ber-loop, mulai & berulang DI DALAM daerah non-senyap',
-        loop.gapless === true && !!node && node.loop === true
-        && Math.abs(node.loopStart - HEAD / SR) < 1e-9
-        && Math.abs(node.loopEnd - (LEN - TAIL) / SR) < 1e-9
-        && Math.abs(node.startedAt - HEAD / SR) < 1e-9);
-    T('LOOP KERETA: handle-nya tetap meniru elemen <audio> (volume/playbackRate/pause) agar call-site lama utuh',
-        (() => {
-            loop.volume = 0.25; loop.playbackRate = 1.5;
-            const okSet = Math.abs(loop.volume - 0.25) < 1e-9 && node.playbackRate.value === 1.5;
-            sfxG.stopLoopSFX(loop);          // pause() + currentTime = 0
-            return okSet && node.stopped === true && loop.paused === true;
-        })());
-    // Klip loop LAIN sengaja TIDAK didaftarkan (heli/tank memakai playbackRate,
-    // dan AudioBufferSourceNode akan mengubah pitch-nya) — pastikan tetap <audio>.
-    T('LOOP KERETA: klip loop yang tidak terdaftar tetap memakai elemen <audio> (pitch-nya tak berubah)',
-        (() => {
-            const n = sfxG.playLoopSFX(sfxG.sfxHeli, 0.5);
-            const ok = !n.gapless && n.loop === true;
-            sfxG.stopLoopSFX(n);
-            return ok;
-        })());
-    delete globalThis.AudioContext;
-    if (realFetch === undefined) delete globalThis.fetch; else globalThis.fetch = realFetch;
+    const at = { x: camera.position.x + 40, z: camera.position.z };
+    const one = sfxG.playSFX(sfxG.sfxShoot, 0.7, at), loop = sfxG.playLoopSFX(sfxG.engTankMove, 0.4);
+    sfxG.stopLoopSFX(loop); sfxG.hum('uji', sfxG.engTankMove, at, 0.5, 1.2);
+    T('SFX SINTESIS: tanpa Web Audio semua panggilan tetap aman dan mengembalikan pegangan',
+        one.src === 'synth:gun.rifle' && one.paused === true && loop.src === 'synth:engine.tankMove');
+    T('SFX SINTESIS: empat senjata player, dua bentuk masing-masing, delapan letusan berbeda',
+        new Set(Object.values(sfxG.SHOT_SFX).flat().map(s => s.id)).size === 8
+        && Object.keys(sfxG.SHOT_SFX).every(w => sfxG.DRAW_SFX[w]));
+    const srcs = []; (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = d + '/' + e.name; if (e.isDirectory()) walk(p); else if (p.endsWith('.js')) srcs.push(p); } })(ROOT + '/src');
+    const held = srcs.filter(p => !/\/utils\/sfx\.js$/.test(p) && /playLoopSFX\(/.test(fs.readFileSync(p, 'utf8')));
+    T('SFX SINTESIS: mesin memakai hum() per frame, tak ada loop yang bisa tertinggal menyala'
+        + (held.length ? ' [' + held.join(', ') + ']' : ''), held.length === 0);
+    T('SFX SINTESIS: assets/sounds tinggal empat lagu latar',
+        fs.readdirSync(ROOT + '/assets/sounds').sort().join() === 'bg-music-boss-fight.mp3,bg-music-in-game-2.mp3,bg-music-in-game.mp3,bg-music-main-menu.mp3');
 }
 
 // === NAMA GAME = "Decommission Day" (2026-08-11, permintaan user, menggantikan
@@ -17933,10 +17831,10 @@ if (false) {
         && d10.counters.playerVolleys === 1
         && autoRounds.length === d10.firepower.rounds && symmetricSpread);
 
-    // SUARA MG (permintaan user): memakai klip rentetan tank, dan tidak diulang
+    // SUARA MG: bunyi pesawat sendiri, dan tidak diulang
     // lebih rapat dari MG_SFX_MIN_GAP walau kadens tembak disetel sangat cepat.
-    T('S10 SUARA: machine gun pesawat memakai klip tank-machine-gun dengan jeda retrigger',
-        d10.weapon.machineGun.sfx === 'boss-tank/tank-machine-gun.mp3'
+    T('S10 SUARA: machine gun pesawat punya bunyinya sendiri, dengan jeda retrigger',
+        d10.weapon.machineGun.sfx === 'synth:gun.jetGun'
         && d10.weapon.machineGun.sfxMinGapSec > 0
         && d10.weapon.machineGun.sfxPlays === 1);
     {

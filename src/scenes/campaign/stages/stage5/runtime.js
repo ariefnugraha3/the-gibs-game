@@ -20,7 +20,7 @@ import { slideWalk } from '../../../../utils/collision.js';
 import { rand } from '../../../../utils/math.js';
 import { updateTrainVisual, updateJourneyScenery } from '../../../../entities/train.js';
 import {
-    playSFX, playLoopSFX, stopLoopSFX, sfxTrain, sfxTankExplode, sfxExplode,
+    playSFX, hum, engTrain, engLoco, sfxVehicleExplode, sfxExplode, sfxClamp,
     sfxRobotSpawn,
 } from '../../../../utils/sfx.js';
 import {
@@ -165,17 +165,26 @@ export function spawnOne(cls, x, z, encounter, active = true) {
 }
 
 // --- SFX loop kereta -------------------------------------------------------
-// Sejak 2026-08-07 memakai klip kereta sendiri (`train-sound.mp3`); dulu ini
-// meminjam loop tank yang dipercepat 1.32x.
-let trainLoop = null;
-export function startTrainLoop() {
-    if (trainLoop) return;
-    trainLoop = playLoopSFX(sfxTrain, 0.42);
+// Derak roda + rel kereta player mengikuti lajunya; lokomotif musuh punya diesel
+// sendiri yang terdengar dari tempatnya berada.
+let trainOn = false;
+export function startTrainLoop() { trainOn = true; }
+export function stopTrainLoop() { trainOn = false; }
+export const trainLoopDebug = () => ({ on: trainOn, src: trainOn ? engTrain.src : null });
+export function trainSound() {
+    if (!trainOn) return;
+    const full = Math.max(1, CFG.campaign.stage5.trainSpeed);
+    const riding = phase === 'departure' || phase === 'ride' || phase === 'arrival';
+    if (riding) {
+        const k = Math.min(1.2, trainSpeed / full);
+        hum('train', engTrain, null, 0.25 + 0.3 * k, 0.45 + 0.55 * k);
+    }
+    if (enemyTrain?.group.visible) {
+        const p = enemyTrain.group.position;
+        if (!riding) hum('train', engTrain, { x: camera.position.x, z: p.z }, 0.7);
+        hum('enemy-loco', engLoco, { x: p.x + ET_CARGO_CARS * ET_STEP, z: p.z }, 0.7);
+    }
 }
-export function stopTrainLoop() {
-    if (trainLoop) { stopLoopSFX(trainLoop); trainLoop = null; }
-}
-export const trainLoopDebug = () => ({ on: !!trainLoop, src: trainLoop?.src || null });
 
 // --- Kereta musuh ----------------------------------------------------------
 // DUA PERAN:
@@ -490,7 +499,7 @@ function boomAlongCar(i, want, x0) {
     while ((etrain.boom | 0) < want) {
         const b = etrain.boom | 0;
         _mount.set(x0 + (b - 1) * (ET_LEN / 3), 9, g.z);
-        explodeAt(_mount, 0.1, 0, b === 0 ? sfxTankExplode : sfxExplode);
+        explodeAt(_mount, 0.1, 0, b === 0 ? sfxVehicleExplode : sfxExplode);
         spawnGibs(_mount.x, 9, _mount.z, 7, -1, 0, 1.4, PAL.gunmetal, 0.6);
         addCamShake(2.4); etrain.boom++;
     }
@@ -504,7 +513,7 @@ function detachActiveCar() {
     etWrecks.push({ i: etrain.car, dx: 0 });
     setEnemyStrobe(etrain.car, false);
     etCarsKilled++;
-    addCamShake(4.2); playSFX(sfxTankExplode, 0.7);
+    addCamShake(4.2); playSFX(sfxClamp, 0.8);
 }
 
 // Bangkai berjalan mundur relatif konsist di SETIAP mode, bukan hanya `detach`.
@@ -570,7 +579,7 @@ export function updateBoardingJumps(dt) {
         if (!z.boardingLaunchFx) {
             z.boardingLaunchFx = true;
             spawnGroundPuff(b.door.x, b.door.z, PAL.amber, 9, 1.7);
-            playSFX(sfxRobotSpawn, 0.42);
+            playSFX(sfxRobotSpawn, 0.5, b.door);
             addCamShake(C.launchShake ?? 0.8);
         }
         const k = Math.min(1, (runT - b.runup) / b.sec);

@@ -20,7 +20,9 @@ import { segPointDist2, clamp } from '../utils/math.js';
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import {
-    playSFX, stopLoopSFX, sfxMeleeSwing, sfxMeleeHit, sfxTankIncoming, sfxTankMG, sfxTankMortar, sfxTankBlast, sfxTankExplode,
+    playSFX, hum, stopLoopSFX, sfxEnergySlash, sfxMeleeHit, sfxTankIncoming, sfxTankMG, sfxTankMortar, sfxTankBlast,
+    sfxTankExplode, sfxEnergyCannon, sfxVehicleExplode, sfxSlam, sfxZap, sfxRoar, sfxPowerUp, sfxStomp, sfxHorn,
+    engChassis, engReactor, engElectric,
 } from '../utils/sfx.js';
 import { batchRig } from '../utils/rigBatch.js';
 
@@ -904,7 +906,7 @@ function fireArtillery(b) {
     tmp.set(a.vx, a.vy, a.vz).normalize(); a.shell.quaternion.setFromUnitVectors(UP, tmp);
     rig.tube.position.y = -2; b.actionKick = 0.55;
     spawnGroundPuff(muz.x, muz.z, 0xcbd2da, 3, muz.y);
-    playSFX(sfxTankMortar, 0.7); return true;
+    playSFX(sfxTankMortar, 0.7, muz); return true;
 }
 
 function startSiegeAttack(b, ctx) {
@@ -1041,7 +1043,7 @@ function updateArtillery(b, dt) {
             a.marker.position.set(a.x, 0.38, a.z);
             if (a.t <= B.artillery.lockSec) {
                 a.locked = true; a.marker.material.opacity = 0.82;
-                a.snd = playSFX(sfxTankIncoming, 0.6);
+                a.snd = playSFX(sfxTankIncoming, 0.7, a);
             }
         }
         const step = Math.min(dt, a.t);
@@ -1098,6 +1100,7 @@ function updateCharge(b, dt, ctx = {}) {
         b.telegraphs.charge.material.opacity = 0.24 + Math.sin(b.hoverT * 16) * 0.1;
         if (b.attackT <= 0) {
             d.state = 'commit'; d.t = 0; b.telegraphs.charge.visible = false;
+            playSFX(sfxHorn, 0.7, g.position, 0.8);
             b.actionKick = 1;
         }
         return;
@@ -1109,7 +1112,7 @@ function updateCharge(b, dt, ctx = {}) {
     if (!d.hit && segPointDist2(oldX, 0, oldZ, g.position.x, 0, g.position.z,
         camera.position.x, 0, camera.position.z) < (B.bodyRadius + player.radius) ** 2) {
         d.hit = true; queueBoom(camera.position.x, 4, camera.position.z, 2,
-            true, B.charge.damage, 1, sfxTankBlast); addCamShake(3);
+            true, B.charge.damage, 1, sfxSlam); addCamShake(3);
     }
     const moved = Math.hypot(g.position.x - oldX, g.position.z - oldZ);
     if (arrived || d.t > CHARGE_MAX_SEC || moved < stepSpeed * dt * 0.2) endAttack(b);
@@ -1150,11 +1153,11 @@ function updateSeismic(b, dt) {
     b.attackT -= dt;
     const [a0, a1] = placeSeismicTelegraphs(b);
     if (b.attackState === 'seismicTelegraph' && b.attackT <= 0) {
-        queueBoom(a0.x, 2, a0.z, a0.r, true, B.seismic.damage, 1, sfxTankBlast);
+        queueBoom(a0.x, 2, a0.z, a0.r, true, B.seismic.damage, 1, sfxSlam);
         b.telegraphs.seismicA.visible = false;
         b.attackState = 'seismicSecond'; b.attackT = B.seismic.gapSec;
     } else if (b.attackState === 'seismicSecond' && b.attackT <= 0) {
-        queueBoom(a1.x, 2, a1.z, a1.r, true, B.seismic.damage, 1, sfxTankBlast);
+        queueBoom(a1.x, 2, a1.z, a1.r, true, B.seismic.damage, 1, sfxSlam);
         b.telegraphs.seismicB.visible = false; endAttack(b);
     }
 }
@@ -1190,7 +1193,7 @@ function updateTurretAttack(b, dt) {
         if (b.turretLeft > 0 && b.turretT <= 0) {
             spawnShot(b, 'turret', B.turret.bulletSpeed, B.turret.damage, 2.4,
                 camera.position.x, camera.position.z, b.parts.muzzleFlash);
-            b.parts.muzzleFlash.material.opacity = 1; playSFX(sfxTankMG, 0.45);
+            b.parts.muzzleFlash.material.opacity = 1; playSFX(sfxTankMG, 0.55, p);
             b.turretLeft--; b.turretT = B.turret.intervalSec;
         }
         if (b.turretLeft <= 0 && b.turretT <= 0) b.attackState = 'waitProjectiles';
@@ -1226,10 +1229,10 @@ function updateBlade(b, dt, ctx) {
     if (b.attackT > 0) return;
     if (state === 'bladeTelegraph') {
         b.attackState = 'bladeFirst'; b.attackT = B.blade.firstSwingSec;
-        b.attackData.hit = false; playSFX(sfxMeleeSwing, 0.8);
+        b.attackData.hit = false; playSFX(sfxEnergySlash, 0.7, p);
     } else if (state === 'bladeFirst') {
         b.attackState = 'bladeSecond'; b.attackT = B.blade.secondGapSec;
-        b.attackData.hit = false; playSFX(sfxMeleeSwing, 1);
+        b.attackData.hit = false; playSFX(sfxEnergySlash, 0.8, p, 0.86);
     } else if (state === 'bladeSecond') {
         b.telegraphs.blade.visible = false;
         b.attackState = 'bladeRecover'; b.attackT = B.blade.recoverSec;
@@ -1258,7 +1261,7 @@ function updateLunge(b, dt, ctx) {
     if (!d.hit && segPointDist2(oldX, 0, oldZ, g.position.x, 0, g.position.z,
         camera.position.x, 0, camera.position.z) < (B.lunge.width + player.radius) ** 2) {
         d.hit = true; queueBoom(camera.position.x, 4, camera.position.z, 2,
-            true, B.lunge.damage, 1, sfxTankBlast);
+            true, B.lunge.damage, 1, sfxSlam);
     }
     // Sama seperti tabrakan: menghantam batas arena MENGAKHIRI terjangan.
     const moved = Math.hypot(g.position.x - oldX, g.position.z - oldZ);
@@ -1281,7 +1284,7 @@ function updatePersonalAttack(b, dt, ctx) {
             b.attackData.lane.z1, B.turnRadPerSec, dt);
         if (b.attackT <= 0) {
             spawnWaves(b, b.attackData?.angle);
-            b.actionKick = 0.7;
+            b.actionKick = 0.7; playSFX(sfxEnergyCannon, 0.6, b.parts.group.position, 1.35);
             b.telegraphs.charge.visible = false;
             b.attackState = 'waitProjectiles';
         }
@@ -1300,7 +1303,7 @@ function updatePersonalAttack(b, dt, ctx) {
                 lane ? lane.x1 : camera.position.x, lane ? lane.z1 : camera.position.z,
                 b.parts.cannonMuzzle);
             b.telegraphs.lunge.visible = false;
-            playSFX(sfxTankMortar, 0.7); b.attackState = 'waitProjectiles';
+            playSFX(sfxEnergyCannon, 0.75, b.parts.group.position); b.attackState = 'waitProjectiles';
         }
     }
 }
@@ -1415,7 +1418,8 @@ function updatePhaseTransition(b, dt, ctx) {
     const beats = [0.18, 0.43, 0.72];
     while (b.phaseBeat < beats.length && k >= beats[b.phaseBeat]) {
         p.group.getWorldPosition(tmp); tmp.y += 22 + b.phaseBeat * 9;
-        explodeAt(tmp, 12 + b.phaseBeat * 6, 1, sfxTankExplode);
+        explodeAt(tmp, 12 + b.phaseBeat * 6, 1, siege ? sfxVehicleExplode : sfxZap);
+        playSFX(b.phaseBeat === 2 ? sfxRoar : sfxPowerUp, 0.75, tmp, siege ? 0.85 : 1);
         addCamShake(B.phaseFx.pulseShake); b.phaseBeat++;
     }
     p.phaseRing.visible = true;
@@ -1499,6 +1503,7 @@ function updateHardlineSweep(b, dt) {
     if (sectorPowered && side < B.hardline.sweepWidth + player.radius
         && along < 150 && b.sweepHitCd <= 0) {
         if (damagePlayerElectric(B.hardline.sweepDamage, p.x, p.z)) {
+            playSFX(sfxZap);
             b.combatFx.hitT = B.hardline.electricHitSec; b.combatFx.hits++;
             setAvatarElectricHit(B.hardline.electricHitSec);
         }
@@ -1570,7 +1575,7 @@ export function mahapatihBulletHit(b, shot, ctx = {}) {
                 h.hp -= Math.max(1, damage); h.hitT = 1; stats.hits++;
                 if (h.hp <= 0) {
                     h.hp = 0; h.alive = false; h.core.visible = false; h.cable.visible = false;
-                    explodeAt(new THREE.Vector3(tmp.x, 7, tmp.z), 12, 1, sfxTankExplode);
+                    explodeAt(new THREE.Vector3(tmp.x, 7, tmp.z), 12, 1, sfxVehicleExplode);
                     const remaining = b.hardlines.filter(x => x.alive).length;
                     if (ctx.onAnchor) ctx.onAnchor(h.index, remaining);
                     if (remaining === 0) beginCore(b, ctx);
@@ -1605,6 +1610,18 @@ export function damageMahapatih(b, damage, opts = {}) {
     return true;
 }
 
+// Panser fase 1 = diesel enam roda; robot personalnya = reaktor + hentakan kaki.
+function bossSound(b, moveK) {
+    const at = b.parts.group.position;
+    if (b.phase === 'siege') hum('mahapatih', engChassis, at, 0.55 + 0.2 * Math.min(1, moveK), 0.72 + 0.3 * moveK);
+    else if (b.phase !== 'dormant') {
+        hum('mahapatih', engReactor, at, 0.6, b.phase === 'core' ? 1.18 : 1);
+        if (b.phase === 'hardline') hum('mahapatih-arc', engElectric, at, 0.7);
+        const foot = Math.floor(b.gaitT / Math.PI);
+        if (foot !== b.footN) { if (moveK > 0.12) playSFX(sfxStomp, 0.7, at); b.footN = foot; }
+    }
+}
+
 function updateRig(b, dt) {
     const p = b.parts; b.hoverT += dt;
     p.siegeMortar.tube.position.y *= Math.exp(-dt * 9);
@@ -1619,6 +1636,7 @@ function updateRig(b, dt) {
     const moveK = clamp((b.speedNow || 0) / Math.max(1, B.moveSpeed), 0, 1.8);
     const poseEase = 1 - Math.exp(-dt * 10);
     b.gaitT += dt * (2.4 + moveK * 6.5);
+    if (b.phase !== 'dying' && b.phase !== 'wreck') bossSound(b, moveK);
     if (b.phase === 'siege') {
         // Menara MELACAK player terus-menerus, bukan hanya saat menembak: sebuah
         // meriam yang diam menghadap lurus ke depan lalu tiba-tiba melepas
@@ -1832,7 +1850,7 @@ export function damageMahapatihHardline(b, index, damage, ctx = {}) {
     if (h.hp <= 0) {
         h.hp = 0; h.alive = false; h.core.visible = false; h.cable.visible = false;
         h.group.getWorldPosition(tmp);
-        explodeAt(new THREE.Vector3(tmp.x, 7, tmp.z), 12, 1, sfxTankExplode);
+        explodeAt(new THREE.Vector3(tmp.x, 7, tmp.z), 12, 1, sfxVehicleExplode);
         const remaining = b.hardlines.filter(x => x.alive).length;
         if (ctx.onAnchor) ctx.onAnchor(h.index, remaining);
         if (remaining === 0) beginCore(b, ctx);
