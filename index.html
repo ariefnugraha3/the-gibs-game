@@ -10,6 +10,11 @@
     <link rel="stylesheet" href="css/minigame.css">
     <link rel="stylesheet" href="css/shop.css">
     <link rel="stylesheet" href="css/end.css">
+    <link rel="stylesheet" href="css/menu.css">
+    <!-- baja layar boot: diambil sebelum ~1 MB script CDN -->
+    <link rel="preload" as="image" href="assets/images/hud/wall.webp">
+    <link rel="preload" as="image" href="assets/images/hud/plate.webp">
+    <link rel="preload" as="image" href="assets/images/hud/flywheel.webp">
     <!-- Library Three.js CDN (global THREE — dipakai semua module di src/).
          SEMUANYA `defer` (2026-08-10): sebagai script klasik biasa mereka
          MEMBLOKIR render, jadi layar tetap kosong sampai ~1 MB CDN selesai
@@ -37,8 +42,13 @@
          tiba. main.js yang menutupnya setelah config dimuat, menu dibangun,
          font siap, dan latar kotanya benar-benar sempat dilukis. -->
     <div id="bootScreen">
-        <div id="bootBarShell"><div id="bootBarFill"></div></div>
-        <div id="bootNote">Loading</div>
+        <div class="loadBolt">
+            <div class="loadRig">
+                <div id="bootBarShell"><div id="bootBarFill"></div></div>
+                <div id="bootNote">Loading</div>
+            </div>
+            <i class="loadWheel"></i>
+        </div>
     </div>
 
     <div id="ui">
@@ -131,9 +141,11 @@
          terasa "terpotong tiba-tiba". -->
     <div id="cineFade"></div>
     <section id="endingCard" aria-live="polite" aria-hidden="true">
-        <div id="endingKicker"></div>
-        <h1 id="endingTitle"></h1>
-        <p id="endingCopy"></p>
+        <div class="endPlaque">
+            <div id="endingKicker"></div>
+            <h1 id="endingTitle"></h1>
+            <p id="endingCopy"></p>
+        </div>
     </section>
     <div id="endingObjective" aria-live="polite"></div>
     <!-- Kotak dialog briefing INTRO campaign: teks misi diketik huruf demi
@@ -394,6 +406,18 @@
         </div>
     </div>
 
+    <!-- Konfirmasi keluar dari menu utama (pengganti dialog bawaan browser) -->
+    <div id="exitPrompt">
+        <div class="cpBox">
+            <div class="cpTitle">Exit Game</div>
+            <div class="cpText">Exit the game?</div>
+            <div class="cpBtns">
+                <button id="epYes" class="menuBtn">Yes, Exit</button>
+                <button id="epNo" class="menuBtn menuBtnHot">No, Stay</button>
+            </div>
+        </div>
+    </div>
+
     <div id="blocker">
         <div id="instructions">
             <div class="startTitle">Press Any Key to Start the Action</div>
@@ -414,10 +438,12 @@
         <div id="pauseMenu">
             <div id="pauseMain">
                 <div class="pauseTitle">PAUSED</div>
-                <button id="pauseResume" class="pauseBtn">RESUME</button>
-                <button id="pauseTutorial" class="pauseBtn">TUTORIAL</button>
-                <button id="pauseRestart" class="pauseBtn">RESTART GAME</button>
-                <button id="pauseExit" class="pauseBtn">EXIT GAME</button>
+                <div class="pauseStack">
+                    <button id="pauseResume" class="pauseBtn">RESUME</button>
+                    <button id="pauseTutorial" class="pauseBtn">TUTORIAL</button>
+                    <button id="pauseRestart" class="pauseBtn">RESTART GAME</button>
+                    <button id="pauseExit" class="pauseBtn">EXIT GAME</button>
+                </div>
             </div>
             <!-- Panel Tutorial (How to Play): key-mapping + Back -->
             <div id="pauseTutorial-panel">
@@ -448,9 +474,14 @@
     <!-- Layar loading pra-game: tampil setelah mode dipilih, selama dunia
          dibangun + shader/tekstur dipanaskan (main.js + core/preload.js) -->
     <div id="loadingScreen">
-        <div class="loadingTitle">LOADING</div>
-        <div id="loadingBarShell"><div id="loadingBarFill"></div></div>
-        <div id="loadingText">Preparing…</div>
+        <div class="loadBolt">
+            <div class="loadRig">
+                <div class="loadingTitle">LOADING</div>
+                <div id="loadingBarShell"><div id="loadingBarFill"></div></div>
+                <div id="loadingText">Preparing…</div>
+            </div>
+            <i class="loadWheel"></i>
+        </div>
     </div>
 
     <!-- LAYAR AKHIR (css/end.css + core/endScreen.js): papan baja bergantung rantai

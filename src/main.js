@@ -52,7 +52,7 @@ import {
     prologueScene, beginPrologue, setPrologueLoadingReady, prologueDebug,
 } from './scenes/campaign/cutscenes/prologue.js';
 import { campaignJumpToStage } from './scenes/campaign/utility/transition.js';
-import { showLoading, loadingStep, hideLoading, warmupAll } from './core/preload.js';
+import { menuArtReady, showLoading, loadingStep, hideLoading, warmupAll } from './core/preload.js';
 import { preloadAllSFX } from './utils/sfx.js';
 import { soundFrame } from './audio/places.js';
 import { initUiSounds } from './audio/ui.js';
@@ -69,6 +69,7 @@ import { cutsceneFrameDue, nextCutsceneDeadline } from './core/cutsceneRate.js';
 // pemanggilan di bawah tak berefek dan urutannya tetap sama.
 export async function boot() {
     bootProgress(0.12, 'Loading configuration');
+    const steel = menuArtReady();
     try {
         await loadConfig();
     } catch (e) {
@@ -85,6 +86,7 @@ export async function boot() {
     initMenu(startGame);           // termasuk paintMenuArt: siluet kota disuntikkan
     bootProgress(0.65, 'Loading fonts');
     await fontsReady();
+    await steel;
     bootProgress(0.85, 'Rendering background');
     await nextPaint();             // beri browser satu frame utk melukis kota + blur
     bootProgress(1, 'Ready');

@@ -319,7 +319,7 @@ export function initGrain() {
 // Layar error fatal (config gagal / dibuka via file://) — teks UI English.
 export function showFatal(msg) {
     const el = document.getElementById('fatalMsg');
-    el.innerHTML = msg;
+    el.innerHTML = `<div class="cpBox"><div class="cpTitle">System Error</div><div class="cpText">${msg}</div></div>`;
     el.style.display = 'flex';
 }
 

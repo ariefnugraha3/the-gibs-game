@@ -204,7 +204,9 @@ function initMainMenu() {
     document.getElementById('mmSettings').addEventListener('click', () => openPanel(settings));
     document.getElementById('mmCredits').addEventListener('click', () => openPanel(credits));
     document.getElementById('mmAchievements').addEventListener('click', () => openPanel(achievements));
-    document.getElementById('mmExit').addEventListener('click', exitGame);
+    document.getElementById('mmExit').addEventListener('click', () => askExit(true));
+    document.getElementById('epYes').addEventListener('click', exitGame);
+    document.getElementById('epNo').addEventListener('click', () => askExit(false));
     document.querySelectorAll('#mainMenu .menuBack').forEach(b =>
         b.addEventListener('click', showList));
 
@@ -237,6 +239,10 @@ function initMenuNav(menu, closePanel) {
 
     document.addEventListener('keydown', (e) => {
         if (menu.style.display === 'none') return;
+        if (exitOpen()) {
+            if (e.key === 'Escape') { askExit(false); e.preventDefault(); }
+            return;
+        }
         if (e.key === 'Escape') {
             if (menu.classList.contains('subview')) { closePanel(); e.preventDefault(); }
             return;
@@ -326,17 +332,18 @@ function initSettingsQuality() {
     paint();
 }
 
-// Exit Game: konfirmasi, lalu coba tutup tab (window.close hanya berhasil bila
-// tab dibuka lewat skrip). Bila gagal, tampilkan pesan "silakan tutup tab ini".
+const exitOpen = () => document.getElementById('exitPrompt').style.display === 'flex';
+function askExit(open) {
+    document.getElementById('exitPrompt').style.display = open ? 'flex' : 'none';
+    document.getElementById(open ? 'epNo' : 'mmExit').focus();
+}
+
+// Coba tutup tab (window.close hanya berhasil bila tab dibuka lewat skrip).
+// Bila gagal, tampilkan pesan "silakan tutup tab ini".
 function exitGame() {
-    if (!confirm('Exit the game?')) return;
     window.open('', '_self');   // beberapa browser izinkan close hanya utk window "self"
     window.close();
     // Fallback bila browser menolak menutup tab: layar perpisahan sederhana.
-    document.body.innerHTML =
-        '<div style="position:fixed;inset:0;display:flex;align-items:center;' +
-        'justify-content:center;background:#000;color:#ffb84d;' +
-        "font-family:'Gasalt',sans-serif;" +
-        'font-size:26px;letter-spacing:2px;text-align:center;padding:20px;">' +
-        'Thanks for playing Decommission Day.<br>You may now close this tab.</div>';
+    document.body.innerHTML = '<div class="byeScreen"><div class="cpBox"><div class="cpTitle">Exit Game</div>'
+        + '<div class="cpText">Thanks for playing Decommission Day.<br>You may now close this tab.</div></div></div>';
 }

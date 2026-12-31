@@ -266,6 +266,17 @@ the tank-boss cutscene.
 
 ## Main menu
 
+**Steel boards on chains (2026-12-31, user request).** Styles are in `css/menu.css`; the plate, glass and lit-button recipes (`--plate`, `--glass`, `--sunk`, `--lit`, `--key`) come from `css/hud.css`.
+
+- **Main menu and mode select** are one column of plates (`#mainMenuMain`, `.msBody`) hanging on two chains over the live ASCII city. The logo PNG sits in a dark recess of the top board. The column drops in once the boot screen starts to fade. The active entry (`.navRow.on`, hovered `.modeCard`) glows through its letters like the end-screen sign.
+- **Settings, Achievements, Credits, Continue, Exit, start card and pause** share one frame: `panel.webp` as `border-image`, two chains, engraved titles, dark recesses for content. Switches are steel keys on a dark rail (pressed and amber when active), volume is a lamp-cell slot with a steel fader.
+- **Boot and loading** use the same `.loadBolt > .loadRig` gauge over the riveted wall. Boot has no title. The flywheel turns with a transform animation, which runs outside the main thread.
+- **Cheat console** hangs from the top edge, the **achievement toast** slides in from the right edge below the money plate, captions and the epilogue objective are glass strips in a steel frame, epilogue cards and the fatal message are plaques on the wall.
+- **Sizes:** `--m` = one design pixel at 1366x768 and scales with the window; panels use fixed pixels times `--pz` (1.2 at 1080p). Portrait, short landscape and reduced motion have their own rules.
+- **Loading pictures:** `MENU_ART` in `core/preload.js` is decoded behind the boot screen (at most 2.5 s); `PLAY_ART` follows with the loading screen.
+
+The paragraphs below describe the older look; their JS contracts and the "keep it minimal" rules still hold.
+
 **Front end reworked 2026-08-09 (user request — the old screens "looked AI generated"): one "field terminal" design language now covers the main menu, mode select, Settings, Credits and the Continue prompt.** Deliberately removed, and not to be re-added: the red radial-gradient background, rounded pill buttons, emoji used as mode-card art, and the everything-centred stack. What replaced them:
 
 - **A layered backdrop is shared by Main Menu and Mode Select**: dusk sky with a warm horizon glow → three parallax silhouette layers of Jakarta 2045 → haze → vignette → scrim. The silhouettes are hand-authored SVG from `scenes/menuArt.js`; `paintMenuArt()` injects them into both screens and `initParallax()` writes `--px` to each. Three clearly separated darks (far `#23252b` / mid `#131519` / near `#0a0b0e`) over a bright horizon keep the city readable.

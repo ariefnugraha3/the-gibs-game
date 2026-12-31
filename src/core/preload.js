@@ -35,21 +35,29 @@ function nextPaint() {
     return new Promise(res => requestAnimationFrame(() => setTimeout(res, 0)));
 }
 
-// Gambar panel baja minigame & shop: ditahan di sini supaya sudah terurai saat
-// panelnya pertama kali dibuka (tanpa ini plat bajanya muncul terlambat).
-const panelArt = [];
-function fetchPanelArt() {
-    if (panelArt.length || typeof Image === 'undefined') return;
-    for (const n of ['panel', 'wall', 'tile', 'wheel', 'flywheel', 'ring', 'plate', 'rust', 'bolt-a', 'bolt-b', 'chain', 'sign', 'desk', 'blood', 'crack']) {
-        const im = new Image();
-        im.src = `assets/images/hud/${n}.webp`;
-        im.decode?.().catch(() => {});
-        panelArt.push(im);
-    }
+// Gambar baja untuk semua layar: ditahan di sini supaya sudah terurai saat layarnya
+// pertama kali dibuka (tanpa ini plat bajanya muncul terlambat).
+const MENU_ART = ['wall', 'plate', 'rust', 'bolt-a', 'bolt-b', 'flywheel', 'sign', 'panel', 'chain'];
+const PLAY_ART = ['tile', 'wheel', 'ring', 'desk', 'blood', 'crack'];
+const panelArt = new Map();
+function fetchPanelArt(names) {
+    if (typeof Image === 'undefined') return [];
+    return names.map(n => {
+        if (!panelArt.has(n)) {
+            const im = new Image();
+            im.src = `assets/images/hud/${n}.webp`;
+            panelArt.set(n, { im, ready: im.decode ? im.decode().catch(() => {}) : null });
+        }
+        return panelArt.get(n).ready;
+    });
+}
+// papan menu tidak boleh terlihat setengah jadi, tapi gambar yang gagal juga tak boleh menahan boot
+export function menuArtReady(timeoutMs = 2500) {
+    return Promise.race([Promise.all(fetchPanelArt(MENU_ART)), new Promise(res => setTimeout(res, timeoutMs))]);
 }
 
 export function showLoading() {
-    fetchPanelArt();
+    fetchPanelArt([...MENU_ART, ...PLAY_ART]);
     loadEl = document.getElementById('loadingScreen');
     barEl = document.getElementById('loadingBarFill');
     textEl = document.getElementById('loadingText');

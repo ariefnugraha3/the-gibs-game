@@ -13297,7 +13297,7 @@ We’re initiating a rooftop insertion. Breach the server room, secure the paylo
 // tak ada `.slide`/emoji aktor di CSS, dan menu.js tak lagi punya slideshow. ---
 {
     const html = fs.readFileSync(ROOT + '/index.html', 'utf8');
-    const css = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const css = fs.readFileSync(ROOT + '/css/style.css', 'utf8') + fs.readFileSync(ROOT + '/css/menu.css', 'utf8');
     const menuSrc = fs.readFileSync(ROOT + '/src/scenes/menu.js', 'utf8');
     T('SURV INTRO: slideshow DOM lama dihapus (tanpa #cutscene/.slide/initCutscene) & takarir sinematik ada',
         !html.includes('id="cutscene"') && !html.includes('cutsceneDots')
@@ -14865,7 +14865,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
 {
     const TITLE = 'Decommission Day';
     const htmlB = fs.readFileSync(ROOT + '/index.html', 'utf8');
-    const cssB = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const cssB = fs.readFileSync(ROOT + '/css/style.css', 'utf8') + fs.readFileSync(ROOT + '/css/menu.css', 'utf8');
     const menuB = fs.readFileSync(ROOT + '/src/scenes/menu.js', 'utf8');
     const pkgB = JSON.parse(fs.readFileSync(ROOT + '/package.json', 'utf8'));
     const menuModB = await import(R('src/scenes/menu.js'));
@@ -14889,7 +14889,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
     T('nama: NOL tagline NUSANTARA 2045 di kedua layar judul',
         !/titleTag|titleRule|NUSANTARA/.test(htmlNoC)
         && !/titleTag|titleRule/.test(cssNoC)
-        && /#mainMenu h1 \.titleMain,\s*#modeSelect h1 \.titleMain/.test(cssB));
+        && /#mainMenu \.titleMain\.mainTitleA11y/.test(cssB) && /#modeSelect h1 \.titleMain/.test(cssB));
 
     // Eyebrow Credits ("AN <NAMA> PRODUCTION") dibuang 2026-08-10 saat panel
     // disederhanakan, jadi layar perpisahan Exit yang tersisa sbg pemakai nama.
@@ -14956,7 +14956,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
 // (d) ringkasan difficulty dibaca dari CFG, bukan kalimat hardcoded. ===
 {
     const htmlM = fs.readFileSync(ROOT + '/index.html', 'utf8');
-    const cssM = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const cssM = fs.readFileSync(ROOT + '/css/menu.css', 'utf8');
     const artM = await import(R('src/scenes/menuArt.js'));
     const menuM = await import(R('src/scenes/menu.js'));
     const artSrc = fs.readFileSync(ROOT + '/src/scenes/menuArt.js', 'utf8');
@@ -15159,6 +15159,28 @@ for (const [name, build] of Object.entries(propBuilders)) {
             && /#bootBarShell,\s*#loadingBarShell\s*\{/.test(cssM)
             && /#bootBarFill,\s*#loadingBarFill\s*\{/.test(cssM)
             && /#bootNote,\s*#loadingText\s*\{/.test(cssM));
+        // baja berkarat di semua layar depan (2026-12-31): satu resep plat, tanpa kartu
+        // gelap lama, dan gambarnya sudah terurai sebelum menu diperlihatkan.
+        {
+            const preSrc = fs.readFileSync(ROOT + '/src/core/preload.js', 'utf8');
+            const art = [...cssM.matchAll(/url\('\.\.\/assets\/images\/hud\/([\w-]+)\.webp'\)/g)].map(m => m[1]);
+            const listed = (preSrc.match(/const MENU_ART = \[([^\]]*)\]/) || [])[1] || '';
+            const rule = sel => (cssM.match(new RegExp('\\n' + sel + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
+            T('LAYAR DEPAN BAJA: gambar plat, rantai dan dinding ada dan diambil sebelum menu tampil',
+                art.length >= 6 && art.every(n => fs.existsSync(ROOT + `/assets/images/hud/${n}.webp`) && listed.includes(`'${n}'`))
+                && mainSrc.indexOf('menuArtReady()') < mainSrc.indexOf('initMenu(startGame)')
+                && mainSrc.indexOf('await steel') < mainSrc.indexOf('hideBootScreen()'));
+            T('LAYAR DEPAN BAJA: menu, mode, panel, jeda dan kartu mulai memakai plat dan rantai yang sama',
+                /var\(--plate\)/.test(rule('\\.navRow')) && /var\(--plate\)/.test(rule('\\.modeCard'))
+                && /\.menuPanel, \.cpBox, #pauseMenu, #instructions \{[^}]*panel\.webp/.test(cssM)
+                && /#mainMenuMain::before, #mainMenuMain::after, \.msBody::before, \.msBody::after \{[^}]*chain\.webp/.test(cssM)
+                && !/backdrop-filter|--ai[A-Z]/.test(cssM));
+            T('LAYAR DEPAN BAJA: roda loading berputar lewat transform (tetap jalan saat dunia dibangun) di boot dan loading',
+                (htmlM.match(/class="loadWheel"/g) || []).length === 2
+                && /animation: loadSpin/.test(rule('\\.loadWheel')) && /@keyframes loadSpin \{ to \{ transform: rotate/.test(cssM));
+            T('LAYAR DEPAN BAJA: keluar game memakai prompt baja, bukan dialog bawaan browser',
+                ['exitPrompt', 'epYes', 'epNo'].every(i => htmlM.includes(`id="${i}"`)) && !/confirm\(/.test(menuJs));
+        }
         // Continue memulai stage checkpoint DI DALAM startGame: Stage 10 menyembunyikan
         // avatar saat enter(), jadi avatar wajib sudah ada di kedua jalur pemuatan.
         {

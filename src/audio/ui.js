@@ -2,9 +2,9 @@
 // layar baru ikut berbunyi tanpa disambung satu per satu.
 import { playSFX, sfxHover, sfxClick, sfxBack } from '../utils/sfx.js';
 
-const HOST = '#mainMenu, #settingsPanel, #achievementsPanel, #creditsPanel, #modeSelect, #continuePrompt, #pauseMenu, #shopOverlay, #gameOver';
+const HOST = '#mainMenu, #settingsPanel, #achievementsPanel, #creditsPanel, #modeSelect, #continuePrompt, #exitPrompt, #pauseMenu, #shopOverlay, #gameOver';
 const HIT = 'button, .navRow, .modeCard, .shopCard, input[type=range]';
-const BACK = /back|cancel|^no$|^cpno$|^pauseno$/i;
+const BACK = /back|cancel|^no$|^cpno$|^epno$|^pauseno$/i;
 const target = e => {
     const el = e.target && e.target.closest ? e.target.closest(HIT) : null;
     return el && el.closest(HOST) ? el : null;

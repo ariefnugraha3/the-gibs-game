@@ -8,8 +8,6 @@
 
 #hackOverlay, #repairOverlay, #shopOverlay {
     --amber: #ffb547;
-    --teal: #45d3bf;
-    --bad: #ff6a4a;
     --dim: #8d979d;
     position: fixed;
     inset: 0;

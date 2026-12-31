@@ -1,0 +1,876 @@
+/* ============ LAYAR DEPAN DARI BAJA BERKARAT.
+   Boot, loading, menu utama, pilih mode, Settings, Achievements, Credits, prompt,
+   konsol cheat, kartu prestasi, takarir dan kartu epilog. Bahasa logamnya sama
+   dengan HUD, minigame dan layar akhir: resep plat milik css/hud.css, papan
+   digantung di rantai seperti css/end.css, isi panel di ceruk kaca `.mgWell`.
+   --m = satu piksel rancangan (layar 1366x768); semua ukuran menu mengikutinya. ============ */
+
+:root { --m: clamp(0.5px, min(0.13vh, 0.1vw), 2.6px); --pz: 1; }
+@media (min-width: 1700px) and (min-height: 900px) { :root { --pz: 1.2; } }
+@media (min-width: 2300px) and (min-height: 1250px) { :root { --pz: 1.55; } }
+@media (min-width: 3200px) and (min-height: 1700px) { :root { --pz: 2.1; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { :root { --m: min(0.158vh, 0.1vw); } }
+@media (max-aspect-ratio: 4/5) { :root { --m: clamp(0.5px, min(0.166vw, 0.125vh), 1.8px); } }
+
+/* ---------- boot + loading: satu alat ukur yang dibaut ke dinding ---------- */
+#bootScreen,
+#loadingScreen {
+    --m: clamp(0.4px, min(0.13vh, 0.12vw), 2.6px);
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+    cursor: wait;
+    background:
+        radial-gradient(ellipse at 50% 46%, rgba(9, 11, 13, 0.42), rgba(5, 6, 7, 0.95) 76%),
+        url('../assets/images/hud/wall.webp') 50% 50% / 640px 480px #14171a;
+}
+/* tampil bawaan tanpa JS; di atas menu, di bawah #fatalMsg */
+#bootScreen { z-index: 50; display: flex; transition: opacity 0.45s ease; }
+#bootScreen.done { opacity: 0; pointer-events: none; }
+#loadingScreen { display: none; z-index: 40; }
+
+.loadRig {
+    position: relative;
+    display: grid;
+    align-content: center;
+    row-gap: calc(13 * var(--m));
+    width: calc(700 * var(--m));
+    height: calc(176 * var(--m));
+    box-sizing: border-box;
+    padding: 0 calc(62 * var(--m)) calc(4 * var(--m)) calc(146 * var(--m));
+    background: var(--lip), var(--boltA) calc(100% - 13px) 15% / calc(30 * var(--m)) no-repeat, var(--boltB) calc(100% - 13px) 84% / calc(30 * var(--m)) no-repeat, var(--rust) 210px 100% / 512px 24px repeat-x, var(--plate) #868e93;
+    clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% calc(100% - 26px), calc(100% - 26px) 100%, 0 100%);
+}
+.loadBolt { position: relative; margin-left: calc(76 * var(--m)); }
+/* roda berputar di compositor, jadi tetap jalan walau thread utama sibuk membangun dunia */
+.loadWheel {
+    position: absolute;
+    z-index: 1;
+    left: calc(-86 * var(--m));
+    top: 50%;
+    width: calc(196 * var(--m));
+    height: calc(196 * var(--m));
+    margin-top: calc(-98 * var(--m));
+    border-radius: 50%;
+    background: url('../assets/images/hud/flywheel.webp') 50% 50% / 100% 100% no-repeat, radial-gradient(circle, #0b0e10 0 52%, transparent 53%);
+    will-change: transform;
+    animation: loadSpin 4.2s linear infinite;
+}
+@keyframes loadSpin { to { transform: rotate(360deg); } }
+.loadingTitle {
+    font-size: calc(36 * var(--m));
+    line-height: 1;
+    letter-spacing: 0.1em;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.03em currentColor;
+}
+#bootBarShell,
+#loadingBarShell {
+    position: relative;
+    height: calc(30 * var(--m));
+    overflow: hidden;
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+#bootBarShell::after,
+#loadingBarShell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.3), transparent 40%, rgba(0, 0, 0, 0.32)),
+        repeating-linear-gradient(112deg, transparent 0 calc(15 * var(--m)), #090b0c calc(15 * var(--m)) calc(18.5 * var(--m)));
+}
+#bootBarFill,
+#loadingBarFill {
+    height: 100%;
+    background: linear-gradient(90deg, transparent calc(100% - 26px), rgba(255, 246, 222, 0.9)), linear-gradient(180deg, #ffd184, #f09a1f);
+    box-shadow: 0 0 18px 2px rgba(255, 170, 50, 0.6);
+    transition: width 0.15s ease-out;
+}
+#bootBarFill { width: 6%; }
+#loadingBarFill { width: 0%; }
+#bootNote,
+#loadingText {
+    font-size: calc(19 * var(--m));
+    line-height: 1.1;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.03em currentColor;
+}
+
+/* ---------- kerangka layar menu ---------- */
+.menuScreen {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #0c0d10;
+    color: var(--read);
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+}
+#mainMenu {
+    z-index: 32;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 clamp(20px, 7vw, 190px);
+    box-sizing: border-box;
+}
+#modeSelect {
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 clamp(20px, 7vw, 190px);
+    box-sizing: border-box;
+}
+#mainMenu.subview { justify-content: center; padding: 0; overflow: auto; background: rgba(5, 6, 8, 0.72); scrollbar-color: #6d777d #0c0f11; }
+#mainMenu.subview #mainMenuMain { display: none; }
+#mainMenu.subview .mStamp { display: none; }
+
+/* latar ASCII hidup: satu kanvas di belakang kedua layar menu */
+#menuArt { display: none; position: fixed; inset: 0; z-index: 29; background: #000; }
+#menuArt .asciiCanvas { width: 100%; height: 100%; display: block; }
+#menuArt::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 6, 8, 0.6) 0%, rgba(5, 6, 8, 0.36) 30%, rgba(5, 6, 8, 0) 56%); }
+#menuArt.live { display: block; }
+#menuArt.live ~ .menuScreen { background: none; }
+#menuArt.live ~ .menuScreen .mScene { display: none; }
+#menuArt.live ~ #mainMenu.subview { background: rgba(5, 6, 8, 0.66); }
+
+/* ---------- Panggung latar: langit, kota berlapis, kabut, vignette ----------
+   .mCity diisi SVG oleh menuArt.paintMenuArt; parallax halus digeser
+   menu.js lewat --px (pointer) sehingga lapisan bergerak beda jauh-dekat. */
+.mScene {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+/* Senja berdebu: cahaya hangat rendah di cakrawala supaya SEMUA siluet kota
+   terbaca gelap di atasnya — bukan gelap-di-atas-gelap seperti versi pertama. */
+.mSky {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(128% 62% at 60% 104%, rgba(255, 176, 59, 0.34) 0%,
+            rgba(214, 120, 52, 0.16) 30%, rgba(255, 176, 59, 0) 62%),
+        radial-gradient(74% 48% at 18% 2%, rgba(47, 184, 166, 0.11), rgba(47, 184, 166, 0) 64%),
+        linear-gradient(180deg, #06070a 0%, #0b0d12 32%, #171920 58%, #2b2219 84%, #3d2c1c 100%);
+}
+
+/* Dua lampu pesawat menyeberangi langit — satu-satunya gerak besar di latar */
+.mSky::before,
+.mSky::after {
+    content: '';
+    position: absolute;
+    top: 21%;
+    left: -3%;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #b3402e;
+    box-shadow: 0 0 7px rgba(179, 64, 46, 0.9);
+    animation: mmFlyBy 44s linear infinite;
+}
+
+.mSky::after {
+    top: 33%;
+    background: #d8d2c4;
+    box-shadow: 0 0 6px rgba(216, 210, 196, 0.7);
+    animation-duration: 67s;
+    animation-delay: -25s;
+}
+
+@keyframes mmFlyBy {
+    from { transform: translateX(0); }
+    to { transform: translateX(110vw); }
+}
+
+.mCity {
+    position: absolute;
+    left: -7%;
+    right: -7%;
+    bottom: -14px;
+    transform: translate3d(calc(var(--px, 0) * var(--depth, 1)), 0, 0);
+    transition: transform 0.5s cubic-bezier(.2, .7, .3, 1);
+}
+
+.mCity[data-depth="far"] { height: 48%; --depth: 0.34; color: #2f3138; opacity: 0.9; }
+.mCity[data-depth="mid"] { height: 63%; --depth: 0.68; color: #2a2c32; }
+.mCity[data-depth="near"] { height: 32%; --depth: 1.25; color: #16181c; }
+
+/* Tiga nilai gelap yang JELAS berbeda = perspektif udara; versi pertama pakai
+   tiga abu-abu nyaris sama sehingga kotanya jadi bubur. */
+.mCity .miSvg { display: block; width: 100%; height: 100%; }
+.mCity[data-depth="far"] .miBody { fill: #23252b; }
+.mCity[data-depth="mid"] .miBody { fill: #131519; }
+.mCity[data-depth="near"] .miBody { fill: #0a0b0e; }
+
+.miWire { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.miDish { fill: #16181c; stroke: currentColor; stroke-width: 1.4; }
+.miWin { fill: #8a5a14; }
+.miWinT { fill: #1f5f57; }
+.miFlame {
+    fill: #ffb03b;
+    filter: drop-shadow(0 0 7px rgba(255, 176, 59, 0.85));
+}
+.miSmoke { fill: rgba(216, 210, 196, 0.045); }
+
+/* KABUR (2026-08-10, permintaan user "background kota jakartanya dikasih efek
+   buram"): tiap lapis kota di-blur, MAKIN JAUH MAKIN KABUR — itu perspektif
+   udara yang sama dgn tiga nilai gelapnya, dan sekaligus menjauhkan latar dari
+   teks menu di depannya. Lapisnya dijulurkan 14px ke bawah layar karena blur
+   mencuplik daerah transparan di luar elemen: tanpa itu tepi bawah kota
+   memudar jadi pita pucat tepat di garis tanahnya. */
+.mCity[data-depth="far"] { filter: blur(6px); }
+.mCity[data-depth="mid"] { filter: blur(4.5px); }
+.mCity[data-depth="near"] { filter: blur(3px); }
+
+.miBeacon {
+    fill: #b3402e;
+    animation: mmBeacon 3.4s ease-in-out infinite;
+}
+
+.mCity[data-depth="near"] .miBeacon { animation-delay: 1.3s; }
+
+@keyframes mmBeacon {
+    0%, 70% { opacity: 0.12; }
+    76%, 84% { opacity: 1; }
+    100% { opacity: 0.12; }
+}
+
+/* Kabut tipis setinggi cakrawala yang merayap pelan */
+.mHaze {
+    position: absolute;
+    left: -25%;
+    right: -25%;
+    bottom: 6%;
+    height: 36%;
+    background: linear-gradient(90deg, transparent 0%, rgba(216, 210, 196, 0.055) 22%,
+            transparent 44%, rgba(216, 210, 196, 0.04) 70%, transparent 100%);
+    filter: blur(14px);
+    animation: mmHaze 58s linear infinite;
+}
+
+@keyframes mmHaze {
+    from { transform: translateX(-14%); }
+    to { transform: translateX(14%); }
+}
+
+/* Vignette layar. Garis pindai CRT dibuang 2026-08-10: overlay scanline adalah
+   klise "UI fiksi ilmiah" paling umum, dan di sini ia cuma mengaburkan siluet
+   kota yang digambar tangan. */
+.mScan {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(126% 104% at 50% 46%, transparent 40%, rgba(0, 0, 0, 0.7) 100%);
+}
+/* ---------- papan menu: plat-plat bergantung pada dua rantai ---------- */
+#mainMenuMain, .msBody {
+    position: relative;
+    z-index: 3;
+    width: calc(560 * var(--m));
+    flex-shrink: 0;
+    animation: rigDrop 0.75s cubic-bezier(0.5, 0, 0.8, 0.6) both;
+}
+#mainMenuMain {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+/* papan baru turun setelah layar boot memudar */
+#bootScreen:not(.done) ~ #mainMenu #mainMenuMain { animation-play-state: paused; }
+@keyframes rigDrop {
+    0% { transform: translateY(-105vh); }
+    50% { transform: translateY(14px); animation-timing-function: ease-out; }
+    68% { transform: translateY(-7px); animation-timing-function: ease-in-out; }
+    84% { transform: translateY(3px); }
+    100% { transform: none; }
+}
+#mainMenuMain::before, #mainMenuMain::after, .msBody::before, .msBody::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    bottom: calc(24 * var(--m));
+    height: 130vh;
+    width: calc(30 * var(--m));
+    background: url('../assets/images/hud/chain.webp') 50% 100% / 100% calc(65.3 * var(--m)) repeat-y;
+}
+#mainMenuMain::before, .msBody::before { left: calc(96 * var(--m)); }
+#mainMenuMain::after, .msBody::after { right: calc(96 * var(--m)); }
+
+/* logo: huruf timbul di ceruk gelap papan utama */
+.titleLock {
+    position: relative;
+    z-index: 0;
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: calc(15 * var(--m));
+    padding: calc(33 * var(--m)) calc(46 * var(--m)) calc(30 * var(--m));
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/sign.webp') 120 fill / calc(74 * var(--m)) / calc(17 * var(--m)) stretch;
+}
+.titleLock::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: calc(15 * var(--m)) calc(16 * var(--m)) calc(17 * var(--m));
+    --c: calc(38 * var(--m));
+    background: radial-gradient(ellipse 70% 90% at 50% 40%, rgba(255, 170, 70, 0.16), transparent), linear-gradient(180deg, #050607, #14181b);
+    clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c));
+}
+/* nama tetap jadi heading untuk pembaca layar; PNG yang terlihat */
+#mainMenu .titleMain.mainTitleA11y {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+#mainMenu .mainTitleLogo { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 2px #000); }
+#mainMenu h1, #modeSelect h1 { margin: 0; }
+
+/* satu plat per entri; yang aktif menyala dari balik huruf yang dilubangi */
+.menuBtns { display: flex; flex-direction: column; align-items: center; gap: calc(12 * var(--m)); }
+.navRow {
+    width: calc(424 * var(--m));
+    height: calc(54 * var(--m));
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    font: inherit;
+    cursor: pointer;
+    color: var(--etch);
+    background:
+        linear-gradient(transparent, transparent),
+        var(--boltA) calc(10 * var(--m)) 50% / calc(26 * var(--m)) no-repeat,
+        var(--boltB) calc(100% - 10 * var(--m)) 50% / calc(26 * var(--m)) no-repeat,
+        var(--rust) 40px 100% / 512px 14px repeat-x, var(--plate);
+    box-shadow: 0 0 0 1px #0b0d0e, inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 calc(3 * var(--m)) 0 #2c3236, 0 calc(4 * var(--m)) 0 1px #0b0d0e, 0 12px 18px rgba(0, 0, 0, 0.6);
+}
+.navRow:nth-child(even) { background-position: 0 0, calc(10 * var(--m)) 50%, calc(100% - 10 * var(--m)) 50%, -190px 100%, 0 0, -240px -90px; }
+.navRow:nth-child(3n) { background-position: 0 0, calc(10 * var(--m)) 50%, calc(100% - 10 * var(--m)) 50%, -330px 100%, 0 0, -90px -160px; }
+.nrLabel {
+    display: block;
+    font-size: calc(27 * var(--m));
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.035em currentColor;
+}
+.navRow.on, .modeCard:hover, .modeCard:focus-visible {
+    background-image:
+        radial-gradient(ellipse 62% 130% at 50% 60%, rgba(120, 62, 8, 0.78), rgba(22, 15, 9, 0.8)),
+        var(--boltA), var(--boltB), var(--rust),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0 1px, rgba(255, 255, 255, 0.13) 2px, rgba(0, 0, 0, 0.36) 100%), url('../assets/images/hud/plate.webp');
+}
+.navRow.on .nrLabel, .modeCard:hover h2, .modeCard:focus-visible h2 {
+    color: #ffe7b8;
+    text-shadow: 0 -2px 0 #1c1005, 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 6px rgba(255, 158, 46, 1), 0 0 20px rgba(255, 158, 46, 0.9);
+}
+.navRow:focus { outline: none; }
+.navRow:active, .modeCard:active { transform: translateY(2px); }
+
+.mStamp {
+    position: absolute;
+    right: 0;
+    bottom: calc(26 * var(--m));
+    z-index: 3;
+    padding: calc(8 * var(--m)) calc(18 * var(--m)) calc(9 * var(--m)) calc(32 * var(--m));
+    font-size: max(12px, calc(16 * var(--m)));
+    line-height: 1;
+    letter-spacing: 0.06em;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.5px currentColor;
+    background: var(--rust) -60px 100% / 512px 12px repeat-x, var(--plate);
+    clip-path: polygon(calc(18 * var(--m)) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* ---------- pilih mode ---------- */
+.msBody { display: flex; flex-direction: column; align-items: flex-start; gap: calc(13 * var(--m)); }
+.msMark, #diffRow, .modeCards { width: 100%; box-sizing: border-box; }
+.msMark {
+    align-self: center;
+    width: calc(424 * var(--m));
+    padding: calc(13 * var(--m)) 0 calc(14 * var(--m));
+    text-align: center;
+    border-radius: 3px;
+    background: var(--boltB) calc(10 * var(--m)) 50% / calc(26 * var(--m)) no-repeat, var(--boltA) calc(100% - 10 * var(--m)) 50% / calc(26 * var(--m)) no-repeat, var(--rust) -120px 100% / 512px 14px repeat-x, var(--plate);
+    box-shadow: 0 0 0 1px #0b0d0e, 0 12px 18px rgba(0, 0, 0, 0.6);
+}
+#modeSelect h1 .titleMain { display: block; }
+#modeSelect h1, #diffRow .qlabel {
+    font-size: calc(24 * var(--m));
+    line-height: 1;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.035em currentColor;
+}
+#diffRow {
+    display: flex;
+    flex-direction: column;
+    gap: calc(12 * var(--m));
+    padding: calc(22 * var(--m)) calc(52 * var(--m)) calc(24 * var(--m));
+    text-align: center;
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/sign.webp') 120 fill / calc(74 * var(--m)) / calc(17 * var(--m)) stretch;
+}
+#diffNote {
+    padding: calc(9 * var(--m)) calc(12 * var(--m));
+    font-size: calc(17 * var(--m));
+    line-height: 1.2;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #c3ccd0;
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+#diffNote b { color: var(--warm); }
+.modeCards { display: flex; flex-direction: column; gap: calc(13 * var(--m)); }
+.modeCard {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(9 * var(--m));
+    height: calc(100 * var(--m));
+    cursor: pointer;
+    color: var(--etch);
+    border-radius: 3px;
+    background:
+        linear-gradient(transparent, transparent),
+        var(--boltA) calc(12 * var(--m)) 50% / calc(32 * var(--m)) no-repeat,
+        var(--boltB) calc(100% - 12 * var(--m)) 50% / calc(32 * var(--m)) no-repeat,
+        var(--rust) 90px 100% / 512px 20px repeat-x, var(--plate);
+    box-shadow: 0 0 0 1px #0b0d0e, inset 0 0 0 1px rgba(255, 255, 255, 0.34), 0 calc(3 * var(--m)) 0 #2c3236, 0 calc(4 * var(--m)) 0 1px #0b0d0e, 0 12px 18px rgba(0, 0, 0, 0.6);
+}
+.modeCard:nth-child(2) { background-position: 0 0, calc(12 * var(--m)) 50%, calc(100% - 12 * var(--m)) 50%, -260px 100%, 0 0, -200px -120px; }
+.modeCard:focus-visible { outline: none; }
+.modeCard h2 { margin: 0; font-size: calc(35 * var(--m)); line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; text-shadow: var(--etchLight); -webkit-text-stroke: 0.03em currentColor; }
+.mcNote { margin: 0; font-size: calc(17.5 * var(--m)); line-height: 1; letter-spacing: 0.01em; -webkit-text-stroke: 0.02em currentColor; }
+.modeCard:hover .mcNote, .modeCard:focus-visible .mcNote { color: #f0dcb8; }
+
+/* ---------- tombol dan sakelar ---------- */
+.menuBtn {
+    min-width: 180px;
+    min-height: 52px;
+    padding: 10px 26px;
+    font: inherit;
+    font-size: 21px;
+    line-height: 1.2;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.9px currentColor;
+    border: 0;
+    border-radius: 4px;
+    background: var(--rust) 40px 100% / 512px 12px repeat-x, var(--plate);
+    box-shadow: var(--key);
+}
+.menuBtn:hover, .menuBtn:focus-visible, .menuBtnHot { color: #241603; background: var(--lit); outline: none; }
+.menuBtn:focus-visible, .segRow button:focus-visible, .volRow input:focus-visible { outline: 3px solid var(--warm); outline-offset: 3px; }
+.menuBtn:active { transform: translateY(4px); box-shadow: 0 0 0 1.5px #0b0d0e, inset 0 2px 6px rgba(0, 0, 0, 0.55); }
+.menuBack { align-self: center; }
+#modeBack { align-self: center; min-width: calc(424 * var(--m)); min-height: calc(50 * var(--m)); padding: 0; font-size: calc(23 * var(--m)); }
+
+/* sakelar pilih: tuts baja di rel gelap, yang aktif tertekan dan menyala */
+.segRow { display: flex; gap: 4px; padding: 5px 5px 8px; background: var(--glass); border-radius: 5px; box-shadow: var(--sunk); }
+.segRow button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 4px;
+    font: inherit;
+    font-size: 18px;
+    line-height: 1.05;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    cursor: pointer;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.7px currentColor;
+    border: 0;
+    border-radius: 3px;
+    background: var(--plate);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 3px 0 #2c3236;
+}
+.segRow button:nth-child(even) { background-position: 0 0, -170px -120px; }
+#diffRow .segRow button { min-height: calc(46 * var(--m)); font-size: calc(21 * var(--m)); }
+@media (hover: hover) { .segRow button:hover { color: #241603; background: linear-gradient(rgba(255, 196, 104, 0.4), rgba(224, 140, 40, 0.4)), var(--plate); } }
+.segRow button.active, .segRow button.selected {
+    color: #241603;
+    background: var(--lit);
+    transform: translateY(3px);
+    box-shadow: inset 0 2px 5px rgba(60, 30, 0, 0.6), 0 0 16px rgba(255, 170, 50, 0.4);
+}
+
+/* ---------- panel Settings, Achievements, Credits, prompt, jeda: bergantung juga ---------- */
+.menuPanel, .cpBox, #pauseMenu, #instructions {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-sizing: border-box;
+    zoom: var(--pz);
+    max-width: calc(100vw / var(--pz) - 32px);
+    margin: auto;
+    padding: 28px 44px 34px;
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/panel.webp') 150 fill / 100px / 20px stretch;
+    color: var(--read);
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+    animation: panelDrop 0.5s cubic-bezier(0.4, 0, 0.7, 0.6) both;
+}
+.menuPanel { display: none; z-index: 4; width: 760px; }
+.menuPanel.open { display: flex; }
+.menuPanel::before, .menuPanel::after, .cpBox::before, .cpBox::after,
+#pauseMenu::before, #pauseMenu::after, #instructions::before, #instructions::after {
+    content: '';
+    position: absolute;
+    bottom: calc(100% - 13px);
+    width: 30px;
+    height: 100vh;
+    background: url('../assets/images/hud/chain.webp') 50% 100% / 30px 65.3px repeat-y;
+    pointer-events: none;
+}
+.menuPanel::before, .cpBox::before, #pauseMenu::before, #instructions::before { left: 15%; }
+.menuPanel::after, .cpBox::after, #pauseMenu::after, #instructions::after { right: 15%; }
+@keyframes panelDrop {
+    0% { transform: translateY(-100vh); }
+    52% { transform: translateY(12px); animation-timing-function: ease-out; }
+    72% { transform: translateY(-5px); animation-timing-function: ease-in-out; }
+    100% { transform: none; }
+}
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 42px; padding: 0 30px; }
+.menuPanel h2, .cpTitle, .pauseTitle, .startTitle {
+    margin: 0;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.9px currentColor;
+}
+.menuPanel .menuBack { margin-top: 4px; }
+
+.setGroup { display: grid; gap: 9px; }
+.setGroupHead { padding: 0 30px; font-size: 20px; line-height: 1; letter-spacing: 0.06em; text-transform: uppercase; color: var(--etch); text-shadow: var(--etchLight); -webkit-text-stroke: 0.7px currentColor; }
+#qualityRow, #volumeRows, .creditsBody, #achievementsBody, .keyGrid, .pauseStack {
+    padding: 16px 20px;
+    background: linear-gradient(180deg, #060809, #12171a 60%, #161c1f);
+    border-radius: 5px;
+    box-shadow: inset 0 5px 14px rgba(0, 0, 0, 0.95), inset 0 0 0 2px #030404, 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+#qualityRow { display: grid; gap: 12px; }
+#qualityRow .segRow { box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #2a3237; }
+.menuPanel .qlabel { font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase; color: #c3ccd0; }
+.setNote { font-size: 16px; line-height: 1.35; letter-spacing: 0.01em; color: #9aa5ab; }
+
+/* volume: sel lampu di slot kaca + kenop baja */
+#volumeRows { display: grid; gap: 14px; }
+.volRow { display: grid; grid-template-columns: 96px minmax(0, 1fr) 62px; align-items: center; gap: 18px; }
+.volVal { font-size: 20px; text-align: right; font-variant-numeric: tabular-nums; color: var(--warm); }
+.volRow input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 40px; margin: 0; background: none; cursor: pointer; }
+.volRow input[type="range"]::-webkit-slider-runnable-track {
+    height: 18px;
+    border-radius: 3px;
+    background:
+        repeating-linear-gradient(112deg, transparent 0 9px, #090b0c 9px 11.5px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.28), transparent 40%, rgba(0, 0, 0, 0.3)),
+        linear-gradient(90deg, #f7ab3a var(--fill, 100%), #0b0e10 var(--fill, 100%));
+    box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #2f383d;
+}
+.volRow input[type="range"]::-moz-range-track {
+    height: 18px;
+    border-radius: 3px;
+    background:
+        repeating-linear-gradient(112deg, transparent 0 9px, #090b0c 9px 11.5px),
+        linear-gradient(90deg, #f7ab3a var(--fill, 100%), #0b0e10 var(--fill, 100%));
+    box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #2f383d;
+}
+.volRow input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 38px;
+    margin-top: -10px;
+    border: 0;
+    border-radius: 3px;
+    background: linear-gradient(90deg, transparent 12px, #1a0f03 12px 13px, var(--warm) 13px 15px, #1a0f03 15px 16px, transparent 16px), var(--plate);
+    box-shadow: 0 0 0 1.5px #0b0d0e, inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 4px 7px #000;
+}
+.volRow input[type="range"]::-moz-range-thumb {
+    width: 28px;
+    height: 38px;
+    border: 0;
+    border-radius: 3px;
+    background: linear-gradient(90deg, transparent 12px, #1a0f03 12px 13px, var(--warm) 13px 15px, #1a0f03 15px 16px, transparent 16px), var(--plate);
+    box-shadow: 0 0 0 1.5px #0b0d0e, inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 4px 7px #000;
+}
+
+/* kredit: baris label ke nilai */
+.creditsBody { display: grid; gap: 0; padding: 8px 24px; }
+.credRow { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: baseline; gap: 22px; padding: 12px 0; }
+.credRow + .credRow, .achievementRow + .achievementRow { border-top: 1px solid #262e33; }
+.credRow .qlabel { color: var(--warm); }
+.credName { font-size: 19px; line-height: 1.3; letter-spacing: 0.02em; }
+.creditsFooter { font-size: 18px; line-height: 1; letter-spacing: 0.08em; text-align: center; color: var(--etch); text-shadow: var(--etchLight); -webkit-text-stroke: 0.7px currentColor; }
+
+/* prestasi */
+#achievementsPanel { width: 880px; }
+#achievementsSummary { padding: 9px 16px; font-size: 18px; line-height: 1.2; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; color: var(--warm); background: var(--glass); border-radius: 3px; box-shadow: var(--sunk); }
+#achievementsStorage { margin: 0; padding: 0 30px; font-size: 17px; line-height: 1.3; letter-spacing: 0.01em; color: var(--etch); -webkit-text-stroke: 0.35px currentColor; text-shadow: var(--etchLight); }
+#achievementsBody { height: calc(100dvh / var(--pz) - 330px); min-height: 180px; max-height: 620px; box-sizing: border-box; padding: 4px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #8d979d #0a0c0e; }
+#achievementsBody:focus-visible { outline: 3px solid var(--warm); outline-offset: 2px; }
+.achievementRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 22px; padding: 15px 4px 16px; }
+.achievementRow h4 { margin: 0; font-size: 21px; line-height: 1.15; letter-spacing: 0.02em; color: #aab3b8; }
+.achievementRow p { grid-column: 1 / -1; margin: 0; font-size: 17px; line-height: 1.35; color: #98a3a9; }
+.achievementStatus { display: flex; align-items: center; gap: 11px; font-size: 16px; letter-spacing: 0.04em; color: #7f8a90; }
+.achievementStatus::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: #23292d; box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.16); }
+.achievementRow.unlocked h4 { color: #ffe0a6; }
+.achievementRow.unlocked .achievementStatus { color: var(--teal); }
+.achievementRow.unlocked .achievementStatus::before { background: radial-gradient(circle at 38% 32%, #fff 0 12%, currentColor 46%); box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.16), 0 0 11px 1px currentColor; }
+.achievementCount { align-self: center; min-width: 76px; text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--warm); }
+.achievementRow progress { appearance: none; -webkit-appearance: none; align-self: center; width: 100%; height: 14px; border: 0; border-radius: 2px; overflow: hidden; background: #050708; box-shadow: 0 0 0 1px #2f383d; }
+.achievementRow progress::-webkit-progress-bar { background: #050708; }
+.achievementRow progress::-webkit-progress-value { background: repeating-linear-gradient(112deg, transparent 0 9px, #090b0c 9px 11.5px), linear-gradient(180deg, #ffd184, #f09a1f); }
+.achievementRow progress::-moz-progress-bar { background: repeating-linear-gradient(112deg, transparent 0 9px, #090b0c 9px 11.5px), linear-gradient(180deg, #ffd184, #f09a1f); }
+
+/* prompt: lanjut simpanan / keluar */
+#continuePrompt, #exitPrompt { display: none; position: absolute; inset: 0; z-index: 33; overflow: auto; background: rgba(5, 6, 8, 0.76); }
+.cpBox { width: 600px; text-align: center; }
+.cpText, .pauseConfirmText {
+    padding: 15px 22px;
+    font-size: 20px;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
+    text-align: center;
+    color: var(--read);
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.cpBtns, .pauseConfirmBtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 0 12px; }
+.cpBtns .menuBtn { flex: 1 1 200px; }
+
+/* ---------- kartu mulai + menu jeda ---------- */
+#blocker { overflow: auto; }
+#instructions { width: 700px; text-align: center; }
+.startTitle { font-size: 30px; }
+#instructions .startSub { font-size: 17px; line-height: 1.25; letter-spacing: 0.02em; color: var(--etch); text-shadow: var(--etchLight); -webkit-text-stroke: 0.35px currentColor; }
+#instructions .startCta { margin: 0 32px; padding: 12px 18px; font-size: 21px; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warm); background: var(--glass); border-radius: 3px; box-shadow: var(--sunk); }
+.keyGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 26px; }
+.keyRow { display: flex; align-items: center; gap: 16px; padding: 6px 0; text-align: left; }
+.keyCap { flex: 0 0 auto; text-align: center; }
+.keyDesc { font-size: 20px; line-height: 1.2; letter-spacing: 0.01em; }
+#pauseMenu { display: none; min-width: min(480px, 94vw); padding: 28px 64px 44px; }
+#pauseMain, #pauseConfirm, #pauseTutorial-panel { display: flex; flex-direction: column; align-items: stretch; gap: 16px; text-align: center; }
+#pauseConfirm, #pauseTutorial-panel { display: none; }
+#pauseTutorial-panel { width: 610px; max-width: 100%; }
+.pauseStack { display: flex; flex-direction: column; gap: 16px; padding: 20px 26px 25px; }
+#pauseTutBack { align-self: center; }
+.pauseBtn { text-transform: uppercase; }
+
+/* ---------- konsol cheat: laci kecil dari tepi atas ---------- */
+#cheatConsole {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 45;
+    flex-direction: column;
+    gap: 9px;
+    width: min(640px, 94vw);
+    box-sizing: border-box;
+    padding: 14px 58px 16px;
+    font-weight: 700;
+    background: var(--lip), var(--boltA) 16px 40% / 30px no-repeat, var(--boltB) calc(100% - 16px) 40% / 30px no-repeat, var(--rust) 60px 100% / 512px 20px repeat-x, var(--plate);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 24px) 100%, 24px 100%);
+}
+#cheatInput { box-sizing: border-box; width: 100%; padding: 12px 14px; font-family: 'Gasalt', sans-serif; font-size: 18px; font-weight: 700; color: var(--warm); background: var(--glass); border: 0; border-radius: 3px; box-shadow: var(--sunk); outline: none; }
+#cheatInput::placeholder { color: #98a3a9; font-size: 16px; }
+#cheatFeedback { min-height: 20px; font-family: 'Gasalt', sans-serif; font-size: 17px; line-height: 20px; color: #054237; text-align: center; text-shadow: var(--etchLight); -webkit-text-stroke: 0.6px currentColor; }
+
+/* ---------- prestasi terbuka: plat meluncur dari tepi kanan ---------- */
+#achievementToast {
+    position: fixed;
+    top: 92px;
+    right: 0;
+    z-index: 70;
+    display: none;
+    width: min(440px, 94vw);
+    box-sizing: border-box;
+    padding: 13px 22px 17px 54px;
+    pointer-events: none;
+    font-weight: 700;
+    background: var(--lip), var(--boltB) 22px 10px / 28px no-repeat, var(--rust) -130px 100% / 512px 22px repeat-x, var(--plate);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 26px 100%);
+    animation: toastIn 0.4s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+#achievementToast.visible { display: grid; gap: 9px; }
+@keyframes toastIn { from { transform: translateX(100%); } }
+.achievementToastLabel { font-size: 17px; line-height: 1; letter-spacing: 0.05em; color: var(--etch); text-shadow: var(--etchLight); -webkit-text-stroke: 0.7px currentColor; }
+#achievementToastName { padding: 9px 14px 0; font-size: 22px; line-height: 1.15; color: #ffe0a6; }
+#achievementToastDescription { padding: 0 14px 10px; font-size: 17px; line-height: 1.3; color: #c3ccd0; }
+#achievementToastName, #achievementToastDescription { background: var(--glass); }
+#achievementToastName { margin-bottom: -9px; padding-bottom: 6px; border-radius: 3px 3px 0 0; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.9); }
+#achievementToastDescription { background: #12161a; border-radius: 0 0 3px 3px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5); }
+
+/* ---------- takarir dan objektif sinematik: pita kaca berbingkai baja ---------- */
+#cineCaption, #endingObjective {
+    position: fixed;
+    left: 50%;
+    z-index: 27;
+    width: max-content;
+    max-width: 88vw;
+    box-sizing: border-box;
+    padding: 15px 44px 17px;
+    text-align: center;
+    font-size: clamp(17px, 1.75vw, 26px);
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: 0.02em;
+    color: var(--read);
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--warm) 0 3px, transparent 3px calc(100% - 3px), var(--warm) calc(100% - 3px)) 50% 50% / calc(100% - 42px) calc(100% - 15px) no-repeat, linear-gradient(180deg, #07090a, #12161a) 50% 50% / calc(100% - 42px) calc(100% - 15px) no-repeat, var(--rust) 90px 100% / 512px 14px repeat-x, var(--plate);
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+}
+#cineCaption { bottom: 14.6vh; opacity: 0; transform: translate(-50%, 6px); transition: opacity 0.85s ease, transform 0.85s ease; }
+#cineCaption.on { opacity: 1; transform: translate(-50%, 0); }
+#cineCaption:empty { visibility: hidden; }
+#endingObjective { display: none; top: 15vh; z-index: 26; transform: translateX(-50%); }
+
+/* ---------- kartu epilog ---------- */
+#endingCard {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 28;
+    overflow: hidden;
+    text-align: center;
+    pointer-events: none;
+    font-weight: 700;
+    background:
+        radial-gradient(ellipse at 50% 46%, rgba(9, 11, 13, 0.55), rgba(5, 6, 7, 0.96) 78%),
+        url('../assets/images/hud/wall.webp') 50% 50% / 640px 480px #14171a;
+}
+.endPlaque {
+    position: absolute;
+    inset: 0 0 8vh;
+    margin: auto;
+    height: fit-content;
+    width: min(calc(900 * var(--m)), 92vw);
+    box-sizing: border-box;
+    padding: calc(34 * var(--m)) calc(64 * var(--m)) calc(42 * var(--m));
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/panel.webp') 150 fill / min(100px, calc(100 * var(--m))) / 20px stretch;
+}
+#endingKicker { font-size: max(14px, calc(20 * var(--m))); line-height: 1.2; letter-spacing: 0.12em; color: var(--etch); text-shadow: var(--etchLight); -webkit-text-stroke: 0.7px currentColor; }
+#endingTitle { margin: calc(14 * var(--m)) 0 calc(20 * var(--m)); font-size: max(24px, calc(52 * var(--m))); line-height: 1.08; letter-spacing: 0.03em; text-transform: uppercase; color: var(--etch); text-shadow: 0 2px 0 rgba(255, 255, 255, 0.5); -webkit-text-stroke: 0.025em currentColor; }
+#endingCopy { margin: 0; padding: calc(24 * var(--m)) calc(26 * var(--m)); white-space: pre-line; font-size: max(15px, calc(24 * var(--m))); line-height: 1.5; letter-spacing: 0.01em; color: var(--read); background: var(--glass); border-radius: 4px; box-shadow: var(--sunk); }
+#endingCopy:empty { display: none; }
+
+/* ---------- pesan fatal + layar perpisahan ---------- */
+#fatalMsg, .byeScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 99;
+    display: none;
+    overflow: auto;
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+    background:
+        radial-gradient(ellipse at 50% 46%, rgba(9, 11, 13, 0.5), rgba(5, 6, 7, 0.95) 78%),
+        url('../assets/images/hud/wall.webp') 50% 50% / 640px 480px #14171a;
+}
+.byeScreen { display: flex; }
+#fatalMsg .cpText { color: #ffb8a6; box-shadow: inset 4px 0 0 var(--bad), var(--sunk); overflow-wrap: anywhere; }
+#fatalMsg .cpText, .byeScreen .cpText { margin: 0 30px 12px; }
+#fatalMsg code { color: var(--warm); font-size: 0.92em; }
+
+/* ---------- layar sempit ---------- */
+@media (max-aspect-ratio: 4/5) {
+    #mainMenu, #modeSelect { justify-content: center; padding: 0; }
+    .navRow, .msMark { width: calc(470 * var(--m)); }
+    .navRow { height: calc(76 * var(--m)); }
+    .nrLabel { font-size: calc(34 * var(--m)); }
+    .modeCard { height: calc(122 * var(--m)); }
+    .mcNote, #diffNote { font-size: calc(20 * var(--m)); }
+    #diffRow .segRow button { min-height: 40px; font-size: calc(25 * var(--m)); }
+    #modeBack { min-height: 44px; font-size: calc(30 * var(--m)); }
+    .mStamp { display: none; }
+}
+@media (max-width: 720px), (max-height: 560px) {
+    .menuPanel, .cpBox, #pauseMenu, #instructions { gap: 11px; padding: 20px 26px 24px; border-image-width: 70px; border-image-outset: 14px; max-width: calc(100vw - 24px); }
+    .menuPanel h2, .cpTitle, .pauseTitle, .startTitle { font-size: 25px; }
+    .startTitle { font-size: 21px; }
+    .panelHead { min-height: 32px; padding: 0 16px; }
+    .setGroupHead { padding: 0 16px; font-size: 17px; }
+    #pauseMenu { padding: 20px 40px 34px; }
+    #qualityRow, #volumeRows, .creditsBody, #achievementsBody, .keyGrid { padding: 10px 13px; }
+    .segRow button { font-size: 15px; }
+    .menuPanel .qlabel { font-size: 16px; }
+    .volRow { grid-template-columns: 74px minmax(0, 1fr) 50px; gap: 12px; }
+    #achievementsBody { height: calc(100dvh - 250px); min-height: 130px; }
+    #achievementsStorage { padding: 0 16px; font-size: 15px; }
+    .keyRow { gap: 10px; padding: 4px 0; }
+    .keyDesc { font-size: 16px; }
+    .pauseStack { gap: 11px; padding: 14px 18px 18px; }
+    .menuBtn { min-height: 44px; font-size: 18px; }
+    #instructions .startSub { font-size: 15px; }
+    #instructions .startCta { padding: 9px 12px; font-size: 17px; }
+}
+@media (max-height: 460px) {
+    .menuPanel, .cpBox, #pauseMenu, #instructions { gap: 7px; padding-top: 14px; padding-bottom: 18px; }
+    .setGroup, #qualityRow { gap: 5px; }
+    #qualityRow, #volumeRows { padding: 6px 13px; }
+    #volumeRows { gap: 0; }
+    .segRow button { min-height: 32px; }
+    .credRow { padding: 5px 0; }
+    .credName { font-size: 16px; }
+    .menuBtn { min-height: 36px; padding: 5px 22px; }
+    .keyRow { padding: 1px 0; }
+    .keyCap { padding: 4px 8px; font-size: 16px; }
+    .keyGrid { gap: 4px 20px; }
+    #instructions .startCta { padding: 5px 12px; }
+    .pauseStack { gap: 9px; padding: 11px 16px 14px; }
+    .pauseStack .pauseBtn { padding: 9px 30px; font-size: 20px; }
+    #pauseTutBack { padding: 7px 30px; font-size: 18px; }
+}
+@media (max-width: 560px) {
+    .credRow { grid-template-columns: 1fr; gap: 3px; }
+    .keyGrid { gap: 2px 12px; }
+    .keyCap { min-width: 66px; padding: 6px; font-size: 16px; }
+    #achievementsPanel .panelHead { flex-wrap: wrap; gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mSky::before, .mSky::after, .mHaze, .miBeacon, .loadWheel, #achievementToast,
+    #mainMenuMain, .msBody, .menuPanel, .cpBox, #pauseMenu, #instructions { animation: none; }
+    .mCity { transition: none; }
+}
