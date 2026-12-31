@@ -31,6 +31,7 @@ import {
 } from './aircraft.js';
 import { STAGE7_ROAD_VEHICLE_SPECS } from '../stage7/roadVehicles.js';
 import { BARREL_RADIUS } from '../../../../entities/barrels.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 export const S9_ORIGIN = Object.freeze({ x: 300000, z: 0 });
 export const S9_FRONT_ORIGIN = Object.freeze({ x: 306000, z: 0 });
@@ -480,7 +481,7 @@ function buildField(parent, M, x, z, sx, sz, crop) {
 
 function buildTree(parent, M, x, z, scale = 1) {
     cylinder(parent, M.wood, 1.2 * scale, 9 * scale, x, 4.5 * scale, z, 8);
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(5.5 * scale, 8, 6), M.leaf);
+    const crown = new THREE.Mesh(crownGeometry(6 * scale, 11 * scale, x + z), M.leaf);
     crown.position.set(x, 11 * scale, z);
     crown.castShadow = true;
     parent.add(crown);
@@ -529,7 +530,7 @@ function buildAirsideTree(parent, M, x, z, seed = 0) {
         [r * .6, h * .85, r * .22, r * .64],
         [-r * .52, h * .9, -r * .3, r * .58],
     ]) {
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(br, 8, 6), M.leaf);
+        const crown = new THREE.Mesh(crownGeometry(br * 1.08, br * 1.9, x + z + bx), M.leaf);
         crown.position.set(x + bx, by, z + bz);
         crown.castShadow = true;
         parent.add(crown);

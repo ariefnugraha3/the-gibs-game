@@ -94,7 +94,13 @@ class V3 {
     setFromMatrixColumn() { return this.set(1, 0, 0); }
     unproject() { return this; }
     applyQuaternion() { return this; }
-    crossVectors() { return this; }
+    // Vektor asli dipakai pembentuk mesh prosedural (utils/meshKit.js).
+    subVectors(a, b) { return this.set(a.x - b.x, a.y - b.y, a.z - b.z); }
+    crossVectors(a, b) { return this.set(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+    cross(v) { return this.crossVectors(this.clone(), v); }
+    dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+    lengthSq() { return this.dot(this); }
+    negate() { return this.multiplyScalar(-1); }
 }
 class Quat { constructor() { this.e = { x: 0, y: 0, z: 0 }; } set() { return this; } copy() { return this; } setFromAxisAngle() { return this; } // Celah harness (2026-08-29): yaw tiap salinan dibutuhkan untuk menguji
     // apakah bangunan berdiri di atas aspal — tanpa ini rotasinya tak terlihat.
@@ -269,6 +275,7 @@ class Mat {
     dispose() { }
 }
 global.THREE = {
+    ShapeUtils: { triangulateShape: (pts) => pts.slice(2).map((_, i) => [0, i + 1, i + 2]) },
     // Atribut/index asli diperlukan untuk menguji celah dan lipatan permukaan.
     Float32BufferAttribute: class {
         constructor(array, itemSize) {
@@ -14922,14 +14929,18 @@ for (const [name, build] of Object.entries(propBuilders)) {
     // 2026-08-11 (koreksi user): skyline lama tetap menjadi backdrop; PNG
     // transparan hanya menggantikan lettering judul menu utama.
     const mainMenuMarkup = (htmlM.match(/<div id="mainMenu"[\s\S]*?<div id="mainMenuMain">/) || [''])[0];
-    T('MENU: logo transparan menggantikan teks visual; backdrop skyline kembali',
+    const menuJs = fs.readFileSync(ROOT + '/src/scenes/menu.js', 'utf8');
+    T('MENU: logo transparan menggantikan teks visual; latar kota ASCII, SVG cadangannya',
         mainMenuMarkup.includes('class="mCity"')
+        && /<div id="menuArt"[^>]*><\/div>\s*<div id="mainMenu"/.test(htmlM)
+        && /#menuArt\.live ~ \.menuScreen \.mScene\s*\{[^}]*display:\s*none/.test(cssM)
+        && /if \(!startMenuBackdrop\(\)\) \{\s*paintMenuArt\(document\.getElementById\('mainMenu'\)\);\s*paintMenuArt\(document\.getElementById\('modeSelect'\)\);/.test(menuJs)
+        && /hideMenuBackdrop\(\);[\s\S]*onPick\(/.test(menuJs)
         && htmlM.includes('class="mainTitleLogo"')
         && htmlM.includes('assets/images/low-poly/decommission-day-logo-distressed-transparent.png')
         && htmlM.includes('class="titleMain mainTitleA11y"')
         && fs.existsSync(ROOT + '/assets/images/low-poly/decommission-day-logo-distressed-transparent.png')
-        && /#mainMenu \.mainTitleLogo\s*\{[^}]*display:\s*block/.test(cssM)
-        && fs.readFileSync(ROOT + '/src/scenes/menu.js', 'utf8').includes('paintMenuArt(menu)'));
+        && /#mainMenu \.mainTitleLogo\s*\{[^}]*display:\s*block/.test(cssM));
     // LATAR KOTA DIBURAMKAN (2026-08-10, permintaan user) — makin jauh makin
     // kabur, dan lapisnya menjulur ke bawah layar supaya tepi blur-nya tak
     // terlihat sebagai pita pucat di garis tanah. Panggung 3D "Gibran duduk di
@@ -24185,6 +24196,94 @@ for (const achievement of achievementsMod.achievementCatalog().filter(a => a.gro
     T('ACHIEVEMENTS: god mode makes the campaign ineligible for perfect-run awards',
         !achievementsMod.achievementsDebug().run.valid);
     stateMod.setGodMode(false);
+}
+
+// --- 33. GRAFIS 2026-12: adegan ASCII, bentuk prosedural, tampilan per stage ---
+{
+    const src = (f) => fs.readFileSync(ROOT + '/' + f, 'utf8');
+    const sets = {
+        prologue: await import(R('src/ascii/prologueSets.js')), survival: await import(R('src/ascii/survivalSets.js')),
+        campaign: await import(R('src/ascii/campaignSets.js')), epilogue: await import(R('src/ascii/epilogueSets.js')),
+        menu: await import(R('src/ascii/menuSet.js')),
+    };
+    const has = (cls, names) => names.filter(n => typeof cls.prototype[n] !== 'function');
+    const proSrc = await import(R('src/scenes/campaign/cutscenes/prologue.js'));
+    T('ASCII: prolog punya satu adegan bergerak untuk tiap era',
+        sets.prologue.ERAS.length === 9 && has(sets.prologue.PrologueSets, sets.prologue.ERAS.map(e => e.replace(/_(\w)/g, (_, c) => c.toUpperCase()))).length === 0
+        && typeof proSrc.prologueDebug === 'function');
+    T('ASCII: latar menu adalah adegan hidup dengan geraknya sendiri',
+        has(sets.menu.MenuSet, ['menu', 'menuGo']).length === 0);
+
+    // tiap baris dialog di naskah cutscene harus ada di config, tiap gambarnya harus ada adegannya
+    const cineSrc = src('src/ascii/cine.js');
+    const block = cineSrc.slice(cineSrc.indexOf('const SCRIPTS = {'), cineSrc.indexOf('function shotSec'));
+    const scripts = new Function(block.replace('const SCRIPTS =', 'return'))();
+    const bad = [];
+    for (const id in scripts) {
+        const sc = scripts[id], lines = cfgMod.CFG.dialogue.campaign[sc.stage].lines;
+        for (const key in sc.shots) {
+            if (!lines[key]) bad.push(id + ':' + key);
+            bad.push(...has(sets.campaign.CampaignSets, [sc.shots[key]]));
+        }
+        for (const shot in sc.extra || {}) if (!(cfgMod.CFG.campaign[sc.stage][sc.extra[shot]] > 0)) bad.push(id + ':' + shot);
+    }
+    T('ASCII: naskah cutscene hanya menunjuk dialog dan adegan yang ada (' + (bad.join(', ') || 'bersih') + ')',
+        Object.keys(scripts).length === 7 && bad.length === 0);
+    T('ASCII: gambar intro, Survival dan epilog tersedia',
+        has(sets.campaign.CampaignSets, ['heliFlight', 'heliScan', 'heliNear', 'heliLand', 'heliRun']).length === 0
+        && has(sets.survival.SurvivalSets, ['city', 'flee', 'horde', 'refuge', 'stand']).length === 0
+        && has(sets.epilogue.EpilogueSets, ['open', 'send', 'dawn', 'quiet', 'relay']).length === 0);
+
+    const cine = await import(R('src/ascii/cine.js')), solo = await import(R('src/ascii/solo.js'));
+    cine.asciiScript('depot');
+    T('ASCII: tanpa WebGL2 cutscene 3D dan latar SVG lama tetap jalan',
+        cine.asciiReady() === false && cine.asciiOn() === false && cine.asciiFrame(1 / 60) === false
+        && solo.soloShow(fakeEl(), {}, () => { }) === false && solo.soloCanvas() === null);
+
+    // hull/lathe/limb: tertutup rapat dan menghadap ke luar (volume bertanda positif)
+    const kit = await import(R('src/utils/meshKit.js'));
+    const volume = (g) => {
+        const p = g.attributes.position, ix = g.index.array; let v = 0;
+        for (let i = 0; i < ix.length; i += 3) {
+            const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]].map(k => new THREE.Vector3(p.getX(k), p.getY(k), p.getZ(k)));
+            v += a.dot(new THREE.Vector3().crossVectors(b, c)) / 6;
+        }
+        return v;
+    };
+    const box = new THREE.Group(), v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    const vol = [
+        volume(kit.hull(box, null, [[0, 1, 1, 0], [2, 1, 1, 0]]).geometry),
+        volume(kit.lathe(box, null, [[0, 0], [1, 0], [1, 2], [0, 2]], 24).geometry),
+        volume(kit.limb(box, null, v3(0, 0, 0), v3(0, 3, 0), 1, 0.7, 10).geometry),
+        volume(kit.prism(box, null, [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }], 2, null, null, 0.02).geometry),
+    ];
+    T('BENTUK: hull, lathe, limb dan prism padat serta menghadap keluar (' + vol.map(v => v.toFixed(2)).join(' / ') + ')',
+        Math.abs(vol[0] - 8) < 0.1 && Math.abs(vol[1] - 6.2) < 0.2 && vol[2] > 5 && Math.abs(vol[3] - 8) < 0.4);
+
+    const fol = await import(R('src/utils/foliage.js'));
+    const fr = fol.frondGeometry(9, 0.72, 0.15, 0.42), P = fr.attributes.position, N = fr.attributes.normal;
+    let reach = 0, upMin = 1;
+    for (let i = 0; i < P.count; i++) { reach = Math.max(reach, Math.hypot(P.getX(i), P.getZ(i))); upMin = Math.min(upMin, N.getY(i)); }
+    T('DAUN: tanaman pot memakai daun lebar yang tidak melewati panjangnya dan tidak pernah menghadap ke bawah',
+        reach <= 0.72 * 1.05 && upMin > 0.5 && !/ConeGeometry/.test(src('src/entities/futuristicPlanter.js')));
+
+    // senjata model baru memakai titik genggam lama; ujung laras tetap di kalibrasinya
+    const gm = await import(R('src/entities/gibranModel.js'));
+    T('AVATAR: model baru melengkapi lima prop dasar dan ujung laras tetap 0 / 0.15 / 4.5',
+        ['rifle', 'pistol', 'shotgun', 'launcher', 'medkit'].every(k => gm.WEAPON_AT[k])
+        && /avatarGunTip\.position\.set\(0, 0\.15, 4\.5\)/.test(src('src/entities/playerAvatar.js')));
+
+    const looks = await import(R('src/world/looks.js'));
+    const keys = ['campaign-1', 'campaign-2', 'campaign-3', 'campaign-4', 'campaign-5', 'campaign-6', 'campaign-6-hq', 'campaign-7',
+        'campaign-8', 'campaign-9', 'campaign-9-interior', 'campaign-9-runway', 'campaign-10-flight', 'campaign-11-forest',
+        'campaign-11-surface', 'campaign-11-root', 'campaign-12', 'survival'];
+    T('TAMPILAN: tiap stage punya cahaya dan grading sendiri, cahaya pemain tidak pernah berlebihan',
+        keys.every(k => looks.LOOKS[k]) && keys.every(k => { const l = looks.lookFor(k); return l.exposure > 0.8 && l.exposure < 1.5 && l.hero >= 0 && l.hero <= 0.7; }));
+
+    const vercel = JSON.parse(src('vercel.json')), skip = src('.vercelignore').split('\n').map(l => l.trim()).filter(Boolean);
+    T('VERCEL: yang dipasang adalah game Three.js di root, bukan ekspor Godot',
+        vercel.outputDirectory === '.' && !vercel.buildCommand && skip.includes('/godot-project')
+        && !skip.some(l => /^\/?(src|css|config|assets|index\.html)/.test(l)));
 }
 
 console.log(`\n${pass} pass, ${fail} fail`);

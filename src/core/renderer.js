@@ -5,6 +5,9 @@
 // batas arena kamera duel boss stage 4). sceneManager bebas-impor -> tanpa
 // siklus; live binding dibaca dalam fungsi sesuai konvensi proyek.
 import { activeScene } from './sceneManager.js';
+import { installGfx, gfxReady, setGfxLite } from './gfx.js';
+import { PostFx, postFxSupported } from './postfx.js';
+import { setLightPoolSize } from '../world/lighting.js';
 
 // Ekspor live-binding: modul lain mengimpor { scene, camera, renderer } dan
 // selalu melihat instance terkini (dibuat sekali di initRenderer).
@@ -31,12 +34,18 @@ export let qualityTier = 0;
 // pixel ratio, ukuran shadow map, pass bloom, dan on/off seluruh composer.
 // (Pengecualian: shadow 0 = castShadow off — recompile SEKALI, aman karena
 // tier terkunci di layar mulai.)
+const dpr = () => window.devicePixelRatio || 1;
 export const QUALITY = [
-    { pr: Math.min(window.devicePixelRatio, 2), shadow: 2048, bloom: true, post: true },     // 0 Ultra
-    { pr: Math.min(window.devicePixelRatio, 1.5), shadow: 1024, bloom: true, post: true },   // 1 High
-    { pr: 1, shadow: 1024, bloom: false, post: true },                                       // 2 Medium
-    { pr: 0.8, shadow: 512, bloom: false, post: false },                                     // 3 Low
-    { pr: 0.6, shadow: 0, bloom: false, post: false }                                        // 4 Very Low (tanpa bayangan)
+    { pr: Math.min(dpr(), 2), shadow: 2048, soft: true, bloom: true, post: true,
+        fx: { ao: 12, vol: true, bloom: 5, fxaa: true, ca: true, sharp: 0.45 }, lamps: 8 },      // 0 Ultra
+    { pr: Math.min(dpr(), 1.5), shadow: 2048, soft: false, bloom: true, post: true,
+        fx: { ao: 8, vol: true, bloom: 5, fxaa: true, ca: true, sharp: 0.45 }, lamps: 8 },       // 1 High
+    { pr: 1, shadow: 1024, soft: false, bloom: true, post: true,
+        fx: { ao: 6, vol: true, bloom: 4, fxaa: true, ca: false, sharp: 0.4 }, lamps: 7 },       // 2 Medium
+    { pr: 0.8, shadow: 1024, soft: false, bloom: true, post: true, lite: true,
+        fx: { ao: 0, vol: false, bloom: 3, fxaa: true, ca: false, sharp: 0.3 }, lamps: 6 },      // 3 Low
+    { pr: 0.62, shadow: 0, soft: false, bloom: false, post: true, lite: true,
+        fx: { ao: 0, vol: false, bloom: 0, fxaa: false, ca: false, sharp: 0 }, lamps: 5 },       // 4 Very Low
 ];
 
 // dirLight milik world/lighting.js; applyQuality butuh menyentuh shadow-nya.
@@ -312,7 +321,12 @@ export function initRenderer() {
     viewCam = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 4000);
     scene.add(viewCam);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    installGfx();
+    const tier = QUALITY[savedQuality()];
+    setGfxLite(!!tier.lite);
+    setLightPoolSize(tier.lamps);
+    const own = gfxReady();
+    renderer = new THREE.WebGLRenderer({ antialias: !own, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // batasi beban GPU
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;             // warna akurat (gamma-correct)
@@ -321,6 +335,19 @@ export function initRenderer() {
     renderer.shadowMap.enabled = true;                        // bayangan real-time
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     document.body.appendChild(renderer.domElement);
+
+    // Jalur utama: PostFx sendiri. Tonemap, sRGB dan grading ada di pass akhir,
+    // jadi material selalu menulis HDR linear (satu varian program saja).
+    if (own && postFxSupported(renderer)) {
+        renderer.outputEncoding = THREE.LinearEncoding;
+        renderer.toneMapping = THREE.NoToneMapping;
+        if (renderer.debug) renderer.debug.checkShaderErrors = !!window.__gfxDebug;
+        composer = new PostFx(renderer, scene, viewCam);
+        composer.setPixelRatio(renderer.getPixelRatio());
+        composer.setSize(window.innerWidth, window.innerHeight);
+        window.addEventListener('resize', onResize, false);
+        return;
+    }
 
     // ----- Post-processing: RenderPass -> UnrealBloom -> GammaCorrection -> FXAA -----
     // Bila salah satu script CDN gagal dimuat, composer tetap null -> render langsung.
@@ -382,6 +409,8 @@ export function applyQuality(t) {
     }
     if (bloomPass) bloomPass.enabled = q.bloom;
     postFxOn = q.post;
+    if (gfxReady()) renderer.shadowMap.type = q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (composer && composer.configure) composer.configure(q.fx);
     if (composer) {
         composer.setPixelRatio(q.pr);
         composer.setSize(window.innerWidth, window.innerHeight);
@@ -398,9 +427,6 @@ export function initQualityUI() {
     const btns = row.querySelectorAll('.qbtn');
     // Default: pilihan tersimpan; kalau belum ada, tebak dari perangkat
     // (RAM kecil / core sedikit -> mulai di High, selebihnya Ultra).
-    const saved = parseInt(localStorage.getItem('gibsQuality'), 10);
-    const weak = (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
-        (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
     const pick = (t) => {
         applyQuality(t);
         localStorage.setItem('gibsQuality', t);
@@ -410,5 +436,55 @@ export function initQualityUI() {
         e.stopPropagation();   // jangan ikut memicu klik blocker (mulai game)
         pick(+b.dataset.q);
     }));
-    pick(saved >= 0 && saved < QUALITY.length ? saved : (weak ? 1 : 0));
+    pick(savedQuality());
 }
+
+// Tier awal: pilihan tersimpan, atau tebakan dari GPU/CPU/RAM.
+export function savedQuality() {
+    const saved = parseInt(localStorage.getItem('gibsQuality'), 10);
+    if (saved >= 0 && saved < QUALITY.length) return saved;
+    const mem = navigator.deviceMemory || 8, cpu = navigator.hardwareConcurrency || 8;
+    const gpu = gpuName();
+    if (/swiftshader|llvmpipe|basic render/i.test(gpu)) return 4;
+    if (/(intel).*(hd|uhd) graphics|mali|adreno [1-5]|gma/i.test(gpu)) return cpu <= 4 || mem <= 4 ? 3 : 2;
+    if (/rtx|radeon rx|apple m|geforce gtx 1[06]/i.test(gpu)) return 0;
+    return mem <= 4 || cpu <= 4 ? 2 : 1;
+}
+
+let gpuStr = null;
+function gpuName() {
+    if (gpuStr !== null) return gpuStr;
+    gpuStr = '';
+    try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl2') || c.getContext('webgl');
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        gpuStr = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+    } catch { gpuStr = ''; }
+    return gpuStr;
+}
+
+// ----- Penjaga laju: resolusi 3D turun bertahap saat frame berat dan naik lagi
+// saat longgar. HUD (DOM) tetap tajam karena tidak ikut diskalakan. -----
+let gvT = 0, gvN = 0, gvScale = 1, gvCeil = 1, gvCalm = 0;
+export function governFrame(dtReal, idle = false) {
+    if (!composer || !composer.setScale) return;
+    if (idle || dtReal > 0.2 || dtReal <= 0) { gvT = 0; gvN = 0; return; }
+    gvT += dtReal; gvN++;
+    if (gvT < 1.1) return;
+    const ms = gvT / gvN * 1000;
+    gvT = 0; gvN = 0;
+    if (ms > 21.5 && gvScale > 0.56) {
+        gvCeil = Math.min(gvCeil, gvScale);
+        gvScale = Math.max(0.55, gvScale - (ms > 30 ? 0.18 : 0.09));
+        gvCalm = 0;
+    } else if (ms < 17.6 && gvScale < 1) {
+        gvCalm++;
+        const next = gvScale + 0.08;
+        if (gvCalm > (next >= gvCeil ? 24 : 5)) { gvScale = Math.min(1, next); gvCalm = 0; if (next >= gvCeil) gvCeil = Math.min(1, gvCeil + 0.09); }
+    } else gvCalm = 0;
+    composer.setScale(gvScale);
+}
+export const governorDebug = () => ({ scale: gvScale, ceil: gvCeil });

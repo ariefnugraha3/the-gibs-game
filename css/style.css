@@ -1227,6 +1227,24 @@ body {
 #mainMenu.subview { justify-content: center; }
 #mainMenu.subview #mainMenuMain { display: none; }
 
+/* ---------- Latar ASCII hidup: satu kanvas di belakang kedua layar menu ---------- */
+#menuArt { display: none; position: fixed; inset: 0; z-index: 29; background: #000; }
+#menuArt .asciiCanvas { width: 100%; height: 100%; display: block; }
+#menuArt::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(5, 6, 8, 0.86) 0%, rgba(5, 6, 8, 0.62) 24%, rgba(5, 6, 8, 0) 54%);
+}
+#menuArt.live { display: block; }
+#menuArt.live ~ .menuScreen { background: none; }
+#menuArt.live ~ .menuScreen .mScene { display: none; }
+#menuArt.live ~ #mainMenu.subview { background: rgba(5, 6, 8, 0.8); }
+/* teks kecil di layar mode perlu alas yang lebih tenang daripada menu utama */
+#menuArt.live ~ #modeSelect { background: linear-gradient(90deg, rgba(5, 6, 8, 0.8) 0%, rgba(5, 6, 8, 0.74) 32%, rgba(5, 6, 8, 0) 58%); }
+#menuArt.live ~ #modeSelect .dbtn:not(.selected) { background: rgba(9, 11, 14, 0.88); color: #cfc8ba; }
+#menuArt.live ~ #modeSelect .mcNote, #menuArt.live ~ #modeSelect #diffNote { color: #cfc8ba; opacity: 1; }
+
 /* ---------- Panggung latar: langit, kota berlapis, kabut, vignette ----------
    .mCity diisi SVG oleh menuArt.paintMenuArt; parallax halus digeser
    menu.js lewat --px (pointer) sehingga lapisan bergerak beda jauh-dekat. */
@@ -2631,13 +2649,15 @@ body.cine #medkitBar, body.cine #stageMsg {
     position: fixed;
     left: 8vw;
     right: 8vw;
-    bottom: 15.4vh;
+    bottom: 14.6vh;
+    padding: 0.8vh 0;
+    background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.66) 24%, rgba(0, 0, 0, 0.66) 76%, transparent);
     text-align: center;
     font-size: clamp(15px, 1.9vw, 23px);
     line-height: 1.45;
     letter-spacing: 0.04em;
     color: #f2e8d6;
-    text-shadow: 0 2px 10px #000, 0 0 26px rgba(0, 0, 0, 0.85);
+    text-shadow: 0 0 3px #000, 0 0 7px #000, 0 0 14px #000, 0 0 26px #000;
     opacity: 0;
     transform: translateY(6px);
     transition: opacity 0.85s ease, transform 0.85s ease;
@@ -2780,6 +2800,7 @@ body.cine #medkitBar, body.cine #stageMsg {
     display: block;
     overflow: hidden;
 }
+#prologueArt .asciiCanvas { width: 100%; height: 100%; display: block; }
 #prologueArt .asciiLayer {
     font-family: 'Prologue ASCII', 'Courier New', monospace;
     font-size: 8px;

@@ -18,6 +18,7 @@ import { scene } from '../core/renderer.js';
 import { bullets } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
 import { PAL } from '../world/palette.js';
+import { batchRig, releaseRigs } from '../utils/rigBatch.js';
 import { queueBoom } from './robots.js';          // call-time (circular aman)
 import { spawnGroundPuff } from './effects.js';   // call-time (circular aman: effects->barrels)
 import { spawnGibs } from './gore.js';            // call-time
@@ -47,7 +48,7 @@ const BM = {
 };
 // Beacon amber (aksen bahaya manusia) — Basic toneMapped:false = ikut bloom,
 // denyut opasitasnya dianimasikan updateBarrels (BERSAMA semua barel = murah).
-const BEACON_MAT = new THREE.MeshBasicMaterial({ color: PAL.amber, transparent: true, opacity: 0.9, toneMapped: false });
+const BEACON_MAT = new THREE.MeshBasicMaterial({ color: PAL.amber, opacity: 0.9, toneMapped: false });
 
 // Tong eksplosif low-poly (7 mesh): badan baja + rim atas/bawah + strip bahaya
 // merah + strip putih + tutup + beacon amber. Semua material BERSAMA.
@@ -60,6 +61,7 @@ export function buildBarrelMesh() {
     const wt = new THREE.Mesh(BG.band, BM.stripe); wt.position.y = BH * 0.40; wt.scale.y = 0.6; g.add(wt);  // strip putih
     const cap = new THREE.Mesh(BG.cap, BM.cap); cap.position.y = BH + 0.1; g.add(cap);
     const beacon = new THREE.Mesh(BG.beacon, BEACON_MAT); beacon.position.y = BH + 1.0; g.add(beacon);
+    batchRig(g, { key: 'barrel', margin: 1.1 });
     return g;
 }
 
@@ -96,6 +98,7 @@ export function detonateBarrel(bar) {
     spawnGibs(x, y, z, 9, rand(-1, 1), rand(-1, 1), 1.6, PAL.gunmetal, (bar.groundY || 0) + 0.3, 0x141210);
     spawnGroundPuff(x, z, 0x8a7a5a, 11, (bar.groundY || 0) + 0.6);
     queueBoom(x, y, z, R, true, B.playerDamage, B.robotDamage, null);
+    releaseRigs(bar.mesh);
     scene.remove(bar.mesh);
 }
 
@@ -152,7 +155,7 @@ export function resolveBarrelBlock(pos, r) {
 // Buang semua barel (dipanggil resetGame + enter() tiap stage sebelum menaruh
 // barel baru). Material/geometri BERSAMA -> tak di-dispose.
 export function resetBarrels() {
-    for (const bar of barrels) scene.remove(bar.mesh);
+    for (const bar of barrels) { releaseRigs(bar.mesh); scene.remove(bar.mesh); }
     barrels.length = 0;
 }
 

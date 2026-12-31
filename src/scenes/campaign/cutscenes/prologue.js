@@ -85,6 +85,8 @@ import {
     resetPrologueArt, prologueArtDebug
 } from './prologueArt.js';
 import { introScene } from './intro.js';
+import { PrologueSets, ERAS } from '../../../ascii/prologueSets.js';
+import { soloShow, soloClose } from '../../../ascii/solo.js';
 
 // ===== DATA ERA (teks WAJIB English; komentar Indonesia). Tiap kartu:
 //   year/title/body — NASKAH RESMI USER, disalin PERSIS (2026-08-02). `year`+`title`
@@ -278,7 +280,42 @@ function artAlphaAt(i, t) {
     if (t < inF) return smooth(t / inF);
     return clamp01(smooth((total - t) / outF));   // 1 di tengah, turun di ujung era
 }
+// kolom kanan: adegan ascii bergerak. tanpa webgl2 kembali ke ilustrasi svg.
+const ART_EXPOSE = { year: 0.62, title: 0.86, body: 1 };
+const ART_REVEAL_SEC = 1.9;
+let live = null;
+
+function startLiveArt() {
+    const host = typeof document !== 'undefined' && document.getElementById('prologueArt');
+    live = { set: new PrologueSets(), era: -1, t: 0, k: 0, expose: 0 };
+    if (!soloShow(host, { rows: 64, rate: 20 }, drawLiveArt)) { live = null; return; }
+    host.style.opacity = 1;
+}
+
+function drawLiveArt(dt, view) {
+    if (!cine || !live) return;
+    const i = cine.era, set = live.set;
+    if (live.era !== i) { set.build(ERAS[i], 2028 + i * 97); live.era = i; live.t = live.k = live.expose = 0; }
+    live.t += dt;
+    live.expose += (ART_EXPOSE[phaseAt(i, cine.t).phase] - live.expose) * (1 - Math.exp(-dt * 3.2));
+    live.k += (clamp01(cine.t / chapterTotal(i)) - live.k) * (1 - Math.exp(-dt * 1.6));
+    view.fade = cine.outro ? 0 : artAlphaAt(i, cine.t);
+    if (view.due(dt)) {
+        set.update(live.t, smooth(live.k));
+        view.label(live.t > 1.6 ? set.label.slice(0, Math.ceil((live.t - 1.6) * 9)) : '', set.labelAt, set.labelCol, set.cam);
+        view.render(set, live.expose, live.t / ART_REVEAL_SEC);
+    }
+    view.draw();
+}
+
+function stopLiveArt() {
+    if (!live) return;
+    live.set.clear(); live = null;
+    soloClose();
+}
+
 function syncArt(t, i) {
+    if (live) return;
     showPrologueArt(i);
     // Tableau ASCII membuka lapisannya mengikuti ritme narasi: siluet saat
     // tahun, subjek saat judul, detail penuh ketika isi mulai diketik.
@@ -316,7 +353,7 @@ export const prologueDebug = () => ({
     // Isi yang benar-benar tergambar di layar hitam (dibaca assert).
     text: textInfo,
     // Ilustrasi kolom kanan (era SVG yang sedang terpasang — dibaca assert).
-    art: prologueArtDebug(),
+    art: prologueArtDebug(), live: !!live,
     outro: !!(cine && cine.outro),
     loadingReady,
     waitingForLoad: !!(cine && cine.waitingForLoad),
@@ -351,6 +388,7 @@ export function beginPrologue(onDone, opts = {}) {
     cine = { era: 0, t: 0, total: 0, live: false, outro: false, outroT: 0, waitingForLoad: false };
     textKey = '';
     resetPrologueArt();
+    startLiveArt();
     syncText(0, 0);            // era selalu dibuka oleh FASE TAHUN
     syncArt(0, 0);             // ilustrasi era pertama terpasang (alpha 0, ikut fade-in)
     if (opts.showImmediately) activateLive();
@@ -477,6 +515,7 @@ function requestFinishPrologue() {
         removeClick();
         hideCutsceneSkip();
         showOverlay(false);    // loadingScreen di bawahnya kini terlihat
+        stopLiveArt();
         resetPrologueArt();
         setCineFade(1);
         return;
@@ -495,6 +534,7 @@ function finishPrologue() {
     removeClick();
     hideCutsceneSkip();
     showOverlay(false);
+    stopLiveArt();
     resetPrologueArt();        // bersihkan SVG ilustrasi dari DOM
     setCineFade(1);
     resumeScene(introScene);

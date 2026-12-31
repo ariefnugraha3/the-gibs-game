@@ -1,5 +1,5 @@
 // ============================================================
-// menuArt.js — GAMBAR VEKTOR LAYAR MENU (ROMBAK TOTAL 2026-08-09)
+// menuArt.js — LATAR LAYAR MENU: kota ASCII hidup, dengan SVG sebagai cadangan
 // ============================================================
 // Menu lama memakai EMOJI (🏛️/🌆) + gradien radial merah sebagai "seni"; itu
 // yang membuatnya terbaca sebagai template generik. Semua gambar layar menu
@@ -20,6 +20,46 @@
 //    tampil persis sama.
 // 3. Semua koordinat digambar di satu sistem 1600×420 dgn tanah di y=420;
 //    CSS yang menskalakan (preserveAspectRatio slice), bukan JS.
+
+import { MenuSet } from '../ascii/menuSet.js';
+import { soloShow } from '../ascii/solo.js';
+
+const REVEAL_SEC = 2.6;
+
+// Latar utama: kota ASCII hidup. false = tanpa WebGL2, pemanggil memakai SVG.
+export function startMenuBackdrop() {
+    const host = document.getElementById('menuArt');
+    const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    let set = null, t = 20, open = 0, slow = 0, idle = 9, touch = 0;
+    const at = { x: 0.5, y: 0.5 };
+    const rows = () => Math.max(72, Math.min(150, Math.round(window.innerHeight / 8)));
+    const ok = soloShow(host, { rows: rows(), rate: 30, frame: 0, halo: 0.42 }, (dt, view) => {
+        if (!set) set = new MenuSet().build('menu', 2045);
+        const boot = document.getElementById('bootScreen');
+        if (!boot || getComputedStyle(boot).display === 'none') open += dt;
+        // laptop lambat: huruf dibesarkan supaya gambarnya tetap lancar
+        slow += ((dt > 0.045 ? 1 : 0) - slow) * 0.04;
+        if (slow > 0.6 && view.rows > 60) { view.rows = Math.round(view.rows * 0.78); slow = 0; }
+        if (!calm) t += dt;
+        idle += dt;
+        touch += ((idle < 1.6 && !calm ? 13 : 0) - touch) * Math.min(1, dt * 5);
+        if (!view.due(dt)) return;
+        set.pointer.set(calm ? 0 : at.x * 2 - 1, calm ? 0 : 1 - at.y * 2);
+        set.update(t, 0);
+        view.mouse(at.x, at.y, touch > 0.5 ? touch : 0);
+        view.render(set, 1.05, open / REVEAL_SEC);
+        view.draw();
+    });
+    if (!ok) return false;
+    document.addEventListener('pointermove', e => {
+        at.x = e.clientX / Math.max(1, window.innerWidth); at.y = e.clientY / Math.max(1, window.innerHeight); idle = 0;
+    });
+    return true;
+}
+export function hideMenuBackdrop() {
+    const host = document.getElementById('menuArt');
+    if (host) host.classList.remove('live');
+}
 
 // Tinta menu — semua turunan src/world/palette.js (dipakai juga oleh CSS).
 export const MENU_INK = Object.freeze({

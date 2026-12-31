@@ -29,6 +29,7 @@ import { spawnGibs, spawnBloodDecal } from './gore.js';
 import { playSFX, sfxExplode } from '../utils/sfx.js';
 import { makeTexture } from '../utils/textures.js';
 import { rand } from '../utils/math.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 const ROTOR_SPEED = 16;       // rad/dtk rotor utama (berputar cepat, siap angkut)
 const TAIL_SPEED = 44;        // rad/dtk rotor ekor
@@ -194,6 +195,7 @@ export function buildHelicopterMesh() {
         mk(new THREE.BoxGeometry(0.4, 1.2, 2), dark, side * 5.6, 1.3, -8, group, 0, 0, 0, true);                     
     }
 
+    batchRig(group, { cull: false });
     return { group, rotor, tailRotor, rightDoor, beacon, beaconM, glassMat: glass, paintMats };
 }
 

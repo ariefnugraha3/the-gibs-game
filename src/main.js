@@ -9,7 +9,7 @@ import { godMode } from './core/state.js';
 import { setMode, configurePlayer, isPaused, isGameOver, highScore, cinematicActive } from './core/state.js';
 import {
     initRenderer, initQualityUI, scene, camera, viewCam, renderer, composer, postFxOn,
-    followViewCam
+    followViewCam, camFocusPos, governFrame
 } from './core/renderer.js';
 import {
     initGrain, bestScoreEl, showFatal,
@@ -22,7 +22,12 @@ import { updateUI, drawRadar } from './core/hud.js';
 import { initInput, updateTopdownAim } from './core/input.js';
 import { showStartPrompt } from './core/pauseMenu.js';
 import { initPlayerAvatar, updatePlayerAvatar } from './entities/playerAvatar.js';
-import { createBaseLights, updateShadowFollow } from './world/lighting.js';
+import {
+    createBaseLights, updateShadowFollow, updateLightPool, activeStageLightsKey
+} from './world/lighting.js';
+import { tickMotes } from './core/particles.js';
+import { setLook, tickLook, activeLook } from './world/looks.js';
+import { setRigCull } from './utils/rigBatch.js';
 import { updateWorldDecor } from './world/decor.js';
 import { createSky, createEmbers, updateEmbers } from './world/sky.js';
 import { initEffects } from './entities/effects.js';
@@ -45,6 +50,8 @@ import {
 import { campaignJumpToStage } from './scenes/campaign/utility/transition.js';
 import { showLoading, loadingStep, hideLoading, warmupAll } from './core/preload.js';
 import { preloadAllSFX } from './utils/sfx.js';
+import { asciiFrame, asciiOverlay, setAsciiRenderer } from './ascii/cine.js';
+import { soloClose } from './ascii/solo.js';
 import { cutsceneFrameDue, nextCutsceneDeadline } from './core/cutsceneRate.js';
 
 // Boot BERTAHAP di balik #bootScreen (2026-08-10, permintaan user): menu utama
@@ -142,7 +149,9 @@ export async function startGame(mode, opts = {}) {
         }
         await loadingStep(5, 'Starting the engine…');
 
+        if (!showPrologue) soloClose();
         initRenderer();            // scene + fog + kamera + renderer + composer
+        setAsciiRenderer(renderer);
         createBaseLights(scene);   // ambient/hemi/dir(bayangan)/rim — dipakai semua scene
         initQualityUI();           // baris tombol kualitas (butuh dirLight sudah ada)
         initEffects(scene);        // pool lampu ledakan + pool sprite darah
@@ -262,6 +271,16 @@ export async function startGame(mode, opts = {}) {
     }
 }
 
+// Tampilan lokasi aktif + kolam lampu terdekat (dipanggil juga oleh pemanasan).
+export function updateLook(T = 0) {
+    setLook(activeStageLightsKey(), composer && composer.look ? composer : null);
+    const f = camFocusPos();
+    tickLook(T, f.x, f.z, camera.position);
+    updateLightPool(f.x, f.z, composer && composer.lights);
+    setRigCull(f.x, f.z, activeLook().reach);
+    tickMotes(T, f.x, f.y - 11, f.z, activeLook().air);
+}
+
 // ----------- Frame Loop ----------- //
 const clock = new THREE.Clock();
 let radarTick = 0;
@@ -287,7 +306,9 @@ function animate(now) {
         cutsceneNextFrameAt = nextCutsceneDeadline(frameNow, cutsceneNextFrameAt);
     }
 
-    const dtReal = Math.min(clock.getDelta(), 0.05);   // clamp anti-spike (tab switch)
+    const rawDt = clock.getDelta();
+    governFrame(rawDt, cinematicActive || document.hidden || !!(activeScene && activeScene.skipRender));
+    const dtReal = Math.min(rawDt, 0.05);   // clamp anti-spike (tab switch)
     // SATU-SATUNYA skala waktu global (core/timeScale.js): slow-motion kematian
     // × HIT-STOP melee. 1 = normal, jadi frame biasa identik dengan sebelumnya.
     // Dunia + tubuh player memakai dt terskala; sutradara sinematik & hitung
@@ -311,6 +332,7 @@ function animate(now) {
 
     // Dekoratif: jalan juga saat pause (kontrak lama updateDecor)
     updateShadowFollow(camera);
+    updateLook(T);
     updateWorldDecor(dt, T, camera);
     updateWeaponVisuals(dt);
 
@@ -323,8 +345,10 @@ function animate(now) {
     // hook `skipRender` — render 3D dilewati: menggambar kota ber-bloom di balik
     // hitam pekat hanya membebani GPU (2026-07-31, keluhan "kok terasa berat").
     if (activeScene && activeScene.skipRender) return;
+    if (asciiFrame(dtReal)) return;                // cutscene ascii menutup layar penuh
     if (composer && postFxOn) composer.render();   // bloom + gamma + FXAA (RenderPass = viewCam)
     else renderer.render(scene, viewCam);          // tier rendah / CDN post-fx gagal
+    asciiOverlay();
 }
 
 // Auto-boot di browser; harness test meng-import modul ini tanpa boot.

@@ -41,6 +41,7 @@ import {
     playSFX, sfxTankMG, sfxTankMortar, sfxTankBlast,
     sfxRocketShot, sfxRocketExplode, sfxTankExplode,
 } from '../utils/sfx.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 function mk(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
     const m = new THREE.Mesh(geo, mat);
@@ -122,6 +123,7 @@ export function buildCombatGunshipMissileMesh() {
     flame.castShadow = false;
     g.userData.flame = flame;
     g.scale.setScalar(MISSILE_SCALE);
+    batchRig(g, { key: 'gunship-missile' });
     g.visible = false; return g;
 }
 
@@ -147,6 +149,7 @@ export function buildCombatGunshipShellMesh() {
     flame.castShadow = false;
     g.userData.flame = flame;
     g.scale.setScalar(SHELL_SCALE);
+    batchRig(g, { key: 'gunship-shell' });
     g.visible = false; return g;
 }
 
@@ -315,6 +318,7 @@ export function buildCombatGunshipMesh(scale = 4.8) {
     mk(sensorRig, new THREE.CylinderGeometry(0.28, 0.28, 0.16, 10), M.dark, -0.46, 0, 0, 0, 0, Math.PI / 2);
 
     group.scale.setScalar(scale);
+    batchRig(group, { cull: false });
     return { group, rotor, rotorBlur, tailRotor, turret, gatling, sensorRig, sensor,
         mgMuzzle, cannonMuzzle, missileRails, muzzleFlash, exhausts, materials: M, scale };
 }

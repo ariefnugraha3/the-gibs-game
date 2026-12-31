@@ -9,6 +9,7 @@
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
 import { makeTexture } from '../utils/textures.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 // Dimensi akhir hero vehicle dalam meter. Mesh sumber sengaja dinormalisasi
 // non-uniform sekali saat build supaya seluruh detail/pintu/roda tetap satu rig.
@@ -182,6 +183,7 @@ export function buildTacticalVehicleMesh(scale = 7, bodyColor = null) {
     };
     group.userData.tacticalVehicle = vehicle;
     resetTacticalVehicleVisual(vehicle);
+    batchRig(group, { key: 'grd-ltv45', margin: 1.6 });
     return vehicle;
 }
 

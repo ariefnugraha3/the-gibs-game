@@ -40,7 +40,7 @@ import { setActiveStageLights } from '../../../../world/lighting.js';
 import { setActiveCampaignWorldRoots } from '../../utility/campaignWorldRegistry.js';
 import {
     phase, setPhase, cine, setCine, cineCam, cleanupCine, enterSub,
-    queueDialogue, dialogueIdle, clearDialogueQueue, countEncounter, spawnEncounter,
+    queueDialogue, dialogueIdle, dialogueCurrentLine, clearDialogueQueue, countEncounter, spawnEncounter,
     machineBulletHits, machineWreckFx,
 } from './runtime.js';
 import {
@@ -56,6 +56,7 @@ import {
     stage6Machines, armMachines, killMachine, updateMachineVisual,
 } from './world.js';
 import { hqScene } from './hq.js';
+import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 const C6 = () => CFG.campaign.stage6;
 
@@ -114,6 +115,7 @@ function placeCrates() { for (const p of CRATE_POINTS) spawnCrate(p.x, p.z, 0); 
 
 // --- Cutscene pembuka ------------------------------------------------------
 function finishOpening() {
+    asciiClose(LEAVE_SEC);
     cleanupCine(C6().fadeSec); setPhase('stockUp');
     showStageMsg('GEAR UP IN THE SUPPLY ROOM', 4200);
     syncMarkers();
@@ -125,6 +127,7 @@ function startOpening() {
     setCine({ kind: 'opening', t: 0, dialogueStarted: false, fading: false, fadeT: 0 });
     cineCam.x = -104; cineCam.y = 92; cineCam.z = 112;
     setCineFocus(S6_START.x - CELL * 2, S6_START.z - CELL, true);
+    asciiScript('bandung', C6().openingDialogueDelaySec);
     showCutsceneSkip(finishOpening);
 }
 
@@ -139,7 +142,9 @@ function updateOpeningCine(dt) {
         cine.dialogueStarted = true;
         queueDialogue('arrivalSystem'); queueDialogue('arrivalCommand'); queueDialogue('arrivalGibran');
     }
+    asciiFollow(dialogueCurrentLine());
     if (!cine.fading && cine.dialogueStarted && cine.t >= C.openingMinSec && dialogueIdle()) {
+        if (asciiOn()) { finishOpening(); return; }
         cine.fading = true; cine.fadeT = 0; setCineFade(1, C.fadeSec);
     }
     if (cine.fading && (cine.fadeT += dt) >= C.fadeSec) finishOpening();

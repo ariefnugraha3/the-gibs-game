@@ -56,6 +56,7 @@ import { stage1Scene } from '../stage1/index.js';
 import { stage5Scene } from '../stage5/index.js';
 import { createTankBossIntro, TANK_BOSS_DIALOGUE } from '../../cutscenes/stage4/tankBossIntro.js';
 import { createTankBossOutro, TANK_BOSS_OUTRO_DIALOGUE } from '../../cutscenes/stage4/tankBossOutro.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 export { TANK_BOSS_DIALOGUE, TANK_BOSS_OUTRO_DIALOGUE };
 
 // Dunia ditaruh ~120 km dari origin (jauh dari gedung stage 1/2/3). Skala 1 m ≈ 7 u.
@@ -966,7 +967,7 @@ function buildRoadside(staticProps) {
     for (let z = SQ.z0 + 30; z < SQ.z1; z += 64) addTree(SQ.x1 + rand(18, 44), z + rand(-8, 8));
     const foliageMat = new THREE.MeshLambertMaterial({ color: 0x2f4a24 });
     const trunkMat = new THREE.MeshLambertMaterial({ color: 0x3a2c1e });
-    const coneGeo = new THREE.ConeGeometry(1, 1, 7), trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 1, 6);
+    const coneGeo = crownGeometry(1, 1, 3), trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 1, 6);
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
         _p = new THREE.Vector3(), _sc = new THREE.Vector3();
     _q.setFromEuler(_e);

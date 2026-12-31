@@ -12,6 +12,8 @@ import { killRobot } from './robots.js';
 import { detonateBarrelsInRadius } from './barrels.js';   // call-time (circular aman)
 import { crateBlastHits } from './crates.js';             // call-time (circular aman)
 import { updateUI } from '../core/hud.js';
+import { registerFxLight } from '../world/lighting.js';
+import { initParticles, particlesReady, tickParticles, resetParticles, fxExplosion, fxPuff, fxSparks } from '../core/particles.js';
 
 // Pool 3 lampu ledakan, selalu di scene dengan intensity 0:
 // jumlah lampu konstan -> Three.js tidak compile ulang shader saat granat meledak.
@@ -58,10 +60,12 @@ const casingPool = [];
 let nextCasing = 0;
 
 export function initEffects(sc) {
+    initParticles(sc);
     for (let i = 0; i < 3; i++) {
         const l = new THREE.PointLight(0xff8a3d, 0, 260, 2);
         sc.add(l);
         explosionLights.push(l);
+        registerFxLight(l);
     }
 
     // Tekstur percikan NETRAL putih (2026-07-12): bentuk splat (blob + tetesan)
@@ -216,6 +220,7 @@ export function spawnMuzzleFlash(x, y, z, yaw = 0, scale = 4) {
     f.mesh.material.opacity = 1;
     f.mesh.visible = true;
     f.life = 1;
+    fxSparks(x, y, z, 2, y - 12, Math.sin(yaw), Math.cos(yaw), 0.5);
 }
 
 // Debug/uji: jumlah kilat moncong yang sedang menyala.
@@ -263,18 +268,23 @@ export function explodeAt(pos, radius, dmg, sfx) {
     const flash = explosionLights[nextExplosionLight++ % explosionLights.length];
     flash.position.set(pos.x, gy + 14, pos.z);
     flash.intensity = 7;
+    const rich = particlesReady();
+    expMesh.visible = !rich;
+    if (rich) fxExplosion(pos.x, Math.max(pos.y, gy + 3), pos.z, 1, gy);
     explosions.push({ mesh: expMesh, light: flash, life: 1, scale: 40 });   // life 0..1
     // Inti putih menyilaukan (ditangkap bloom) + gelombang kejut cincin di tanah
     const core = new THREE.Mesh(GEO.explosion, new THREE.MeshBasicMaterial({
         color: 0xfff2c0, transparent: true, opacity: 0.95, toneMapped: false
     }));
     core.position.copy(pos);
+    core.visible = !rich;
     scene.add(core);
     explosions.push({ mesh: core, life: 1, scale: 20 });
     const shock = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({
         color: 0xffa040, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
     }));
+    if (rich) shock.material.color.multiplyScalar(0.16);
     shock.rotation.x = -Math.PI / 2;
     shock.position.set(pos.x, gy + 0.8, pos.z);
     scene.add(shock);
@@ -330,6 +340,7 @@ export function spawnGroundPuff(x, z, color, scale, y = 0.6) {
     }));
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, y, z);
+    if (particlesReady()) { m.visible = false; fxPuff(x, y, z, color, scale); }
     scene.add(m);
     explosions.push({ mesh: m, life: 1, scale });
 }
@@ -390,6 +401,7 @@ export function spawnBloodBurst(x, y, z, dirx, dirz, n, power = 1, spread = 2.1,
 // Sekaligus meluruhkan pool KILAT MONCONG: menumpang updater yang sudah ada
 // supaya urutan blok updateGame (kontrak) tidak bertambah.
 export function updateExplosions(dt) {
+    tickParticles(dt);
     updateMuzzleFlashes(dt);
     updateShellCasings(dt);
     for (let i = explosions.length - 1; i >= 0; i--) {
@@ -424,6 +436,7 @@ export function updateMuzzleFlashes(dt) {
 
 // Pool tetap: cukup disembunyikan saat reset (tanpa dispose)
 export function resetMuzzleFlashes() {
+    resetParticles();
     muzzlePool.forEach(f => { f.life = 0; f.mesh.visible = false; });
 }
 

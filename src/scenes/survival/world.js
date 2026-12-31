@@ -9,6 +9,7 @@ import { makeTexture, speckle, makeNormalMap, noiseHeight } from '../../utils/te
 import { rand, clamp } from '../../utils/math.js';
 import { resolveCylinders } from '../../utils/collision.js';
 import { makeNavGrid } from '../../utils/pathfind.js';
+import { crownGeometry } from '../../utils/foliage.js';
 import { waterJets, setWaterTex, setFlameLight, setFlameGlow } from '../../world/decor.js';
 import { registerStageLight } from '../../world/lighting.js';
 import {
@@ -710,11 +711,10 @@ function createParkProps() {
     pool.position.set(0, 1.4, -PARK.hz * 0.55);
     parkRoot.add(pool);
 
-    // Pohon-pohon: InstancedMesh batang lancip + 3 gerombol tajuk icosahedron faceted
+    // Pohon-pohon: InstancedMesh batang lancip + 3 gerombol tajuk daun (utils/foliage.js)
     // (organik-stilistik) dgn variasi warna, ukuran, dan kemiringan -> tetap 2 draw call.
     const N_TREE = 40;
-    const leafGeo = new THREE.IcosahedronGeometry(11, 1);
-    leafGeo.computeVertexNormals();   // normal per-muka -> tampilan faceted
+    const leafGeo = crownGeometry(12.5, 21, 1, 2);
     const trunkMesh = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(1.6, 2.6, 16, 7),
         new THREE.MeshLambertMaterial({ color: 0xffffff }), N_TREE);

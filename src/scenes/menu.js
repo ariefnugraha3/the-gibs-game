@@ -23,7 +23,7 @@ import { applyDifficulty, CFG } from '../core/config.js';
 import { setDifficulty } from '../core/state.js';
 import { loadCampaignStage, clearCampaignSave } from '../core/saveGame.js';
 import { startMenuMusic, stopMusic, getMusicVolume, setMusicVolume, getSFXVolume, setSFXVolume } from '../utils/sfx.js';
-import { paintMenuArt } from './menuArt.js';
+import { hideMenuBackdrop, paintMenuArt, startMenuBackdrop } from './menuArt.js';
 import { initAchievementUI, renderAchievements } from '../core/achievementUI.js';
 
 // Satu sumber konten Credits. Markup dibangun saat menu diinisialisasi agar
@@ -77,8 +77,11 @@ export function difficultyNote(name) {
 export function initMenu(onPick) {
     initAchievementUI();
     initMainMenu();
-    paintMenuArt(document.getElementById('modeSelect'));
-    initParallax();
+    if (!startMenuBackdrop()) {
+        paintMenuArt(document.getElementById('mainMenu'));
+        paintMenuArt(document.getElementById('modeSelect'));
+        initParallax();
+    }
     // --- Pilihan difficulty (localStorage; default normal). applyDifficulty
     // idempoten (selalu dihitung dari CFG_BASE) — aman diklik berkali-kali. ---
     let diff = localStorage.getItem('gibsDifficulty') || 'normal';
@@ -109,6 +112,7 @@ export function initMenu(onPick) {
         setDifficulty(diff);
         document.getElementById('modeSelect').style.display = 'none';
         document.getElementById('continuePrompt').style.display = 'none';
+        hideMenuBackdrop();
         // Cutscene pembuka diputar OTOMATIS oleh startGame; Campaign baru
         // menutup loading awal dengan prolog DOM, Survival tetap lewat loading.
         onPick(mode, { stage });
@@ -204,7 +208,6 @@ function initMainMenu() {
     document.querySelectorAll('#mainMenu .menuBack').forEach(b =>
         b.addEventListener('click', showList));
 
-    paintMenuArt(menu);
     initMenuNav(menu, () => showList());
     initCredits();
     initSettingsQuality();

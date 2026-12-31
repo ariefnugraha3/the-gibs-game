@@ -58,6 +58,7 @@
 
 import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { mergeObjectInPlace, materialKey } from '../../../../utils/meshBatch.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 // ===== BENTANG & PITA ===================================================
 // Ketiga pool sengaja berbentang sama (1680) supaya satu konstanta wrap saja.
@@ -181,6 +182,11 @@ function cone(put, mat, r, h, seg, x, y, z) {
     o.position.set(x, y, z);
     o.castShadow = false; o.receiveShadow = false; put(o); return o;
 }
+function crown(put, mat, r, h, x, y, z) {
+    const o = new THREE.Mesh(crownGeometry(r, h, x + z), mat);
+    o.position.set(x, y, z);
+    o.castShadow = false; o.receiveShadow = false; put(o); return o;
+}
 // Bilah miring: balok yang MEMANJANG ke arah `yaw` lalu ditundukkan `droop`.
 // Urutan Euler default 'XYZ' memutar Z lebih dulu baru Y, jadi `rz` benar-benar
 // menundukkan ujung +x lokal sebelum balok itu diputar ke arah `yaw`.
@@ -222,8 +228,8 @@ function palm(put, M, x, gy, z, h) {
 }
 function tree(put, M, x, gy, z, h) {
     cyl(put, M.earth, h * 0.06, h * 0.10, h * 0.42, 5, x, gy + h * 0.21, z);
-    cone(put, M.leaf, h * 0.40, h * 0.52, 7, x, gy + h * 0.60, z);
-    cone(put, M.leaf, h * 0.28, h * 0.34, 7, x, gy + h * 0.86, z);
+    crown(put, M.leaf, h * 0.40, h * 0.54, x, gy + h * 0.60, z);
+    crown(put, M.leaf, h * 0.29, h * 0.38, x + h * 0.08, gy + h * 0.84, z - h * 0.05);
 }
 // PISANG. Daunnya dulu DIGESER ke arah (cos a, sin a) tetapi DIPUTAR `a` —
 // yaw memetakan +x lokal ke (cos a, -sin a), jadi tiap daun menjulur ke satu
@@ -246,7 +252,7 @@ function bamboo(put, M, x, gy, z, h) {
             x + (k - 1) * h * 0.13, gy + (h - k * h * 0.16) / 2, z + (k % 2) * h * 0.10);
 }
 function bush(put, M, x, gy, z, r) {
-    cone(put, M.leaf, r, r * 1.35, 6, x, gy + r * 0.65, z);
+    crown(put, M.leaf, r, r * 1.35, x, gy + r * 0.65, z);
 }
 
 // --- bangunan ---

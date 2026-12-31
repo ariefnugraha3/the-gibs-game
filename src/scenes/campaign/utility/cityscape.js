@@ -19,6 +19,7 @@ import { scene } from '../../../core/renderer.js';
 import { makeTexture, speckle } from '../../../utils/textures.js';
 import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../world/facades.js';
 import { skyDome } from '../../../world/decor.js';
+import { crownGeometry } from '../../../utils/foliage.js';
 
 const GY_FLOOR2 = -70;   // ketinggian jalan kota di bawah slab Lantai 2 (deck y=0)
 let _bg = null;          // warna background haze (lazy, di-share)
@@ -112,7 +113,7 @@ export function buildCampaignCityscape(cx, cz, hx, hz, opts = {}) {
 
     // --- Pepohonan latar (InstancedMesh kerucut hijau) di lot kosong ---
     const N = 160;
-    const inst = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7),
+    const inst = new THREE.InstancedMesh(crownGeometry(1, 1, 1),
         new THREE.MeshLambertMaterial({ color: 0x27431f }), N);
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
     for (let i = 0; i < N; i++) {

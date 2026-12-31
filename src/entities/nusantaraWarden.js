@@ -17,6 +17,7 @@ import {
     buildNusantaraWardenDeath, resetNusantaraWardenDeath, beginNusantaraWardenDeath,
     updateNusantaraWardenDeath, nusantaraWardenDeathDebug,
 } from './nusantaraWardenDeath.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const TMP = new THREE.Vector3();
@@ -268,6 +269,7 @@ export function buildNusantaraWardenMesh() {
             hitShape: { minX: -10, maxX: 20, step: 7.5, radius: ws(11) },
             fx: buildWeakTargetFx(rig, 'coupling') });
     }
+    batchRig(group, { cull: false });
     return { group, legs, coreRig, core, attackCharge, shutters, shield, shieldArc,
         shieldLock, shieldEdges, shieldLockEdges,
         capacitors, couplings, materials: M };

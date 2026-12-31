@@ -54,6 +54,7 @@ import {
     treeColliders, ensureParkWorld, monasParkRoot, resolveMonas, resolveObstacles,
     groundHeightAt, segmentHitsFountain, resetMonasCollapse,
 } from '../../../survival/world.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 export const STAGE12_LIGHTS_KEY = 'campaign-12';
 export const MONAS_PARK_KEY = 'monas-park';
@@ -377,8 +378,8 @@ function buildRoadTrees(M) {
         const crownMat = M.leaf.clone(); crownMat.transparent = true;
         const tree = new THREE.Group(); tree.position.set(x, 0, z); root.add(tree);
         addMesh(tree, new THREE.CylinderGeometry(3.6, 5.4, 31, 8), trunkMat, 0, 15.5, 0);
-        addMesh(tree, new THREE.SphereGeometry(19 + i % 3 * 2, 9, 7), crownMat, 0, 38, 0);
-        addMesh(tree, new THREE.SphereGeometry(13, 8, 6), crownMat,
+        addMesh(tree, crownGeometry(20 + i % 3 * 2, 34 + i % 3 * 3, i, 2), crownMat, 0, 38, 0);
+        addMesh(tree, crownGeometry(14, 24, i + 2, 2), crownMat,
             side * 10, 35, (i % 2 ? 1 : -1) * 6);
         blocker(x, z, 5.5, 5.5, 31);
         registerOccluder(STAGE12_LIGHTS_KEY, tree,

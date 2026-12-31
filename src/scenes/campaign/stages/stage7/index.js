@@ -61,6 +61,7 @@ import {
     sfxTankMove, sfxTankMortar, sfxTankIncoming, sfxTankBlast,
     sfxRobotSpawn, playLoopSFX, stopLoopSFX, playSFX,
 } from '../../../../utils/sfx.js';
+import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 const OX = 240000, OZ = 0;
 const NAV_CELL = 14;
@@ -1701,6 +1702,7 @@ function stopVehicleLoop() {
 }
 
 function finishOpening(skipped = false) {
+    asciiClose(LEAVE_SEC);
     if (skipped) resetDialogue();
     cleanupCine(CFG.campaign.stage7.fadeSec);
     phase = 'flyover'; queueDialogue('flyoverPlan');
@@ -1716,6 +1718,7 @@ function startOpening() {
         fading: false, fadeT: 0 };
     cineCam.x = 126; cineCam.y = 118; cineCam.z = 105;
     setCineFocus(S7_START.x - 4 * CAMP_M, S7_START.z, true);
+    asciiScript('pasupati', CFG.campaign.stage7.openingDialogueDelaySec);
     showCutsceneSkip(() => finishOpening(true));
     void L;
 }
@@ -1768,8 +1771,10 @@ function updateCine(dt) {
             cine.dialogueStarted = true;
             queueDialogue('openingCommand'); queueDialogue('openingGibran');
         }
+        asciiFollow(dialogueCurrent);
         if (!cine.fading && cine.dialogueStarted && cine.t >= C.openingMinSec
             && !dialogueCurrent && !dialogueQueue.length) {
+            if (asciiOn()) { finishOpening(false); return; }
             cine.fading = true; cine.fadeT = 0; setCineFade(1, C.fadeSec);
         }
         if (cine.fading && (cine.fadeT += dt) >= C.fadeSec) finishOpening(false);

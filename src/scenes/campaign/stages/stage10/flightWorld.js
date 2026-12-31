@@ -11,6 +11,7 @@ import { CFG } from '../../../../core/config.js';
 import { PAL } from '../../../../world/palette.js';
 import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.js';
 import { buildArmedHeavyAircraft, transportDebug } from '../stage9/aircraft.js';
+import { batchRig } from '../../../../utils/rigBatch.js';
 
 export const STAGE10_FLIGHT_KEY = 'campaign-10-flight';
 export const S10_FLIGHT_X = 420000;
@@ -2079,6 +2080,7 @@ function buildAircraftVariant(parent, M, type) {
         breakaways: breakaways.map(remember), turnVapors, meshCount: 0,
     };
     g.traverse(o => { if (o.isMesh) g.userData.rig.meshCount++; });
+    batchRig(g, { key: 's10-' + type, margin: 1.5 });
     return g;
 }
 
@@ -2221,6 +2223,7 @@ function buildShipVariant(parent, M, type) {
         recoilBaseZ: gunMount.position.z, meshCount: 0 };
     g.traverse(o => { if (o.isMesh) rig.meshCount++; });
     g.userData.shipRig = rig;
+    batchRig(g, { key: 's10-' + type, margin: 1.5 });
     return g;
 }
 
@@ -2330,6 +2333,7 @@ function buildTurretModel(parent, M) {
         kind: 'turret', breakaways: [traverse,
             stabilizers[0].arm, stabilizers[2].arm].map(destructionPose),
     };
+    batchRig(g, { key: 's10-turret', margin: 1.5 });
     return g;
 }
 
@@ -2401,6 +2405,7 @@ function buildTankModel(parent, M) {
         kind: 'tank', breakaways: [traverse, wheels[0], wheels[4],
             wheels[5], wheels[9]].map(destructionPose),
     };
+    batchRig(g, { key: 's10-tank', margin: 1.5 });
     return g;
 }
 
@@ -2417,6 +2422,7 @@ function buildBunkerModel(parent, M) {
     g.userData.destructionRig = {
         kind: 'bunker', breakaways: [roof, firingSlit, ...vents].map(destructionPose),
     };
+    batchRig(g, { key: 's10-bunker', margin: 1.5 });
     return g;
 }
 
@@ -2439,6 +2445,7 @@ function buildDepotModel(parent, M) {
     g.userData.destructionRig = {
         kind: 'depot', breakaways: [...tanks, roof].map(destructionPose),
     };
+    batchRig(g, { key: 's10-depot', margin: 1.5 });
     return g;
 }
 
@@ -2616,6 +2623,7 @@ function buildBoss(parent, M) {
         silhouette: 'brutal-siege-bomber', meshCount, pointLights,
         span: 132, length: 116,
     };
+    batchRig(rig, { cull: false });
     return group;
 }
 
@@ -2659,6 +2667,7 @@ function buildMissileSlot(parent, M) {
     }
     const flame = cylinder(group, M.fire, r * 0.85, L * 0.2, 0, 0, -L * 0.44, 'z', 8);
     flame.castShadow = false;
+    batchRig(group, { key: 's10-missile' });
     return { mesh: group, nose, active: false };
 }
 

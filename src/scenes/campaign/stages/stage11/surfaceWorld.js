@@ -50,6 +50,7 @@ import {
     ensureStage11CityBlockades, stage11CityGateResolve,
     stage11CityVehiclePlacements, stage11CityBlockadesDebug,
 } from './cityBlockades.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 export const STAGE11_SURFACE_LIGHTS_KEY = 'campaign-11-surface';
 export const S11_SURFACE_OCC = 'campaign-11-surface';
@@ -977,9 +978,9 @@ function buildForest() {
     const capacity = 2600;
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.35, 1, 6),
         material('cityTrunk', PAL.wood), capacity);
-    const lower = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+    const lower = new THREE.InstancedMesh(crownGeometry(1.1, 2.2, 3),
         material('cityLeafDark', 0x33532f), capacity);
-    const upper = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+    const upper = new THREE.InstancedMesh(crownGeometry(1.1, 2.2, 3),
         material('cityLeaf', 0x4a6c3f), capacity);
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion();
     const pos = new THREE.Vector3(), scale = new THREE.Vector3();

@@ -17,6 +17,7 @@ import { addCamShake } from '../core/renderer.js';
 import { explodeAt } from './effects.js';
 import { spawnGibs, spawnBloodDecal } from './gore.js';
 import { PAL } from '../world/palette.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 // HP tunggal untuk SEMUA mesin di semua stage (config-driven, permintaan user
 // 2026-08-09) — jangan pernah menambah kunci HP per stage lagi.
@@ -217,6 +218,7 @@ export function buildSpawnMachineMesh(W = 26, H = 17, D = 26) {
         sx: o.scale.x, sy: o.scale.y, sz: o.scale.z,
     }));
     resetSpawnMachine(rig, false);
+    batchRig(rig.group, { margin: 1.6 });
     return rig;
 }
 

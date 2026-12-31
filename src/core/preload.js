@@ -17,6 +17,7 @@ import { buildCrateMesh } from '../entities/crates.js';
 import { buildRobotMesh, disposeRobot } from '../entities/robots.js';
 import { borrowBloodSprite, borrowMuzzleFlash, borrowShellCasing } from '../entities/effects.js';
 import { avatarGroup } from '../entities/playerAvatar.js';
+import { primeParticles } from './particles.js';
 import { buildHeliFlameSprite } from '../entities/helicopter.js';
 import { buildEnemyPickupMesh } from '../entities/enemyPickup.js';
 import {
@@ -174,6 +175,7 @@ export async function warmupAll() {
 
     viewCam.add(warm);
 
+    primeParticles(viewCam.position.x, viewCam.position.y - 20, viewCam.position.z - 40);
     renderer.compile(scene, viewCam);
     await loadingStep(88, 'Warming up the renderer…');
 

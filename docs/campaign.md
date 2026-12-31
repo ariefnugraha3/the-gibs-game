@@ -2319,3 +2319,24 @@ menghapus `reattachSiege` membuat test gagal.
 Changing the display font to Gasalt broke the old ASCII art because proportional character widths and inherited letter spacing moved the pieces of each drawing. The art now uses a dedicated local Courier Prime face and an explicit character grid: font substitution cannot move the coordinates, and lighting never draws a misaligned copy of the silhouette. The nine scenes are authored as film stills: Monas before dawn, the national core with researchers, Garuda, a shared workbench, incoming jets, a restrained conversion chassis, the fortress battalion, a machine above the burning city, and Gibran overlooking Bandung. Decorative slogans and continuous glitch effects are removed.
 
 One slow camera push follows each chapter's actual duration, with gentle framing offsets per shot; click advancement also advances this pose deterministically. Silhouette, subject and accent light reveal with the existing year/title/body phases. Reduced-motion users get a stationary image. The narration, typing speed, phase timing, skip/loading gate, music, black background and DOM-only rendering contract are preserved. Smoke checks fixed positions, unique cell ownership, portable ASCII, the isolated font, deterministic motion and reduced-motion rules alongside the existing exact-script and handoff checks.
+
+## Live ASCII cutscenes (2026-12-31)
+
+Ten cutscenes are drawn as moving ASCII; the rest stay 3D. Timing, dialogue, skip and hand-over are the same code as before — `src/ascii/cine.js` only supplies the picture.
+
+| Cutscene | Driver | Pictures |
+| --- | --- | --- |
+| Campaign intro | `cutscenes/intro.js` | `heliFlight`, `heliScan`, `heliNear`, `heliLand`, `heliRun` |
+| Survival intro | `survival/cutscenes/monasIntro.js` | `city`, `flee`, `horde`, `refuge`, `stand` |
+| Stage 5 opening | `stage5/station.js` | `depot` |
+| Stage 6 arrival | `stage6/arrival.js` | `bandungRail`, `bandungCity`, `bandungMan` |
+| Stage 6 HQ upload | `stage6/hq.js` | `upInsert`, `upSend`, `upDenied`, `upMap`, `upLockdown` |
+| Stage 7 opening | `stage7/index.js` | `deck`, `deckMan` |
+| Stage 8 opening | `stage8/index.js` | `tollDrive`, `tollGunner`, `tollPursuit` |
+| Stage 9 opening | `stage9/front.js` | `airField`, `airTransport` |
+| Stage 11 chapter 2 opening | `stage11/surface.js` | `iknAxis`, `iknRoot` |
+| Stage 12 epilogue | `stage12/epilogue.js` | `open`, `send`, `dawn`, `quiet`, `relay` |
+
+`SCRIPTS` in `cine.js` maps a dialogue line key to its picture, and each picture's length is derived from the typing speed and hold time of the lines it covers, so retuning dialogue retimes the picture. `asciiClose(LEAVE_SEC)` lets the letters fall away and reveals the live game behind them; changing scene closes it. The prologue shows one scene per era (`prologueSets.js`, `ERAS`) in `#prologueArt`; its typed text, clicks and skip are unchanged.
+
+Without WebGL2 every call is a no-op and the previous 3D cutscene or SVG art plays. Smoke runs on that path and checks that every script key and picture exists.

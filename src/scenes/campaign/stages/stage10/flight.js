@@ -34,6 +34,7 @@ import {
     ensureStage10FlightWorld, stage10FlightWorld, stage10FlightWorldDebug,
     setCoastShoreline,
 } from './flightWorld.js';
+import { fxExplosion, particlesReady } from '../../../../core/particles.js';
 
 const CAM_OFFSET = Object.freeze({ x: 0, y: S10_CAM_HEIGHT, z: 0 });
 const CAMERA_UP = Object.freeze({ x: 0, y: 0, z: -1 });
@@ -1002,6 +1003,11 @@ function spawnExplosion(x, y, z, size, kind, visualSeed = null) {
         p.smoke[i].position.set((visualRand() - 0.5) * size * 3, i * 1.8,
             (visualRand() - 0.5) * size * 3);
         p.smoke[i].scale.setScalar(0.1); p.smoke[i].visible = true;
+    }
+    if (particlesReady()) {
+        p.core.visible = p.fire.visible = false;
+        for (const m of p.smoke) m.visible = false;
+        fxExplosion(x, y, z, Math.min(2.6, 0.35 + size * 0.09), y - 60);
     }
     if (kind in counters.explosions) counters.explosions[kind]++;
     playSFX(kind === 'blast' ? sfxRocketExplode : sfxExplode,

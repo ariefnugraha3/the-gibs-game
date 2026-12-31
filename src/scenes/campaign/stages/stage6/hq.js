@@ -56,6 +56,7 @@ import {
     HQ_LIGHTS_KEY,
     updateHqOccluders,
 } from './hqWorld.js';
+import { LEAVE_SEC, asciiClose, asciiFeed, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 const C6 = () => CFG.campaign.stage6;
 
@@ -244,7 +245,8 @@ function failUpload() {
     if (uploadFailed) return;
     const C = C6();
     uploadFailed = true; uploadProgress = C.uploadFailFraction;
-    showDownloadBar('UPLOAD FAILED — AUTHORITY DENIED'); setDownloadProgress(uploadProgress);
+    if (!asciiOn()) showDownloadBar('UPLOAD FAILED — AUTHORITY DENIED');
+    setDownloadProgress(uploadProgress);
     setUploadAlarm(true); hqSparks(HQ_SERVERS, 3.5); addCamShake(2.8);
     for (const key of ['uploadFailed', 'gibranFailure', 'commandIKN', 'gibranIKN',
         'commandKertajati', 'lockdownWarning', 'commandEscape', 'gibranResolve']) queueDialogue(key);
@@ -261,6 +263,7 @@ function startUpload() {
     setCineFocus(HQ_SERVERS.x - 14, HQ_SERVERS.z, true);
     syncHqMarkers(); uploadProgress = 0; uploadFailed = false;
     queueDialogue('insertCommand'); queueDialogue('uploadSystem');
+    asciiScript('upload');
     showCutsceneSkip(endUploadCine);
 }
 
@@ -279,6 +282,7 @@ function syncUploadPose() {
 function endUploadCine() {
     if (!cine) return;
     beginLockdown();
+    asciiClose(LEAVE_SEC);
     cleanupCine(C6().fadeSec); hideDownloadBar();
     showStageMsg('DESTROY BOTH ROBOT FACTORIES', 4600);
 }
@@ -288,15 +292,18 @@ function updateCine(dt) {
     const C = C6();
     cine.t += dt; cine.stageT = (cine.stageT || 0) + dt;
     syncUploadPose();
+    asciiFollow(dialogueCurrentLine());
     if (cine.stage === 'brief') {
         cineCam.x = -48 + Math.sin(cine.t * 0.35) * 3;
         if (dialogueIdle()) {
             cine.stage = 'transfer'; cine.stageT = 0;
-            showDownloadBar('UPLOADING KILL-SWITCH'); setDownloadProgress(0);
+            if (!asciiOn()) showDownloadBar('UPLOADING KILL-SWITCH');
+            setDownloadProgress(0);
         }
     } else if (cine.stage === 'transfer') {
         const k = Math.min(1, cine.stageT / Math.max(0.01, C.uploadSec));
         uploadProgress = C.uploadFailFraction * k; setDownloadProgress(uploadProgress);
+        asciiFeed('progress', uploadProgress);
         cineCam.x = -48 - k * 14; cineCam.y = 58 + k * 16; cineCam.z = 62 - k * 10;
         if (k >= 1) failUpload();
     } else if (cine.stage === 'failure') {
@@ -414,7 +421,7 @@ export const hqScene = {
         hqResolve(g.mesh.position, 2, 0);
     },
     robotAI(z, dt, step) {
-        if (z.encounter === 'office' && !officeAwake) {
+        if ((z.encounter === 'office' && !officeAwake) || asciiOn()) {
             z.state = 'idle'; z.moving = false; z.aiming = false; return {};
         }
         return campaignRobotAI(z, dt, step, {

@@ -19,6 +19,7 @@ import {
 } from '../utils/sfx.js';
 import { crosshair, showPickup, medkitBar, medkitBarFill } from '../core/dom.js';
 import { updateUI } from '../core/hud.js';
+import { registerFxLight } from '../world/lighting.js';
 import { stamina, staExhausted, drainStamina, dodgeActive, eyeHCur } from './player.js';
 import { killRobot } from './robots.js';
 import { spawnBloodBurst, spawnGroundPuff, spawnShellCasing } from './effects.js';   // muncratan coolant + kilat benturan melee + selongsong
@@ -679,6 +680,7 @@ export function initWeapons() {
     muzzleFlash = new THREE.PointLight(0xffaa33, 0, 60, 2);
     muzzleFlash.position.set(0, 0, 0.3);
     avatarGunTip.add(muzzleFlash);
+    registerFxLight(muzzleFlash);
 
     const flashTex = makeTexture(64, 64, (g) => {
         const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);

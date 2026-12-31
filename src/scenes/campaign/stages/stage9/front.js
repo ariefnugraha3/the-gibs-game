@@ -22,9 +22,10 @@ import {
     phase, cine, stageElapsed, setStage9Phase, setStage9Cine, cleanupStage9Cine,
     queueStage9Dialogue, resetStage9Dialogue, stage9DialogueIdle,
     spawnStage9FrontPopulation, stage9RobotInView,
-    stage9EncounterCount, enterStage9Sub,
+    stage9EncounterCount, enterStage9Sub, stage9DialogueLine,
 } from './runtime.js';
 import { interiorScene } from './interior.js';
+import { LEAVE_SEC, asciiClose, asciiFollow, asciiScript } from '../../../../ascii/cine.js';
 
 const cineCam = new THREE.Vector3(-112, 102, 116);
 
@@ -41,6 +42,7 @@ function movePlayerTo(p) {
 function finishOpening(skipped = false) {
     if (!cine || cine.kind !== 'opening') return;
     if (skipped) resetStage9Dialogue();
+    asciiClose(LEAVE_SEC);
     cleanupStage9Cine(CFG.campaign.stage9.fadeSec);
     setStage9Phase('frontRoad');
     stage9SetMarkers([]);
@@ -60,6 +62,7 @@ function startOpening() {
     queueStage9Dialogue('openingCommand');
     queueStage9Dialogue('openingGibran');
     setCineFocus(305160, 160, true);
+    asciiScript('airport');
     showCutsceneSkip(() => finishOpening(true));
 }
 
@@ -74,6 +77,7 @@ function updateOpening(dt) {
             S9_FRONT_CHECKPOINT.z, true);
         else setCineFocus(S9_BUILDING_ENTRY.x, S9_BUILDING_ENTRY.z, true);
     }
+    asciiFollow(stage9DialogueLine());
     if (cine.t >= CFG.campaign.stage9.openingMinSec && stage9DialogueIdle())
         finishOpening(false);
 }

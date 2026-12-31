@@ -27,6 +27,7 @@ import {
 import {
     ensureStage11ForestMortar, stage11ForestMortarDebug,
 } from './forestMortar.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 export const STAGE11_FOREST_LIGHTS_KEY = 'campaign-11-forest';
 export const S11_FOREST_OCC = 'campaign-11-forest';
@@ -479,11 +480,11 @@ function buildInstancedForest() {
     const capacity = 1600;
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.35, 1, 7),
         mat('trunk', PAL.wood), capacity);
-    const lower = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+    const lower = new THREE.InstancedMesh(crownGeometry(1.1, 2.2, 0),
         mat('leafDark', 0x355636), capacity);
-    const upper = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+    const upper = new THREE.InstancedMesh(crownGeometry(1.1, 2.2, 1),
         mat('leaf', 0x4d7042), capacity);
-    const under = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7),
+    const under = new THREE.InstancedMesh(crownGeometry(1.1, 1, 2, 0),
         mat('understory', 0x29452d), capacity);
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion();
     const pos = new THREE.Vector3(), scale = new THREE.Vector3();
@@ -604,7 +605,7 @@ function buildHeroTreesAndCover() {
         mesh(g, new THREE.CylinderGeometry(3.2, 5.2, h, 7), tm,
             x, h / 2, z, 0, hash(i, 23) * Math.PI, 0, true, true);
         for (const [ox, oy, oz, s] of [[0, 1, 0, 1], [-.65, .82, .3, .72], [.62, .77, -.28, .76]])
-            mesh(g, new THREE.DodecahedronGeometry(r * s, 0), lm,
+            mesh(g, crownGeometry(r * s * 1.08, r * s * 2.1, i, 2), lm,
                 x + ox * r, h * oy, z + oz * r, 0, 0, 0, false, false)
                 .scale.set(1, .62, 1);
         weldOccluder(S11_FOREST_OCC, root, g, { x, z, radius: r * 1.8, top: h + r });

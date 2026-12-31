@@ -14,6 +14,7 @@
 import { scene } from '../core/renderer.js';
 import { makeTexture } from '../utils/textures.js';
 import { rand } from '../utils/math.js';
+import { releaseRigs, exposeRig } from '../utils/rigBatch.js';
 import { spawnBloodBurst, sceneGroundY } from './effects.js';   // sirkular aman (gore->effects->robots->gore): dipakai di dalam fungsi
 
 const corpses = [];              // mayat yang sedang jatuh/memudar (mesh robot di-reuse)
@@ -133,6 +134,7 @@ function limbTone(piv) {
 // level 'heavy' (ledakan) = banyak anggota; 'light' (peluru/melee) = kadang satu.
 export function gibRobot(rig, group, level, dirx, dirz, restY) {
     if (!rig) return;
+    exposeRig(group);
     group.updateMatrixWorld(true);
     const sy = group.scale.y || 1;
     let keys;
@@ -151,6 +153,7 @@ export function gibRobot(rig, group, level, dirx, dirz, restY) {
 
 // Jadikan mesh robot sebuah MAYAT: pose lemas, lalu toppling + memudar.
 export function spawnCorpse(group, rig, opts = {}) {
+    exposeRig(group);
     if (rig) {   // pose lemas mati (menimpa pose jalan/serang terakhir)
         if (rig.inner) rig.inner.position.y = 0;
         if (rig.thighL) rig.thighL.rotation.set(0.15, 0, 0);
@@ -164,7 +167,7 @@ export function spawnCorpse(group, rig, opts = {}) {
     // Kumpulkan material unik (per-instance) → dijadikan transparan utk fade.
     const mats = [], seen = new Set();
     group.traverse(o => {
-        if (!o.isMesh || !o.material) return;
+        if (!o.isMesh || !o.material || o.userData.rigBatch) return;
         const arr = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of arr) if (!seen.has(m)) { seen.add(m); m.transparent = true; mats.push(m); }
     });
@@ -193,10 +196,13 @@ export function spawnCorpse(group, rig, opts = {}) {
 // robot DIBAGI antar paruh — dikumpulkan unik, dispose SEKALI).
 export function bisectCorpse(group, rig, opts = {}) {
     if (!rig || !rig.inner) { spawnCorpse(group, rig, opts); return; }   // fallback aman
+    exposeRig(group);
     const inner = rig.inner;
     inner.position.set(0, 0, 0);      // netralkan bob/lunge/puntiran serangan terakhir
     inner.rotation.set(0, 0, 0);
 
+    const rb = group.userData.rigBatchRec;
+    if (rb) rb.mesh.frustumCulled = false;   // paruh atas terlempar jauh dari akar rig
     const CUT_Y = 6.35;               // bidang potong (ruang lokal rig — bebas skala kelas)
     const s = group.scale.y || 1;
     const topG = new THREE.Group();
@@ -239,7 +245,7 @@ export function bisectCorpse(group, rig, opts = {}) {
     // -> transparan utk fade, dispose SEKALI di akhir.
     const mats = [], seen = new Set();
     const collect = (g) => g.traverse(o => {
-        if (!o.isMesh || !o.material) return;
+        if (!o.isMesh || !o.material || o.userData.rigBatch) return;
         const arr = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of arr) if (!seen.has(m)) { seen.add(m); m.transparent = true; mats.push(m); }
     });
@@ -319,6 +325,7 @@ export function updateGore(dt) {
         }
         if (w.t >= w.dur) {
             for (const m of w.mats) m.dispose();   // material dibagi antar paruh — sudah unik, dispose sekali
+            releaseRigs(w.bot);
             scene.remove(w.top); scene.remove(w.bot);
             bisected.splice(i, 1);
         }
@@ -336,6 +343,7 @@ export function updateGore(dt) {
         }
         if (c.t >= c.dur) {
             for (const m of c.mats) m.dispose();
+            releaseRigs(c.group);
             scene.remove(c.group);
             corpses.splice(i, 1);
         }
@@ -415,9 +423,9 @@ export const goreDebug = () => ({
 });
 
 export function resetGore() {
-    for (const c of corpses) { for (const m of c.mats) m.dispose(); scene.remove(c.group); }
+    for (const c of corpses) { for (const m of c.mats) m.dispose(); releaseRigs(c.group); scene.remove(c.group); }
     corpses.length = 0;
-    for (const w of bisected) { for (const m of w.mats) m.dispose(); scene.remove(w.top); scene.remove(w.bot); }
+    for (const w of bisected) { for (const m of w.mats) m.dispose(); releaseRigs(w.bot); scene.remove(w.top); scene.remove(w.bot); }
     bisected.length = 0;
     for (const g of GIB_POOL) { g.life = 0; g.mesh.visible = false; g.mesh.material.opacity = 1; }
     for (const d of DECAL_POOL) { d.life = 0; d.mesh.visible = false; }

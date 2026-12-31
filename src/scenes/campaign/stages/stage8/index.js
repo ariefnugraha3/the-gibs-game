@@ -64,6 +64,8 @@ import {
     playLoopSFX, stopLoopSFX, playSFX, sfxTankMove, sfxHeli,
     sfxTankExplode, startBossMusic, stopMusic,
 } from '../../../../utils/sfx.js';
+import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
+import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 // `PLAYER_X` adalah PUSAT kamera arena, bukan lagi posisi player. Player bisa
 // maju/mundur sampai dekat tepi layar, jadi posisi hidupnya dibaca lewat
@@ -237,7 +239,8 @@ function buildRoadModule(index, M) {
                 box(g, M.steel, 1, 18, 1, x, 9, z);
         }
     }
-    roadRoot.add(g); roadModules.push(g);
+    const welded = mergeObjectInPlace(g);
+    roadRoot.add(welded); roadModules.push(welded);
 }
 
 function buildAirport(M) {
@@ -746,6 +749,7 @@ function spawnHauler(opts) {
 }
 
 function finishOpening(skipped = false) {
+    asciiClose(LEAVE_SEC);
     if (skipped) resetDialogue();
     cleanupCine(CFG.campaign.stage8.fadeSec); phase = 'highway';
     showStageMsg('SURVIVE THE CISUMDAWU PURSUIT', 5000);
@@ -759,6 +763,7 @@ function startOpening() {
     cine = { kind: 'opening', t: 0, fadeIn: true,
         dialogueStarted: false, fading: false, fadeT: 0 };
     cineCam.set(-135, 88, 92); setCineFocus(currentX + 12, currentZ, true);
+    asciiScript('toll', CFG.campaign.stage8.openingDialogueDelaySec);
     showCutsceneSkip(() => finishOpening(true));
 }
 
@@ -849,7 +854,9 @@ function updateCine(dt) {
             cine.dialogueStarted = true;
             queueDialogue('openingSystem'); queueDialogue('openingGibran'); queueDialogue('openingCommand');
         }
+        asciiFollow(dialogueCurrent);
         if (!cine.fading && cine.t >= C.openingMinSec && !dialogueCurrent && !dialogueQueue.length) {
+            if (asciiOn()) { finishOpening(false); return; }
             cine.fading = true; cine.fadeT = 0; setCineFade(1, C.fadeSec);
         }
         if (cine.fading && (cine.fadeT += dt) >= C.fadeSec) finishOpening(false);

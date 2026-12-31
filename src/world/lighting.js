@@ -3,6 +3,8 @@
 // per-lingkungan (outdoor/indoor) hanya menyentuh uniform — tanpa recompile.
 
 import { setQualityLightRef, renderer, viewCam } from '../core/renderer.js';
+import { gfxReady } from '../core/gfx.js';
+import { activeLook } from './looks.js';
 
 export let ambLight = null, hemiLight = null, dirLight = null, rimLight = null;
 
@@ -29,6 +31,61 @@ export function createBaseLights(scene) {
     rimLight = new THREE.DirectionalLight(0x5a76c8, 0.22);
     rimLight.position.set(300, 200, 350);
     scene.add(rimLight);
+
+    if (gfxReady()) for (let i = 0; i < poolSize; i++) {
+        const l = new THREE.PointLight(0xffffff, 0, 100, 2);
+        scene.add(l);
+        pool.push(l);
+    }
+}
+
+// KOLAM LAMPU: lampu stage hanya DATA (di layer tersembunyi). Yang benar-benar
+// dirender selalu `poolSize` lampu terdekat dari fokus kamera, jadi jumlah lampu
+// di shader sama di semua stage: satu set program, tanpa kompilasi per stage.
+const LAMP_LAYER = 29;
+const pool = [], fxLights = [];
+let poolSize = 8;
+export const setLightPoolSize = (n) => { if (!pool.length) poolSize = n; };
+export const registerFxLight = (l) => { fxLights.push(l); };
+const _lp = { v: null };
+const ranked = [];
+
+export function updateLightPool(fx, fz, out) {
+    if (!pool.length) return;
+    if (!_lp.v) _lp.v = new THREE.Vector3();
+    const look = activeLook();
+    ranked.length = 0;
+    for (const e of stageLights) {
+        const L = e.light;
+        if (e.key !== activeLightKey || !L.visible || L.intensity < 0.004) continue;
+        L.getWorldPosition(_lp.v);
+        const d = Math.hypot(_lp.v.x - fx, _lp.v.z - fz) - L.distance * 0.3;
+        ranked.push({ L, d, x: _lp.v.x, y: _lp.v.y, z: _lp.v.z });
+    }
+    ranked.sort((a, b) => a.d - b.d);
+    const cut = ranked.length > poolSize ? ranked[poolSize].d : Infinity;
+    if (out) out.length = 0;
+    for (let i = 0; i < poolSize; i++) {
+        const p = pool[i], r = ranked[i];
+        if (!r) { p.intensity = 0; continue; }
+        const fade = Math.min(1, Math.max(0, (cut - r.d) / 26));
+        p.position.set(r.x, r.y, r.z);
+        p.color.copy(r.L.color);
+        p.distance = r.L.distance || 160;
+        p.intensity = r.L.intensity * fade * look.lamp;
+        if (out && out.length < 5 && fade > 0) out.push({
+            x: r.x, y: r.y, z: r.z, r: p.color.r, g: p.color.g, b: p.color.b,
+            k: p.intensity * 0.5, range: Math.min(70, p.distance * 0.42) * look.volRange,
+        });
+    }
+    if (out) for (const L of fxLights) {
+        if (L.intensity < 0.02 || out.length >= 8) continue;
+        L.getWorldPosition(_lp.v);
+        out.push({
+            x: _lp.v.x, y: _lp.v.y, z: _lp.v.z, r: L.color.r, g: L.color.g, b: L.color.b,
+            k: L.intensity * 0.45, range: L.distance * 0.35,
+        });
+    }
 }
 
 // WARNA DASAR = persis nilai createBaseLights. Ditulis eksplisit supaya preset
@@ -97,6 +154,7 @@ let activeLightKey = null;
 
 export function registerStageLight(key, light) {
     stageLights.push({ key, light });
+    if (gfxReady()) light.layers.set(LAMP_LAYER);
     if (activeLightKey !== null) light.visible = (key === activeLightKey);
 }
 
@@ -112,6 +170,7 @@ export function setActiveStageLights(key) {
 // itu. Tanpa ini, hitch-nya pindah ke frame pertama tiap transisi stage.
 export function precompileStageLightSets(scene) {
     if (!renderer || !viewCam || !stageLights.length) return 0;
+    if (pool.length) { renderer.compile(scene, viewCam); return 1; }
     const restore = activeLightKey;
     const keys = [...new Set(stageLights.map(e => e.key))];
     for (const k of keys) {
@@ -127,6 +186,7 @@ const noopLightYield = async () => { };
 
 export async function precompileStageLightSetsProgressive(scene, afterStep = noopLightYield) {
     if (!renderer || !viewCam || !stageLights.length) return 0;
+    if (pool.length) { renderer.compile(scene, viewCam); return 1; }
     const restore = activeLightKey;
     const keys = [...new Set(stageLights.map(e => e.key))];
     let compiled = 0;
@@ -151,8 +211,26 @@ export const stageLightsDebug = () => ({
     keys: [...new Set(stageLights.map(e => e.key))],
 });
 
-// Kamera bayangan (ortho 640x640) digeser mengikuti player tiap frame
+export const activeStageLightsKey = () => activeLightKey;
+
+// Kamera bayangan mengikuti player, dikunci ke kisi texel supaya tepi bayangan
+// tidak berkedip saat kamera bergerak. Arah matahari datang dari looks.js.
+const SHADOW_HALF = 235;
 export function updateShadowFollow(camera) {
-    dirLight.position.set(camera.position.x - 220, 260, camera.position.z - 280);
-    dirLight.target.position.set(camera.position.x, 0, camera.position.z);
+    if (!pool.length) {
+        dirLight.position.set(camera.position.x - 220, 260, camera.position.z - 280);
+        dirLight.target.position.set(camera.position.x, 0, camera.position.z);
+        return;
+    }
+    const sd = activeLook().sunDir;
+    const c = dirLight.shadow.camera;
+    if (c.right !== SHADOW_HALF) {
+        c.left = -SHADOW_HALF; c.right = SHADOW_HALF; c.top = SHADOW_HALF; c.bottom = -SHADOW_HALF;
+        c.near = 20; c.far = 1000; c.updateProjectionMatrix();
+    }
+    const step = SHADOW_HALF * 2 / dirLight.shadow.mapSize.x * 4;
+    const x = Math.round(camera.position.x / step) * step, z = Math.round(camera.position.z / step) * step;
+    const y = Math.abs(camera.position.y) > 40 ? Math.round(camera.position.y / step) * step : 0;
+    dirLight.position.set(x + sd[0], y + sd[1], z + sd[2]);
+    dirLight.target.position.set(x, y, z);
 }

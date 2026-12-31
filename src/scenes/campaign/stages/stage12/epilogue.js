@@ -12,6 +12,7 @@ import { MENU_CREDITS } from '../../../menu.js';
 import { getSFXVolume, stopMusic } from '../../../../utils/sfx.js';
 import { resolveBlockers } from '../../../../utils/collision.js';
 import { S12_BOSS_CENTER, setStage12Sunrise } from './world.js';
+import { asciiCut, asciiDim, asciiDrop, asciiFeed, asciiStart, saySec } from '../../../../ascii/cine.js';
 
 export const S12_ARCHIVE = Object.freeze({ x: S12_BOSS_CENTER.x + 28, z: S12_BOSS_CENTER.z + 52 });
 export const S12_ARCHIVE_STAND = Object.freeze({ x: S12_ARCHIVE.x + 13, z: S12_ARCHIVE.z });
@@ -157,21 +158,28 @@ function enter(next) {
         player.vy = 0; player.onGround = true;
         hooks.say('archiveFound'); hooks.say('archiveChoice');
         shot(S12_ARCHIVE.x + 9, S12_ARCHIVE.z, 15, 52, 18, 58, true);
+        const L = CFG.dialogue.campaign.stage12.lines;
+        asciiStart('epilogue', ['open', 'send', 'dawn', 'quiet', 'relay'], saySec(L.archiveFound) + saySec(L.archiveChoice));
     } else if (next === 'transmit') {
         // Face the actual screen; fit both axes, including portrait windows.
         terminalShot(true);
         paint('TRANSMITTING', 0);
+        asciiCut('send', cfg().transmitSec);
     } else if (next === 'dawn') {
         sent = true; progress = 1; paint('ARCHIVE RELEASED', 1);
         hooks.say('archiveSent'); hooks.say('finalGibran');
         shot(S12_ARCHIVE_STAND.x, S12_ARCHIVE_STAND.z, 14, 120, 75, 150, true);
+        asciiCut('dawn', cfg().sunriseSec);
     } else if (next === 'title') {
         setAvatarRadioPose(false); paint('TRANSMITTER OFFLINE', 1);
+        asciiDim(0.4);
         card('JAKARTA / FIRST LIGHT', 'THE SIGNAL IS OURS.',
             'The signal has returned.\nNow the city must learn to listen to itself.');
     } else if (next === 'credits') {
         creditPage = -1; showCredits(0);
+        asciiCut('quiet', cfg().creditPageSec * Math.ceil(MENU_CREDITS.groups.length / 2));
     } else if (next === 'relay') {
+        asciiCut('relay', cfg().relaySec);
         card('CIVILIAN RECEIVER / ARCHIVE COPY CONFIRMED', 'UNKNOWN RELAY',
             'SIGNAL ORIGIN: OUTSIDE JAVA\n\nThank you for playing.\nFor carrying the signal all the way home.'); carrier();
     } else if (next === 'fade') {
@@ -214,7 +222,7 @@ export function updateStage12Epilogue(dt) {
         if (hooks.idle()) enter('transmit');
     } else if (state === 'transmit') {
         terminalShot();
-        progress = clamp(t / cfg().transmitSec); paint('TRANSMITTING', progress);
+        progress = clamp(t / cfg().transmitSec); asciiFeed('progress', progress); paint('TRANSMITTING', progress);
         setAvatarRadioPose(true, -Math.PI / 2, 'consoleWork', progress);
         if (progress >= 1) enter('dawn');
     } else if (state === 'dawn') {
@@ -243,6 +251,7 @@ export function finishStage12Epilogue() {
     cleanup(); done();
 }
 function cleanup() {
+    asciiDrop();
     window.removeEventListener('keydown', walkSkip);
     stopAmbience(); hideCutsceneSkip(); card(); objective();
     document.body.classList.remove('epilogue'); setAvatarRadioPose(false);

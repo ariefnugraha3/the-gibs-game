@@ -561,3 +561,21 @@ Smoke section **27** pins it: opacity comes from CFG, no other file keeps an occ
 `campaign/cutscenes/prologueArt.js` exports `ART_GRID` and `setPrologueArtProgress(progress)` in addition to the existing SVG/phase/alpha/reset/debug API. The grid owns character positions (one explicit x coordinate per non-space glyph), and each cell has only one glyph/ink owner. Nine cached, text-only SVG tableaux depict the chapter subjects with layered values and restrained accent lighting. No drawing primitives, raster assets or THREE objects are created.
 
 `prologue.js::syncArt` sends normalized chapter time to the art camera, including click advances. The camera moves all ink layers together; debug publishes progress, grid, font and cameraTransform. `css/style.css` scopes the existing local Courier Prime face to `Prologue ASCII`; this illustration-only exception leaves Gasalt UI and story text intact. Reduced-motion removes transforms and opacity transitions. Repeating glitch/scan/pulse keyframes are removed.
+
+### Graphics + ASCII modules (2026-12-31)
+
+| Module | Exports | Role |
+| --- | --- | --- |
+| `core/gfx.js` | `installGfx`, `gfxGlobals`, `gfxReady`, `setGfxLite`, `surfaceOf` | shared surface shader |
+| `core/postfx.js` | `PostFx`, `postFxSupported` | post chain (same interface as EffectComposer) |
+| `core/particles.js` | `initParticles`, `fxExplosion`, `fxSparks`, `fxGlow`, `fxPuff`, `fxFlame`, `tickParticles`, `tickMotes`, `resetParticles` | GPU particles |
+| `world/looks.js` | `LOOKS`, `lookFor`, `setLook`, `tickLook`, `activeLook` | look per stage light key |
+| `utils/rigBatch.js` | `batchRig`, `exposeRig`, `releaseRigs`, `canBatchRig`, `setRigCull` | one draw call per rig |
+| `utils/shapes.js`, `utils/meshKit.js`, `utils/foliage.js` | `taper`, `chamfer`; `hull`, `prism`, `lathe`, `tube`, `limb`, `weldJoints`; `crownGeometry`, `frondGeometry` | procedural geometry |
+| `entities/gibranModel.js` | `GibranModel`, `WEAPON_AT` | player body and base weapons |
+| `ascii/kit.js`, `ascii/stage.js`, `ascii/view.js` | `AsciiStage`, `AsciiView`, `asciiSupported`, `loadAsciiFont` | ASCII scene and renderer |
+| `ascii/cine.js` | `asciiScript`, `asciiStart`, `asciiCut`, `asciiFollow`, `asciiFeed`, `asciiClose`, `asciiDrop`, `asciiFrame`, `asciiOverlay`, `asciiReady` | cutscene player |
+| `ascii/solo.js` | `soloShow`, `soloClose`, `soloCanvas` | canvas for menu and prologue |
+| `ascii/{prologue,survival,campaign,epilogue,menu}Set(s).js` | scene classes | the pictures |
+
+`animate()` order: `asciiFrame(dtReal)` runs before the world render and returns true when the letters cover it completely (the world is then not drawn); `asciiOverlay()` runs after it for the falling letters.

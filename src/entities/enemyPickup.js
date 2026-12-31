@@ -4,6 +4,7 @@
 
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from './vehicleWreck.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 // Carrier juga harus muat di lajur 2,5 m. Sedikit lebih lebar dari GRD LTV-45
 // untuk ruang tiga rider, tetapi masih menyisakan clearance terhadap marka.
@@ -96,6 +97,7 @@ export function buildEnemyPickupMesh(scale = 7) {
     };
     group.userData.enemyPickup = pickup;
     resetEnemyPickupVisual(pickup);
+    batchRig(group, { key: 'enemy-pickup', margin: 1.6 });
     return pickup;
 }
 

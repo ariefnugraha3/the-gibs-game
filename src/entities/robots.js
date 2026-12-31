@@ -19,6 +19,8 @@ import { spawnDrop } from './drops.js';
 import { startPlayerDeath, isPlayerDying } from '../core/game.js';
 import { addHitStop } from '../core/timeScale.js';   // HIT-STOP saat cakar mendarat
 import { PAL } from '../world/palette.js';           // token warna "GIBS 2045" (rangka mesin)
+import { batchRig, releaseRigs, exposeRig } from '../utils/rigBatch.js';
+import { taper, chamfer, box, tube } from '../utils/shapes.js';
 
 // Ceritanya: tentara mesin pemberontak yang menyerbu Jakarta. Dibangun
 // prosedural dari primitif murah (silinder + elipsoid + kotak, tanpa file
@@ -88,52 +90,67 @@ export function reachForScale(scl, base = 1) {
 // (tintRobot & applyClassTint DIHAPUS 2026-07-12 — warna kini DIBANGUN langsung
 // per kelas di buildRobotMesh lewat CLASS_LOOK; boss juga lewat jalur yang sama.)
 
-// Elipsoid (sphere di-skala) — bentuk membulat murah untuk kepala/sendi/telapak.
-// geo.scale membakukan skala ke vertex (tetap satu geometri berbagi antar instance).
-function ellipGeo(r, sx, sy, sz, ws = 8, hs = 6) {
-    const g = new THREE.SphereGeometry(r, ws, hs);
-    g.scale(sx, sy, sz);
-    return g;
-}
 // Geometri bersama suku cadang MESIN (dipakai ulang antar instance; JANGAN
 // di-dispose saat robot mati — hanya materialnya yang per-instance).
-// OVERHAUL 2026-07-12: tubuh manusia diganti RANGKA ROBOT (pelat armor, sendi
-// bola, piston, visor & inti daya emisif). Pivot rig & tinggi TIDAK berubah
-// (animateRobotRig byte-identik; gore.js membaca pivot yang sama). Hit-test
-// tetap horizontal CFG.bodyHitRadius.
+// Rig digabung jadi satu draw call oleh batchRig, jadi jumlah bagian bebas.
+// Tinggi pivot tidak berubah: panggul 5.7, bahu 9.6, kepala 10.3.
 const RG = {
-    // Torso rangka (silinder meruncing dipipihkan) + pelat dada armor + panggul
-    torso: (() => { const g = new THREE.CylinderGeometry(1.5, 1.0, 4.4, 10, 1); g.scale(1, 1, 0.68); return g; })(),
-    chest: ellipGeo(1.32, 1.42, 0.95, 0.6, 10, 6),        // pelat dada (warna kelas)
-    pelvis: ellipGeo(0.92, 1.32, 0.6, 0.95, 8, 5),        // blok panggul
-    core: ellipGeo(0.4, 1.0, 1.3, 0.7, 8, 5),             // inti daya emisif (dada)
-    pack: new THREE.BoxGeometry(1.85, 2.3, 0.95),          // ransel daya punggung
-    shoulders: ellipGeo(1.0, 2.05, 0.66, 0.92, 10, 6),    // yoke bahu
-    pad: ellipGeo(0.7, 1.05, 0.8, 1.0, 8, 5),             // bantalan bahu (anak pivot lengan)
-    neck: new THREE.CylinderGeometry(0.34, 0.46, 0.9, 8),
-    // Kepala: tabung + tutup membulat + celah visor emisif + antena (penembak)
-    head: (() => { const g = new THREE.CylinderGeometry(0.95, 1.05, 1.8, 10, 1); g.scale(1, 1, 0.9); return g; })(),
-    crown: ellipGeo(1.0, 0.98, 0.55, 0.9, 10, 5),
-    visor: new THREE.BoxGeometry(1.5, 0.42, 0.5),
-    antenna: new THREE.CylinderGeometry(0.06, 0.06, 1.4, 5),
-    antennaTip: ellipGeo(0.16, 1, 1, 1, 6, 4),
-    // Lengan: aktuator silinder + siku bola; ujung = CAKAR (melee) / SENAPAN (ranged)
-    arm: new THREE.CylinderGeometry(0.46, 0.36, 3.7, 8),
-    elbow: ellipGeo(0.5, 1, 1, 1, 7, 5),
-    claw: new THREE.ConeGeometry(0.52, 1.35, 6),
-    // SENAPAN robot penembak (2026-07-12 — dipegang di tangan kanan, bukan
-    // "meriam lengan" samar): receiver + laras + moncong + magasin + popor
-    gunBody: new THREE.BoxGeometry(0.46, 0.66, 2.4),
-    gun: new THREE.CylinderGeometry(0.14, 0.14, 1.9, 8),         // laras
-    gunMuzzle: new THREE.CylinderGeometry(0.24, 0.24, 0.45, 8),  // moncong laras
-    gunMag: new THREE.BoxGeometry(0.26, 0.85, 0.5),
-    gunStock: new THREE.BoxGeometry(0.38, 0.55, 1.0),
-    // Kaki: paha/betis silinder + sendi pinggul bola + pelindung lutut + telapak
-    thigh: new THREE.CylinderGeometry(0.64, 0.5, 3.0, 8),
-    hipBall: ellipGeo(0.62, 1, 1, 1, 7, 5),
-    kneePad: ellipGeo(0.56, 1.0, 0.85, 1.0, 7, 5),
-    shin: new THREE.CylinderGeometry(0.42, 0.58, 2.7, 8),
-    foot: ellipGeo(0.62, 1.1, 0.55, 1.85, 7, 5),
+    torso: taper(2.0, 1.45, 3.25, 1.95, 2.9),
+    abdomen: tube(0.86, 0.95, 0.5, 8),
+    rib: box(2.35, 0.2, 1.72),
+    pec: taper(1.35, 0.5, 1.5, 0.34, 1.5, 0, -0.16),
+    sternum: box(0.34, 1.7, 0.3),
+    core: tube(0.42, 0.42, 0.3, 10),
+    coreRim: tube(0.62, 0.7, 0.24, 10),
+    collar: taper(2.3, 1.7, 1.3, 1.3, 0.6),
+    pelvis: taper(1.5, 1.15, 2.2, 1.5, 0.95),
+    loin: taper(0.55, 0.22, 1.05, 0.34, 1.3),
+    hipPlate: taper(0.3, 0.95, 0.42, 1.25, 1.25),
+    pack: chamfer(2.1, 2.5, 1.05, 0.28),
+    vent: box(1.25, 0.14, 0.12),
+    pipe: tube(0.2, 0.26, 1.9, 7),
+    pipeTip: tube(0.15, 0.15, 0.14, 7),
+    spine: box(0.5, 0.34, 0.4),
+    neck: tube(0.42, 0.55, 0.9, 8),
+    skull: chamfer(1.7, 1.45, 1.75, 0.38, 0.88),
+    jaw: taper(0.85, 0.9, 1.35, 1.2, 0.62, 0, -0.1),
+    brow: taper(1.8, 1.2, 1.35, 1.1, 0.5, 0, -0.35),
+    crest: taper(0.3, 1.9, 0.16, 1.1, 0.55, 0, -0.35),
+    visor: box(1.42, 0.3, 0.3),
+    ear: tube(0.38, 0.38, 0.24, 8),
+    antenna: tube(0.05, 0.07, 1.5, 5),
+    antennaTip: box(0.2, 0.26, 0.2),
+    pad: taper(1.65, 1.95, 1.05, 1.35, 0.95, -0.12, 0),
+    padTrim: box(1.72, 0.18, 2.02),
+    padSpike: new THREE.ConeGeometry(0.24, 1.0, 5),
+    padLight: box(0.5, 0.1, 0.16),
+    shoulder: tube(0.6, 0.6, 1.0, 8),
+    arm: tube(0.4, 0.34, 1.5, 7),
+    elbow: tube(0.42, 0.42, 0.95, 8),
+    fore: chamfer(0.98, 1.75, 1.05, 0.2, 1.12),
+    foreRib: box(1.12, 0.16, 1.14),
+    wrist: tube(0.3, 0.34, 0.5, 7),
+    palm: box(0.72, 0.5, 0.62),
+    claw: new THREE.ConeGeometry(0.19, 1.5, 5),
+    gunBody: chamfer(0.52, 2.5, 0.76, 0.12),
+    gun: tube(0.13, 0.13, 1.9, 8),
+    gunShroud: tube(0.23, 0.23, 1.15, 6),
+    gunMuzzle: tube(0.26, 0.2, 0.5, 8),
+    gunMag: taper(0.24, 0.42, 0.28, 0.56, 0.95),
+    gunStock: taper(0.3, 0.9, 0.38, 0.7, 0.62),
+    gunSight: box(0.16, 0.26, 0.7),
+    gunCell: box(0.58, 0.16, 0.7),
+    hipBall: tube(0.58, 0.58, 0.95, 8),
+    thigh: taper(0.92, 0.98, 1.22, 1.32, 2.35),
+    thighBar: tube(0.14, 0.14, 2.1, 5),
+    kneeHub: tube(0.44, 0.44, 1.12, 8),
+    kneePad: taper(0.72, 0.42, 0.96, 0.3, 1.0, 0, -0.12),
+    shin: taper(0.66, 0.72, 0.98, 1.12, 2.1),
+    calf: tube(0.3, 0.24, 1.7, 6),
+    greave: taper(0.52, 0.2, 0.8, 0.26, 1.7),
+    foot: taper(1.18, 1.75, 0.8, 1.0, 0.56, 0, -0.18),
+    toe: taper(0.46, 0.85, 0.38, 0.45, 0.42, 0, -0.16),
+    heel: taper(0.6, 0.6, 0.45, 0.4, 0.5, 0, 0.1),
 };
 
 // Bangun 1 robot per KELAS ('C'|'B'|'A'|'boss'). Material dibuat per-instance
@@ -141,7 +158,7 @@ const RG = {
 // Rig pivot pinggul/lutut/bahu/kepala digerakkan animateRobotRig; menghadap +Z
 // (di-lookAt ke player oleh AI), kaki di y=0. Penembak (B/A) diberi LENGAN
 // MERIAM kanan + antena; melee (C/boss) bertangan cakar.
-export function buildRobotMesh(cls = 'C') {
+export function buildRobotMesh(cls = 'C', raw = false) {
     const L = CLASS_LOOK[cls] || CLASS_LOOK.C;
     const mat = (hex) => new THREE.MeshLambertMaterial({
         color: new THREE.Color(hex).offsetHSL(0, 0, rand(-0.045, 0.035))   // aus/kusam, tiap unit beda
@@ -174,41 +191,70 @@ export function buildRobotMesh(cls = 'C') {
         return b;
     };
 
-    // Torso rangka + pelat dada armor + panggul + inti daya menyala + ransel daya
-    mk(RG.torso, metal, 0, 7.9, 0, inner);
-    mk(RG.chest, armor, 0, 8.55, 0.42, inner, false);
-    mk(RG.pelvis, joint, 0, 5.6, 0, inner, false);
-    mk(RG.core, glow, 0, 7.35, 1.0, inner, false);
-    mk(RG.pack, dark, 0, 8.2, -1.28, inner, false);
-    mk(RG.shoulders, joint, 0, 9.75, 0, inner, false);
-    mk(RG.neck, dark, 0, 10.0, 0, inner, false);
+    const ranged = cls === 'B' || cls === 'A', heavy = cls === 'A' || cls === 'boss';
+    const rx = (m, a) => { m.rotation.x = a; return m; };
+    const rz = (m, a) => { m.rotation.z = a; return m; };
 
-    // Kepala: tabung sensor + tutup armor + CELAH VISOR menyala (identitas kelas)
+    // Badan bawah (y < 6.3 tinggal di paruh bawah saat terbelah pedang)
+    mk(RG.pelvis, metal, 0, 5.75, 0, inner);
+    rx(mk(RG.loin, armor, 0, 5.2, 0.78, inner, false), -0.12);
+    for (const sx of [-1, 1]) rz(mk(RG.hipPlate, armor, sx * 1.42, 5.55, 0, inner, false), sx * 0.2);
+    // Perut beruas + torso + pelat dada + inti daya
+    mk(RG.abdomen, joint, 0, 6.42, 0, inner, false);
+    mk(RG.abdomen, dark, 0, 6.88, 0, inner, false);
+    mk(RG.torso, metal, 0, 8.45, 0, inner);
+    mk(RG.rib, joint, 0, 7.45, 0, inner, false);
+    for (const sx of [-1, 1]) rx(mk(RG.pec, armor, sx * 0.86, 8.85, 1.0, inner, false), -0.1);
+    mk(RG.sternum, dark, 0, 8.3, 1.02, inner, false);
+    rx(mk(RG.coreRim, dark, 0, 7.72, 1.0, inner, false), Math.PI / 2);
+    rx(mk(RG.core, glow, 0, 7.72, 1.12, inner, false), Math.PI / 2);
+    mk(RG.collar, armor, 0, 10.0, -0.05, inner, false);
+    mk(RG.neck, dark, 0, 10.35, 0, inner, false);
+    // Punggung: ransel daya berventilasi — sisi yang paling sering dilihat kamera
+    mk(RG.pack, dark, 0, 8.65, -1.42, inner);
+    mk(RG.rib, armor, 0, 9.82, -1.42, inner, false).scale.set(0.8, 1.2, 0.52);
+    for (let i = 0; i < 3; i++) mk(RG.vent, glow, 0, 8.05 + i * 0.5, -1.97, inner, false);
+    for (let i = 0; i < 3; i++) mk(RG.spine, joint, 0, 6.6 + i * 0.42, -0.98, inner, false);
+    if (heavy) for (const sx of [-1, 1]) {
+        rx(mk(RG.pipe, metal, sx * 0.78, 10.3, -1.75, inner, false), -0.28);
+        rx(mk(RG.pipeTip, glow, sx * 0.78, 11.22, -2.02, inner, false), -0.28);
+    }
+
+    // Kepala: helm bersudut + rahang + celah visor menyala
     const headG = new THREE.Group();
     headG.position.set(0, 10.3, 0);
     inner.add(headG);
-    mk(RG.head, metal, 0, 1.15, 0, headG);
-    mk(RG.crown, armor, 0, 2.05, 0, headG, false);
-    mk(RG.visor, eye, 0, 1.3, 0.82, headG, false);   // MATA merah
-    if (cls === 'B' || cls === 'A') {   // antena penembak (penanda kelas ranged)
-        mk(RG.antenna, dark, 0.72, 2.7, -0.2, headG, false);
-        mk(RG.antennaTip, eye, 0.72, 3.4, -0.2, headG, false);   // ujung antena merah
+    mk(RG.skull, metal, 0, 1.25, 0, headG);
+    rx(mk(RG.brow, armor, 0, 2.02, 0.08, headG, false), 0.1);
+    mk(RG.jaw, dark, 0, 0.5, 0.3, headG, false);
+    mk(RG.visor, eye, 0, 1.36, 0.82, headG, false);
+    for (const sx of [-1, 1]) rz(mk(RG.ear, joint, sx * 0.9, 1.2, -0.05, headG, false), Math.PI / 2);
+    if (heavy) mk(RG.crest, armor, 0, 2.45, -0.1, headG, false);
+    if (ranged) {   // antena penembak (penanda kelas ranged)
+        mk(RG.antenna, dark, 0.92, 2.5, -0.35, headG, false);
+        mk(RG.antennaTip, eye, 0.92, 3.3, -0.35, headG, false);
     }
 
     // Kaki: pivot pinggul -> paha; pivot lutut -> betis + pelindung lutut + telapak
     const mkLeg = (sx) => {
         const hip = new THREE.Group(); hip.position.set(sx, 5.7, 0); inner.add(hip);
-        mk(RG.hipBall, joint, 0, 0, 0, hip, false);
-        mk(RG.thigh, armor, 0, -1.5, 0, hip);
+        rz(mk(RG.hipBall, joint, 0, 0, 0, hip, false), Math.PI / 2);
+        mk(RG.thigh, armor, 0, -1.5, 0.05, hip);
+        rx(mk(RG.thighBar, metal, sx * 0.62, -1.6, -0.35, hip, false), 0.12);
         const knee = new THREE.Group(); knee.position.set(0, -3.0, 0); hip.add(knee);
-        mk(RG.kneePad, joint, 0, 0.12, 0.28, knee, false);
-        mk(RG.shin, metal, 0, -1.35, 0, knee);
+        rz(mk(RG.kneeHub, joint, 0, 0, 0, knee, false), Math.PI / 2);
+        rx(mk(RG.kneePad, armor, 0, 0.12, 0.58, knee, false), -0.16);
+        mk(RG.shin, metal, 0, -1.35, 0.02, knee);
+        mk(RG.greave, armor, 0, -1.25, 0.56, knee, false);
+        mk(RG.calf, joint, 0, -1.3, -0.5, knee, false);
         // PIVOT PERGELANGAN (2026-07-28): telapak dulu mesh langsung di betis =
         // kaku seperti bidak catur. Kini ia anak grup `ankle` di titik yang SAMA
         // (geometri dunia identik saat rotasi 0) sehingga telapak bisa MENJEJAK
         // saat menolak & MENDATAR saat mendarat.
         const ankle = new THREE.Group(); ankle.position.set(0, -2.5, 0); knee.add(ankle);
-        mk(RG.foot, dark, 0, 0, 0.5, ankle, false);
+        mk(RG.foot, dark, 0, -0.04, 0.3, ankle, false);
+        for (const t of [-0.32, 0.32]) mk(RG.toe, joint, t, -0.1, 1.42, ankle, false);
+        mk(RG.heel, joint, 0, -0.06, -0.72, ankle, false);
         return { hip, knee, ankle };
     };
     const legL = mkLeg(-1.0), legR = mkLeg(1.0);
@@ -221,9 +267,17 @@ export function buildRobotMesh(cls = 'C') {
     // 2026-07-12). Lengan tanpa senapan = tangan cakar.
     const mkArm = (sx, gunArm) => {
         const sh = new THREE.Group(); sh.position.set(sx, 9.6, 0); inner.add(sh);
-        mk(RG.pad, armor, 0, 0.18, 0, sh, false);
-        mk(RG.arm, metal, 0, -1.95, 0, sh);
-        mk(RG.elbow, joint, 0, -2.05, 0, sh, false);
+        const sd = Math.sign(sx);
+        rz(mk(RG.pad, armor, sd * 0.28, 0.42, 0, sh), -sd * 0.16);
+        rz(mk(RG.padTrim, joint, sd * 0.3, -0.06, 0, sh, false), -sd * 0.16);
+        rz(mk(RG.padLight, glow, sd * 0.42, 0.9, -0.42, sh, false), -sd * 0.16);
+        if (!ranged) rz(mk(RG.padSpike, dark, sd * 0.72, 1.05, 0.1, sh, false), -sd * 0.55);
+        rz(mk(RG.shoulder, joint, 0, 0, 0, sh, false), Math.PI / 2);
+        mk(RG.arm, metal, 0, -1.0, 0, sh);
+        rz(mk(RG.elbow, joint, 0, -1.85, 0, sh, false), Math.PI / 2);
+        mk(RG.fore, armor, 0, -2.85, 0, sh);
+        mk(RG.foreRib, dark, 0, -3.3, 0, sh, false);
+        mk(RG.wrist, joint, 0, -3.85, 0, sh, false);
         let mz = null, gunG = null;
         if (gunArm) {
             // Grup senapan di "tangan": +Z lokal grup = arah -Y lengan (menjulur)
@@ -231,23 +285,32 @@ export function buildRobotMesh(cls = 'C') {
             gunG.position.set(0, GUN_IDLE_Y, 0.1);
             gunG.rotation.x = GUN_IDLE_RX;
             sh.add(gunG);
-            mk(RG.gunBody, dark, 0, 0.05, 0.4, gunG, false);
-            mk(RG.gun, dark, 0, 0.12, 2.4, gunG, false).rotation.x = Math.PI / 2;   // laras (silinder sb-Y -> rebah sb-Z)
-            mk(RG.gunMuzzle, joint, 0, 0.12, 3.4, gunG, false).rotation.x = Math.PI / 2;
-            mk(RG.gunMag, armor, 0, -0.6, 0.55, gunG, false).rotation.x = 0.2;
-            mk(RG.gunStock, dark, 0, -0.05, -1.05, gunG, false);
+            const H = Math.PI / 2;
+            rx(mk(RG.gunBody, dark, 0, 0.05, 0.4, gunG, false), H);
+            rx(mk(RG.gunShroud, metal, 0, 0.12, 2.0, gunG, false), H);
+            rx(mk(RG.gun, dark, 0, 0.12, 2.4, gunG, false), H);
+            rx(mk(RG.gunMuzzle, joint, 0, 0.12, 3.4, gunG, false), H);
+            rx(mk(RG.gunMag, armor, 0, -0.68, 0.55, gunG, false), 0.2);
+            mk(RG.gunStock, dark, 0, -0.05, -1.15, gunG, false);
+            mk(RG.gunSight, joint, 0, 0.55, 0.5, gunG, false);
+            mk(RG.gunCell, glow, 0, 0.16, -0.25, gunG, false);
             mz = new THREE.Object3D();
             mz.position.set(0, 0.12, 3.7);   // ujung laras = titik spawn peluru musuh
             gunG.add(mz);
         } else {
-            mk(RG.claw, dark, 0, -4.4, 0, sh, false).rotation.x = Math.PI;   // ujung cakar menghadap bawah
+            mk(RG.palm, metal, 0, -4.15, 0, sh, false);
+            for (const [cx, cz, ax, az] of [[-0.26, 0.2, -0.22, -0.16], [0.26, 0.2, -0.22, 0.16], [0, -0.24, 0.34, 0]]) {
+                const c = mk(RG.claw, dark, cx, -4.95, cz, sh, false);
+                c.rotation.set(Math.PI + ax, 0, az);
+            }
         }
         return { sh, mz, gun: gunG };
     };
-    const isRanged = cls === 'B' || cls === 'A';
+    const isRanged = ranged;
     const dual = cls === 'A';   // kelas A: dua senapan
     const aL = mkArm(-2.05, dual), aR = mkArm(2.05, isRanged);
     const armL = aL.sh, armR = aR.sh;
+    if (!raw) batchRig(group, { key: 'robot-' + cls, margin: 1.5, rigid: true, ghost: true });
 
     return {
         group,
@@ -686,8 +749,10 @@ function animateRobotIdle(z, r, dt) {
 // geometri RG dibagi antar robot -> JANGAN di-dispose). Tetap tangani material
 // ARRAY (jaga-jaga bila ada bagian multi-material di masa depan).
 export function disposeRobot(z) {
+    exposeRig(z.mesh);
+    releaseRigs(z.mesh);
     z.mesh.traverse(o => {
-        if (!o.isMesh || !o.material) return;
+        if (!o.isMesh || !o.material || o.userData.rigBatch) return;
         if (Array.isArray(o.material)) o.material.forEach(m => m.dispose && m.dispose());
         else if (o.material.dispose) o.material.dispose();
     });

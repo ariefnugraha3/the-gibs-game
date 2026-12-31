@@ -49,6 +49,7 @@ import {
     bulletBlocked, blastBlocked, cineCam,
 } from './runtime.js';
 import { departureScene } from '../../cutscenes/stage5/departure.js';
+import { LEAVE_SEC, asciiClose, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 let repairInstalled = 0, repairArmed = true, hackArmed = true, hackCd = 0;
 let discovered = false, platformUnlocked = false, depotAwake = false, flybySent = false;
@@ -131,6 +132,7 @@ function placeBarrels() {
 }
 
 function finishOpening() {
+    asciiClose(LEAVE_SEC);
     cleanupCine(CFG.campaign.stage5.fadeSec); setPhase('clearDepot');
     showStageMsg('SECURE THE STATION — FIND THE C1 ACCESS COMPUTER', 4200);
 }
@@ -145,6 +147,7 @@ function startOpening() {
     showCutsceneSkip(finishOpening);
     const hall = cellPos(15, 31);
     setCineFocus(hall.x, hall.z, true);
+    asciiScript('depot', CFG.campaign.stage5.openingDialogueDelaySec);
 }
 
 function updateOpeningCine(dt) {
@@ -159,6 +162,7 @@ function updateOpeningCine(dt) {
         queueDialogue('opening');
     }
     if (!cine.fading && cine.dialogueStarted && cine.t >= C.openingMinSec && dialogueIdle()) {
+        if (asciiOn()) { finishOpening(); return; }
         cine.fading = true; cine.fadeT = 0; setCineFade(1, C.fadeSec);
     }
     if (cine.fading && (cine.fadeT += dt) >= C.fadeSec) finishOpening();

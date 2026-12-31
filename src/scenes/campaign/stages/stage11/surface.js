@@ -52,12 +52,13 @@ import {
 } from './weaponVehicles.js';
 import {
     phase, complete, setStage11Phase, enterStage11Sub,
-    queueStage11Dialogue, stage11DialogueIdle, clearStage11DialogueQueue,
+    queueStage11Dialogue, stage11DialogueIdle, stage11DialogueLine, clearStage11DialogueQueue,
 } from './runtime.js';
 import { rootScene } from './root.js';
 import {
     STAGE11_CHAPTER_CAMERA, stage11ChapterScreenDirection,
 } from './chapterCamera.js';
+import { LEAVE_SEC, asciiClose, asciiFollow, asciiOn, asciiScript } from '../../../../ascii/cine.js';
 
 const cineCam = { ...STAGE11_CHAPTER_CAMERA };
 const cityCam = { ...STAGE11_CHAPTER_CAMERA };
@@ -276,6 +277,7 @@ function cleanupOpening() {
 }
 function finishOpening(skipped = false) {
     if (skipped) clearStage11DialogueQueue();
+    asciiClose(LEAVE_SEC);
     cleanupOpening(); setStage11Phase('cityAdvance');
     showStageMsg('FIGHT UP THE BOULEVARDS — REACH THE ENEMY HEADQUARTERS', 4600);
 }
@@ -285,6 +287,7 @@ function startOpening() {
     cine = { t: 0, dialogue: false };
     cineCam.x = 210; cineCam.y = 268; cineCam.z = 210;
     setCineFocus(S11_CITY_ROUNDABOUTS[0].x, S11_CITY_ROUNDABOUTS[0].z, true);
+    asciiScript('ikn');
     showCutsceneSkip(() => finishOpening(true));
 }
 function updateOpening(dt) {
@@ -293,6 +296,7 @@ function updateOpening(dt) {
         cine.dialogue = true; queueStage11Dialogue('surfaceReveal');
         queueStage11Dialogue('rootBelow');
     }
+    asciiFollow(stage11DialogueLine());
     if (cine.t >= CFG.campaign.stage11.openingMinSec && stage11DialogueIdle())
         finishOpening(false);
 }
@@ -384,7 +388,7 @@ export const surfaceScene = {
     },
     robotAI(bot, dt, step) {
         // A robot still being printed is posed by the fabricator, not the AI.
-        if (bot.machineBirth) {
+        if (bot.machineBirth || asciiOn()) {
             bot.state = 'idle'; bot.moving = false; bot.aiming = false; return {};
         }
         const mounted = stage11WeaponVehicleRobotAI(bot);

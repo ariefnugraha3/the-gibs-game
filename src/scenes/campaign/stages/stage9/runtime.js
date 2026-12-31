@@ -147,6 +147,7 @@ export function resetStage9Dialogue() {
     hideStageRadioDialogue();
 }
 
+export const stage9DialogueLine = () => dialogueCurrent;
 export const stage9DialogueIdle = () => !dialogueCurrent && !dialogueQueue.length;
 
 // Robot Chapter 1 dan 2 memakai aktivasi frustum: mereka sudah ada di dunia,

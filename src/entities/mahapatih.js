@@ -22,6 +22,7 @@ import { mergeObjectInPlace } from '../utils/meshBatch.js';
 import {
     playSFX, stopLoopSFX, sfxMeleeSwing, sfxMeleeHit, sfxTankIncoming, sfxTankMG, sfxTankMortar, sfxTankBlast, sfxTankExplode,
 } from '../utils/sfx.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const tmp = new THREE.Vector3();
@@ -389,6 +390,8 @@ export function buildMahapatihMesh(scale = 1) {
         },
         torso: { spanX: 19, depthZ: 12 },
     };
+    batchRig(siege, { cull: false });
+    batchRig(group, { cull: false });
     return {
         group, siege, shellL, shellR, hull, hullL, hullR,
         wheels, turret, turretMuzzle, muzzleFlash, siegeMortar, combatMortar, aura, phaseRing, slashTrails,

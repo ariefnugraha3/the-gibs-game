@@ -18,6 +18,7 @@ import { scene } from '../core/renderer.js';
 import { bullets, player, recordLootBoxDestroyed } from '../core/state.js';
 import { rand, segPointDist2 } from '../utils/math.js';
 import { PAL } from '../world/palette.js';
+import { batchRig, releaseRigs } from '../utils/rigBatch.js';
 import { playSFX, sfxMelee } from '../utils/sfx.js';
 import { spawnGroundPuff } from './effects.js';                     // call-time (circular aman)
 import { spawnGibs } from './gore.js';                              // call-time
@@ -71,7 +72,7 @@ const CM = {
 // Penanda amber yang BERDENYUT (cincin sasaran + beacon) — Basic toneMapped:false
 // = ikut bloom; opasitasnya dianimasikan updateCrates. Material BERSAMA antar
 // peti (satu tulisan per frame, semurah beacon barel).
-const MARK_MAT = new THREE.MeshBasicMaterial({ color: PAL.amber, transparent: true, opacity: 0.9, toneMapped: false });
+const MARK_MAT = new THREE.MeshBasicMaterial({ color: PAL.amber, opacity: 0.9, toneMapped: false });
 
 // Peti low-poly (19 mesh): inti gelap + 3 bilah kayu bercelah + strip bahaya +
 // 4 tiang sudut baja + pelat tutup + 2 chevron + cincin sasaran + titik tengah +
@@ -111,6 +112,7 @@ export function buildCrateMesh() {
     const beacon = add(CG.beacon, MARK_MAT, 0, CH + 3.4, 0, 0, false);
 
     g.userData.lid = lid; g.userData.ring = ring; g.userData.beacon = beacon;
+    batchRig(g, { key: 'crate', margin: 1.15 });
     return g;
 }
 
@@ -214,6 +216,7 @@ export function breakCrate(cr) {
     spawnGibs(cr.x, cr.y, cr.z, 8, rand(-1, 1), rand(-1, 1), 1.3, PAL.wood, (cr.groundY || 0) + 0.3, 0x2a1c10);
     spawnGroundPuff(cr.x, cr.z, 0x9a7a4a, 8, (cr.groundY || 0) + 0.6);
     playSFX(sfxMelee, 0.55);
+    releaseRigs(cr.mesh);
     scene.remove(cr.mesh);
     return rollCrateLoot(cr.x, cr.z);
 }
@@ -282,7 +285,7 @@ export function resolveCrateBlock(pos, r) {
 
 // Buang semua peti (resetGame + enter() tiap stage sebelum menaruh peti baru).
 export function resetCrates() {
-    for (const cr of crates) scene.remove(cr.mesh);
+    for (const cr of crates) { releaseRigs(cr.mesh); scene.remove(cr.mesh); }
     crates.length = 0;
 }
 

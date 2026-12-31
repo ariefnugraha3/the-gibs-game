@@ -65,6 +65,7 @@ import {
 } from '../../../utils/sfx.js';
 import { PARK, FENCE_H, ensureParkWorld, resolveObstacles } from '../world.js';
 import { survivalScene } from '../index.js';
+import { asciiClose, asciiCut, asciiStart } from '../../../ascii/cine.js';
 
 // ===== PANGGUNG (koordinat dunia taman: x ±620, z ±340, Monas di origin) =====
 // Player berlari masuk menyusuri JALAN SILANG (diagonal taman) dari sudut jauh
@@ -322,6 +323,19 @@ export function beginSurvivalIntro() {
     // updateMode (bug fix yang sama dengan intro campaign 2026-07-20).
     cine = { phase: 'city', t: 0, u: 0, live: false, caption: null, turnK: 0 };
     stepT = 0.1; marchT = 0;
+    asciiStart('survival', Object.keys(ASCII_SHOTS), shotSec('city'));
+}
+
+// gambar ascii untuk tiap babak; "settle" membuka dunia taman lagi
+const ASCII_SHOTS = {
+    city: ['city'], flee: ['flee', 'pursuit'], horde: ['horde'], refuge: ['refuge', 'arrive'], stand: ['turn', 'stand', 'settle'],
+};
+const shotSec = (shot) => ASCII_SHOTS[shot].reduce((n, p) => n + CFG.survival.intro[p + 'Sec'], 0);
+function followAscii() {
+    if (!cine) return;
+    const shot = Object.keys(ASCII_SHOTS).find(s => ASCII_SHOTS[s].includes(cine.phase));
+    asciiCut(shot, shotSec(shot));
+    if (cine.phase === 'settle') asciiClose(CFG.survival.intro.settleSec * 0.8);
 }
 
 // SKIP (tombol kanan-bawah / SPACE): finish aman dipanggil dari fase mana pun.
@@ -637,6 +651,7 @@ export const survivalIntroScene = {
             duckMusic(1 - e);                              // musik SURUT, tidak terpotong kasar
             if (k >= 1) finishSurvivalIntro();
         }
+        followAscii();
     },
 
     // Hook gameplay = no-op (tak ada gameplay selama cutscene)

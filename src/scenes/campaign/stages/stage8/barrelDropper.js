@@ -94,6 +94,7 @@ import { explodeAt, spawnGroundPuff } from '../../../../entities/effects.js';
 import { spawnGibs } from '../../../../entities/gore.js';
 import { shatterVehicle, restoreVehicle, vehicleWreckDebug } from '../../../../entities/vehicleWreck.js';
 import { sfxTankExplode } from '../../../../utils/sfx.js';
+import { batchRig } from '../../../../utils/rigBatch.js';
 
 // Sedikit lebih panjang dan lebih tinggi dari Raven-K (bak barel bertingkat),
 // tetapi tetap di dalam satu lajur 2,5 m seperti seluruh kendaraan Stage 8.
@@ -229,6 +230,7 @@ export function buildBarrelDropperMesh(scale = 7) {
 
     const sx = RATIO.x * scale, sy = RATIO.y * scale;
     group.scale.set(sx, sy, RATIO.z * scale);
+    batchRig(group, { key: 'barrel-dropper', margin: 1.6 });
     return {
         group, cargo, gate, warn, wheels, mats: M,
         // BIBIR PINTU BELAKANG dalam satuan DUNIA, relatif terhadap titik truk.

@@ -1,6 +1,7 @@
 import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { buildTurbofan } from '../../utility/turbofan.js';
+import { batchRig } from '../../../../utils/rigBatch.js';
 
 // The hero aircraft is authored as a compact rig, then scaled once. Keeping the
 // outer transform separate preserves Stage 9's boarding/takeoff animation while
@@ -301,6 +302,7 @@ export function buildArmedHeavyAircraft() {
         fuel: 0,
         takeoff: 0,
     };
+    batchRig(group, { far: true, cull: false });
     return group;
 }
 

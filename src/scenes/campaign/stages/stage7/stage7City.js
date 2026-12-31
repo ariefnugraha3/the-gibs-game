@@ -41,6 +41,7 @@
 import { CAMP_M } from '../../../../core/config.js';
 import { PAL } from '../../../../world/palette.js';
 import { addMergedStatic, materialKey } from '../../../../utils/meshBatch.js';
+import { crownGeometry } from '../../../../utils/foliage.js';
 
 const m = v => v * CAMP_M;                 // meter -> unit dunia
 
@@ -160,12 +161,12 @@ function dome(put, mat, r, x, yBase, z) {
 function tree(put, M, x, gy, z, scale) {
     cyl(put, M.trunk, m(0.16) * scale, m(0.22) * scale, m(2.2) * scale, 5,
         x, gy + m(1.1) * scale, z);
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(
-        m(1.5) * scale, m(2.6) * scale, 7), M.leaf);
+    const c1 = new THREE.Mesh(crownGeometry(
+        m(1.5) * scale, m(2.6) * scale, x), M.leaf);
     c1.position.set(x, gy + m(3.4) * scale, z);
     c1.castShadow = false; c1.receiveShadow = false; put(c1);
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(
-        m(1.1) * scale, m(2) * scale, 7), M.leaf);
+    const c2 = new THREE.Mesh(crownGeometry(
+        m(1.1) * scale, m(2) * scale, z), M.leaf);
     c2.position.set(x, gy + m(4.7) * scale, z);
     c2.castShadow = false; c2.receiveShadow = false; put(c2);
 }

@@ -16,6 +16,7 @@ import { CFG } from '../../../core/config.js';
 import { scene, camera } from '../../../core/renderer.js';
 import { PAL } from '../../../world/palette.js';
 import { playSFX, sfxDoorOpen, sfxDoorClose } from '../../../utils/sfx.js';
+import { batchRig, canBatchRig } from '../../../utils/rigBatch.js';
 
 // ===== SFX PINTU BERSAMA (2026-08-07, permintaan user) ======================
 // SATU pintu masuk audio untuk SELURUH pintu di stage mana pun: pintu geser
@@ -186,7 +187,40 @@ export function buildSplitDoor(parent, material, x, y, z, sx, sy, sz, opts = {})
         bar.position[horizontal ? 'x' : 'z'] = sign * over / 2;
         leaf.add(bar);
     }
+    dressLeaves(leaves, horizontal, leafSpan, sy, horizontal ? sz : sx, opts.plain);
+    batchRig(panel, { margin: 1.6 });
     return { panel, leaves, horizontal, span, leafSpan, travel: leafSpan * (1 - DOOR_OPEN_REVEAL) };
+}
+
+// Panel, rusuk, pita teal di sisi temu dan garis bahaya di kaki daun. Semua anak
+// daun (ikut bergeser) dan tak lebih dari 0.35 unit keluar dari muka pintu.
+let doorMats = null;
+function dressLeaves(leaves, horizontal, w, h, t, plain) {
+    if (plain || !canBatchRig()) return;
+    if (!doorMats) doorMats = {
+        rib: new THREE.MeshLambertMaterial({ color: PAL.gunmetal }),
+        dark: new THREE.MeshLambertMaterial({ color: PAL.ink }),
+        amber: new THREE.MeshLambertMaterial({ color: PAL.amberDim }),
+        glow: new THREE.MeshLambertMaterial({ color: PAL.ink, emissive: new THREE.Color(PAL.tech), emissiveIntensity: 0.8 }),
+    };
+    const M = doorMats;
+    leaves.forEach((leaf, i) => {
+        const inner = i ? -1 : 1;
+        for (const f of [-1, 1]) {
+            const add = (mat, u, v, lu, lv, d = 0.3) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? lu : d, lv, horizontal ? d : lu), mat);
+                m.position.set(horizontal ? u : f * t / 2, v, horizontal ? f * t / 2 : u);
+                m.castShadow = false;
+                leaf.add(m);
+            };
+            add(M.dark, inner * -w * 0.06, h * 0.17, w * 0.62, h * 0.36, 0.18);
+            add(M.rib, inner * -w * 0.06, h * 0.17, w * 0.5, h * 0.05, 0.42);
+            add(M.rib, inner * -w * 0.06, -h * 0.13, w * 0.8, h * 0.05, 0.5);
+            add(M.dark, inner * -w * 0.06, -h * 0.29, w * 0.7, h * 0.2, 0.18);
+            for (let k = 0; k < 3; k++) add(M.amber, inner * w * (-0.28 + k * 0.22), -h * 0.43, w * 0.12, h * 0.07, 0.34);
+            add(M.glow, inner * w * 0.41, 0, Math.min(0.7, w * 0.05), h * 0.8, 0.4);
+        }
+    });
 }
 
 // Lampu status untuk pintu yang dibangun di luar `buildStageDoors` (Stage 5

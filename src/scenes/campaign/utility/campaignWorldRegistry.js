@@ -5,6 +5,7 @@
 
 import { scene, viewCam, renderer } from '../../../core/renderer.js';
 import { setActiveStageLights, stageLightsDebug } from '../../../world/lighting.js';
+import { gfxReady } from '../../../core/gfx.js';
 
 const records = new Map();
 let activeKeys = new Set();
@@ -90,7 +91,9 @@ export function prewarmCampaignWorldRoots() {
         });
         if (record.lightsKey) setActiveStageLights(record.lightsKey);
         const fallback = centerFor(record);
-        const views = record.warmupViews?.length ? record.warmupViews : [fallback];
+        const all = record.warmupViews?.length ? record.warmupViews : [fallback];
+                // jumlah lampu di shader kini tetap: satu compile() mencakup semua dunia
+                const views = gfxReady() ? all.slice(0, 1) : all;
         for (const view of views) {
             const x = Number.isFinite(view.x) ? view.x : fallback.x;
             const y = Number.isFinite(view.y) ? view.y : fallback.y;
@@ -99,7 +102,7 @@ export function prewarmCampaignWorldRoots() {
             viewCam.position.set(x + offset.x, y + offset.y, z + offset.z);
             viewCam.lookAt(x, y, z);
             viewCam.updateMatrixWorld(true);
-            renderer.compile(scene, viewCam);
+            if (!gfxReady() || !compiled) renderer.compile(scene, viewCam);
             renderer.render(scene, viewCam);
             compiled++;
         }
@@ -138,7 +141,9 @@ export async function prewarmCampaignWorldRootsProgressive(afterStep = noopPrewa
                 });
                 if (record.lightsKey) setActiveStageLights(record.lightsKey);
                 const fallback = centerFor(record);
-                const views = record.warmupViews?.length ? record.warmupViews : [fallback];
+                const all = record.warmupViews?.length ? record.warmupViews : [fallback];
+                // jumlah lampu di shader kini tetap: satu compile() mencakup semua dunia
+                const views = gfxReady() ? all.slice(0, 1) : all;
                 for (const view of views) {
                     const x = Number.isFinite(view.x) ? view.x : fallback.x;
                     const y = Number.isFinite(view.y) ? view.y : fallback.y;
@@ -147,7 +152,7 @@ export async function prewarmCampaignWorldRootsProgressive(afterStep = noopPrewa
                     viewCam.position.set(x + offset.x, y + offset.y, z + offset.z);
                     viewCam.lookAt(x, y, z);
                     viewCam.updateMatrixWorld(true);
-                    renderer.compile(scene, viewCam);
+                    if (!gfxReady() || !compiled) renderer.compile(scene, viewCam);
                     renderer.render(scene, viewCam);
                     compiled++;
                     await afterStep(record.key, compiled);

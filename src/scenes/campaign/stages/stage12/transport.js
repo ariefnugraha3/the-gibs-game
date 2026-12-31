@@ -34,6 +34,7 @@ import { PAL, EMISSIVE_MAX } from '../../../../world/palette.js';
 import { mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { buildTurbofan } from '../../utility/turbofan.js';
 import { clamp } from '../../../../utils/math.js';
+import { batchRig } from '../../../../utils/rigBatch.js';
 
 // Ukuran badan: 96 unit ~ 13,7 m pada CAMP_M 7. Dipublikasikan supaya dunia dan
 // tes membaca angka yang SAMA dengan yang digambar.
@@ -408,6 +409,7 @@ export function buildStage12TransportMesh() {
     buildLights(rig, M);
     rig.restY = -rig.wheelLow;   // ketinggian grup saat roda menapak y = 0
     resetStage12TransportRig(rig);
+    batchRig(rig.group, { cull: false });
     return rig;
 }
 

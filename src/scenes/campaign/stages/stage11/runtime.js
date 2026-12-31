@@ -57,6 +57,7 @@ export function updateStage11Dialogue(dt) {
         chars = current.text.length; render(); dialogueT -= sec; next();
     }
 }
+export const stage11DialogueLine = () => current;
 export const stage11DialogueIdle = () => !current && !queue.length;
 export function resetStage11Dialogue() {
     clearStage11DialogueQueue(); seen = new Set(); hook = null;

@@ -33,6 +33,8 @@ import {
     ensureWorld as ensureCampaignWorlds,
     ensureWorldProgressive as ensureCampaignWorldsProgressive,
 } from '../stages/stage1/index.js';
+import { asciiCut, asciiReady, asciiStart } from '../../../ascii/cine.js';
+import { crownGeometry } from '../../../utils/foliage.js';
 
 // Dunia atap ditaruh ~150 km dari origin (jauh dari stage 1-8 di 30k/60k/90k/
 // 120k). Deck atap di y=0 (tinggi gedung sekadar visual — kamera di atasnya).
@@ -699,7 +701,7 @@ function buildLandmarks(parent, col) {
 function buildTrees(parent) {
     const N = 430;   // dinaikkan bersama pelebaran sebaran ke CITY_FILL (2026-07-27)
     treeReach = 0;
-    const inst = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7),
+    const inst = new THREE.InstancedMesh(crownGeometry(1, 1, 2),
         new THREE.MeshLambertMaterial({ color: 0x27431f }), N);
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
     const spotOk = (dx, dz) => {
@@ -1127,7 +1129,20 @@ function setupThreeSceneIntro() {
 export function beginIntro() {
     getIntroDialogue();
     setupThreeSceneIntro();
+    // tiap paragraf briefing punya gambarnya sendiri
+    const I = CFG.campaign.intro, names = ['heliFlight', 'heliScan', 'heliNear'];
+    let from = 0;
+    briefShots = [];
+    for (const name of names) {
+        const to = INTRO_DIALOGUE.indexOf('\n\n', from + 2), last = to < 0 || name === names[2];
+        const end = last ? INTRO_DIALOGUE.length : to;
+        briefShots.push([name, from, (end - from) / Math.max(1, I.dialogueCps) + (last ? I.dialogueHoldSec + I.sceneFadeSec : 0)]);
+        if (last) break;
+        from = to;
+    }
+    asciiStart('campaign', [...names, 'heliLand', 'heliRun'], briefShots[0][2]);
 }
+let briefShots = [];
 
 // SKIP aman dari fase mana pun dan langsung menyerahkan ke Stage 1.
 export function skipIntro() { if (cine) finishIntro(); }
@@ -1232,6 +1247,8 @@ function updateThreeSceneIntro(dt) {
         setShotCam(...INTRO_SHOT.frontRight);
         camera.position.set(heli.parts.group.position.x, heli.parts.group.position.y + 10, heli.parts.group.position.z);
         renderDialogue(Math.floor(cine.t * cps));
+        const now = briefShots.filter(s => cine.dialogueChars >= s[1]).pop();
+        asciiCut(now[0], now[2]);
         updateHelicopter(heli, dt);
         if (cine.t >= typeSec + I.dialogueHoldSec) {
             renderDialogue(text.length);
@@ -1252,6 +1269,7 @@ function updateThreeSceneIntro(dt) {
             setShotCam(...INTRO_SHOT.right);
             settleCam(0, true);                    // potongan kamera berlangsung di balik hitam
             setIntroPhase('landing', 2);
+            asciiCut('heliLand', I.landingSec + I.exitSec);
             setCineFade(0, I.sceneFadeSec);
         }
 
@@ -1301,6 +1319,7 @@ function updateThreeSceneIntro(dt) {
             camera.position.set(ROOF_EXIT.x, ROOF_Y + eyeH, ROOF_EXIT.z);
             stepT = 0.08;
             setIntroPhase('run', 3);
+            asciiCut('heliRun', I.runSec + I.enterSec);
         }
 
     } else if (cine.phase === 'run') {
@@ -1350,7 +1369,8 @@ export const introScene = {
     // instan) + lampu malam. Cutscene sendiri dimulai beginIntro() (setelah
     // avatar/senjata ter-init). Posisikan pivot di atap utk frame awal.
     enter(opts = {}) {
-        if (!built) { built = true; roof = buildRoof(); buildCity(roof); buildIntroSky(roof); }
+        // cutscene ascii tidak pernah memperlihatkan atap dan kota 3d ini
+        if (!built && !asciiReady()) { built = true; roof = buildRoof(); buildCity(roof); buildIntroSky(roof); }
         if (!opts.deferCampaignWorlds) ensureCampaignWorlds();
         applyLightPreset(scene, 'night');
         // LATAR KOTA (2026-07-18): sembunyikan kubah KOBARAN API global + set fog

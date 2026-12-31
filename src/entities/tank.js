@@ -93,6 +93,7 @@ import { addHitStop } from '../core/timeScale.js';   // slow-mo sekuens mati (su
 import { updateUI } from '../core/hud.js';
 import { flashDamage, showHitDir } from '../core/dom.js';
 import { startPlayerDeath } from '../core/game.js';
+import { batchRig } from '../utils/rigBatch.js';
 
 const _wp = new THREE.Vector3();   // scratch getWorldPosition
 // KILAT TERTEMBAK (2026-07-17): porsi tint MERAH maksimum pada cat saat peluru
@@ -384,6 +385,7 @@ export function buildTankMesh() {
 
     group.scale.setScalar(TANK_SCALE);   // kecilkan sedikit (proporsional; kolisi CFG seukuran)
 
+    batchRig(group, { cull: false });
     return {
         group, turret, tracks, wheels, mgMuzzle, cannonMuzzle, mortarMuzzle,
         cannonFlash, mortarGlow, paintMats,

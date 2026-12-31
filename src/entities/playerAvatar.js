@@ -24,6 +24,9 @@ import { aimPoint } from '../core/input.js';
 import { eyeHCur, dodgeActive, dodgeProgress, dodgeDirX, dodgeDirZ } from './player.js';
 import { currentWeapon, medkitMode, meleeT, MELEE_TIME, gunRecoil, switchAnim, meleeDirX, meleeDirZ, meleeSide, shotT, shotDur, shotKick, shotSide, recoilStack } from './weapons.js';   // sirkular aman: dibaca di dalam fungsi
 import { PAL, EMISSIVE_MAX } from '../world/palette.js';
+import { batchRig } from '../utils/rigBatch.js';
+import { hull, lathe, prism } from '../utils/meshKit.js';
+import { GibranModel, WEAPON_AT } from './gibranModel.js';
 
 export let avatarGroup = null;
 let electricT = 0, electricDuration = 0;
@@ -321,19 +324,9 @@ function approachAngle(cur, target, maxStep) {
 export function initPlayerAvatar(sc) {
     // Phong warna polos = program shader sama dgn material dunia (tanpa compile baru)
     const mat = (c, sh = 10) => new THREE.MeshPhongMaterial({ color: c, shininess: sh, specular: 0x1c1a16 });
-    const skin = mat(0xd09a66), fatig = mat(0x4d5640), vest = mat(0x262a30, 20),
-        strap = mat(0x1b1e22), pants = mat(0x39404a), boots = mat(0x1d2024),
-        helmet = mat(0x3c4433), gun = mat(0x171a1e, 30), wood = mat(0x5a4530),
-        white = mat(0xe8e4dc, 24), cross = mat(0xc0392b), dark = mat(0x14171a);
-    // Material identitas KARAKTER (overhaul 2026-07-14): aksen AMBER khas (syal +
-    // patch — senada aksen HUD), sarung tangan, karet, logam gesper/rel, lensa
-    // goggle amber, kain hood. Phong warna polos = program shader sama (tanpa recompile).
-    const accent = mat(0xc8862c, 16), glove = mat(0x25272b, 14), rubber = mat(0x141619, 6),
-        metal = mat(0x9aa1a8, 70), glass = mat(0x86531c, 95), cloth = mat(0x394132, 8),
-        accentDk = mat(0x8a5c1e, 12);
+    const gun = mat(0x171a1e, 30), wood = mat(0x5a4530), dark = mat(0x14171a), strap = mat(0x1b1e22),
+        rubber = mat(0x141619, 6), metal = mat(0x9aa1a8, 70);
 
-    // Elipsoid (sphere di-skala) — bentuk membulat untuk kepala/bahu/telapak/bantalan.
-    const ellip = (r, sx, sy, sz, ws = 10, hs = 8) => { const g = new THREE.SphereGeometry(r, ws, hs); g.scale(sx, sy, sz); return g; };
 
     avatarGroup = new THREE.Group();   // ROOT = badan BAWAH: yaw = arah hadap KAKI (menghadap +Z)
     // Badan ATAS di grup sendiri (2026-07-12): yaw LOKAL upperG = puntiran
@@ -359,79 +352,32 @@ export function initPlayerAvatar(sc) {
         return b;
     };
 
+    // bentuk tubuh & senjata milik gibranModel.js; modul ini hanya memegang pivot-nya
+    const model = new GibranModel();
+    const slot = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+
     // ----- Kaki: pivot pinggul -> paha; pivot lutut -> betis + pelindung + boot -----
     const mkLeg = (sx) => {
         const side = sx < 0 ? -1 : 1;
         const hip = new THREE.Group(); hip.position.set(sx, 6.0, 0); avatarGroup.add(hip);
-        mk(new THREE.CylinderGeometry(0.78, 0.62, 2.6, 10), pants, 0, -1.3, 0, hip);   // paha (celana kargo)
-        box(0.72, 0.85, 0.22, strap, side * 0.55, -1.35, 0.34, hip, false);            // kantong kargo paha
-        box(0.74, 0.14, 0.24, dark, side * 0.55, -0.95, 0.36, hip, false);             // tutup kantong
-        box(0.55, 0.32, 0.55, strap, 0, -1.95, 0, hip, false);                          // ikat paha bawah
+        model.thigh(slot(hip, side * 0.18, -0.05, 0), side);
         const knee = new THREE.Group(); knee.position.set(0, -2.6, 0); hip.add(knee);
-        mk(ellip(0.56, 1.0, 0.85, 1.05, 10, 7), rubber, 0, 0.12, 0.34, knee, false);   // cangkang pelindung lutut
-        mk(ellip(0.32, 1.0, 0.7, 0.85, 8, 6), strap, 0, 0.16, 0.52, knee, false);      // tempurung tengah
-        mk(new THREE.CylinderGeometry(0.56, 0.44, 2.4, 10), pants, 0, -1.2, 0, knee, false);   // betis
-        box(0.62, 0.32, 0.42, cloth, 0, -1.7, 0.12, knee, false);                       // gaiter/ikat betis
-        mk(ellip(0.6, 1.05, 0.6, 1.4, 8, 6), boots, 0, -2.3, 0.3, knee, false);        // batang boot
-        box(1.0, 0.28, 2.4, rubber, 0, -2.78, 0.55, knee, false);                       // sol
-        mk(ellip(0.48, 1.0, 0.72, 0.85, 8, 6), boots, 0, -2.34, 1.1, knee, false);     // ujung kaki (toe)
-        box(0.46, 0.5, 0.1, strap, 0, -2.05, 0.86, knee, false);                        // lidah/tali sepatu
-        // Holster paha (kaki KANAN): pistol cadangan menyembul — khas & terbaca top-down
-        if (side > 0) {
-            box(0.64, 1.1, 0.46, strap, 0.8, -1.55, 0.18, hip, false);                  // sarung holster
-            box(0.32, 0.66, 0.32, gun, 0.86, -1.08, 0.22, hip, false);                  // popor pistol menyembul
-            box(0.5, 0.16, 0.5, dark, 0.8, -0.95, 0.18, hip, false);                     // tutup holster
-        }
+        model.shin(slot(knee, side * 0.18, -0.18, 0), side);
         return { hip, knee };
     };
     const lL = mkLeg(-0.95), lR = mkLeg(0.95);
     hipL = lL.hip; kneeL = lL.knee; hipR = lR.hip; kneeR = lR.knee;
 
-    // ----- Badan ATAS (upperG): seragam + rompi taktis + kantong dada + ransel.
-    // SABUK tetap di ROOT (garis pinggang milik badan bawah — puntiran torso
-    // terlihat "patah" alami tepat di atas sabuk). -----
-    const torsoG = new THREE.CylinderGeometry(1.5, 1.05, 3.9, 12, 1); torsoG.scale(1, 1, 0.72);
-    mk(torsoG, fatig, 0, 7.85, 0, upperG);
-    const vestG = new THREE.CylinderGeometry(1.66, 1.28, 2.95, 12, 1, true); vestG.scale(1, 1, 0.78);
-    mk(vestG, vest, 0, 7.95, 0, upperG, false);
-    box(0.12, 2.6, 0.16, dark, 0, 8.0, 1.16, upperG);       // plaket/retsleting depan
-    // ----- CHEST RIG: baris 3 kantong magasin + tutup, kantong admin, pouch radio
-    //       + ANTENA (elemen vertikal khas top-down), granat, name-tape amber. -----
-    for (let i = -1; i <= 1; i++) {
-        box(0.56, 0.84, 0.34, strap, i * 0.66, 8.32, 1.06, upperG);      // kantong magasin
-        box(0.6, 0.16, 0.36, dark, i * 0.66, 8.7, 1.08, upperG);         // garis tutup (buckle)
-    }
-    box(0.82, 0.62, 0.32, strap, -0.02, 7.32, 1.1, upperG);             // kantong admin bawah
-    box(0.5, 0.92, 0.42, strap, -1.02, 7.7, 0.6, upperG);              // pouch radio (kiri)
-    cyl(0.06, 0.05, 2.4, dark, -1.12, 9.4, 0.5, upperG, 0);            // ANTENA radio (menjulur ke atas)
-    box(0.34, 0.5, 0.3, dark, 0.98, 8.5, 0.72, upperG);               // granat asap (kanan)
-    box(0.72, 0.3, 0.08, accent, 0, 8.98, 1.14, upperG);              // NAME-TAPE amber (patch dada)
-    box(0.26, 2.5, 0.16, strap, -0.62, 8.2, 1.04, upperG).rotation.z = 0.16;   // tali harness diagonal
-    box(0.26, 2.5, 0.16, strap, 0.62, 8.2, 1.04, upperG).rotation.z = -0.16;
-    // ----- SYAL/SHEMAGH AMBER khas: melilit leher + terjuntai ke dada (identitas) -----
-    mk(ellip(0.92, 1.2, 0.6, 1.15, 12, 7), accent, 0, 9.32, 0.12, upperG, false);   // lilitan leher
-    box(0.68, 1.0, 0.24, accent, -0.16, 8.55, 1.22, upperG).rotation.z = 0.13;      // juntaian ke dada
-    box(0.32, 0.66, 0.18, accentDk, -0.22, 7.95, 1.24, upperG).rotation.z = 0.22;
-    // ----- Sabuk (badan bawah = root) + gesper + kantong utilitas + kantin -----
-    mk(ellip(0.95, 1.5, 0.32, 0.95, 10, 5), strap, 0, 5.95, 0, avatarGroup, false);
-    box(0.68, 0.5, 0.2, metal, 0, 5.95, 0.98, avatarGroup, false);                   // gesper
-    box(0.64, 0.62, 0.4, strap, -1.2, 5.85, 0.35, avatarGroup, false);              // dump pouch kiri
-    box(0.64, 0.62, 0.4, strap, 1.2, 5.85, 0.35, avatarGroup, false);               // pouch kanan
-    mk(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 10), fatig, 0.55, 5.9, -1.0, avatarGroup, false);   // kantin belakang
-    mk(ellip(1.0, 2.05, 0.7, 0.95, 12, 6), fatig, 0, 9.55, 0, upperG, false);        // yoke bahu
-    // ----- RANSEL ASSAULT: bodi + tutup atas + kantong sisi + tali kompresi
-    //       + gulungan matras + antena panjang (silhouette top-down). -----
-    box(1.7, 2.0, 0.85, strap, 0, 8.3, -1.28, upperG);                 // bodi ransel
-    box(1.72, 0.85, 0.72, cloth, 0, 9.0, -1.4, upperG, false);         // tutup atas
-    box(0.48, 1.5, 0.62, strap, -1.02, 8.1, -1.28, upperG, false);    // kantong sisi kiri
-    box(0.48, 1.5, 0.62, strap, 1.02, 8.1, -1.28, upperG, false);     // kantong sisi kanan
-    box(1.4, 0.14, 0.12, dark, 0, 8.62, -1.74, upperG, false);        // tali kompresi
-    box(1.4, 0.14, 0.12, dark, 0, 7.9, -1.74, upperG, false);
-    cyl(0.32, 0.32, 1.7, fatig, 0, 9.5, -1.25, upperG, 0).rotation.z = Math.PI / 2;   // gulungan matras
-    cyl(0.05, 0.04, 2.6, dark, 0.72, 9.4, -1.6, upperG, 0).rotation.x = -0.18;        // antena panjang ransel
+    // ----- Badan ATAS + kepala: rompi, chest rig, ransel, syal amber, helm + visor -----
+    const body = slot(upperG, 0, 5.4, 0);
+    body.scale.set(0.9, 0.98, 0.94);
+    model.upper(body);
+    const skull = slot(headG, 0, 9.9, 0);
+    skull.scale.setScalar(0.96);
+    model.head(skull);
     // Hard-case objective: badan berusuk, corner guards, engsel, pengunci, dan
     // handle terpisah supaya tetap terbaca sebagai perangkat final dari atas.
-    missionCase = new THREE.Group(); missionCase.position.set(1.75, 7.25, -1.15);
+    missionCase = new THREE.Group(); missionCase.position.set(2.1, 7.1, -1.45);
     missionCase.rotation.z = -0.12; upperG.add(missionCase);
     box(1.45, 1.8, 0.62, gun, 0, 0, 0, missionCase, false);
     box(1.52, 0.14, 0.7, metal, 0, 0.48, 0, missionCase, false);
@@ -447,65 +393,14 @@ export function initPlayerAvatar(sc) {
     });
     missionCaseIndicator = box(0.42, 0.22, 0.08, caseLight, 0, 0.18, 0.35, missionCase, false);
     missionCase.visible = false;
-    // Bantalan bahu (statis — pangkal visual lengan tertarik) + patch/tab.
-    mk(ellip(0.6, 1.1, 0.85, 1.05, 10, 7), fatig, SHOULDER.L.x, SHOULDER.L.y + 0.15, SHOULDER.L.z, upperG, false);
-    mk(ellip(0.6, 1.1, 0.85, 1.05, 10, 7), fatig, SHOULDER.R.x, SHOULDER.R.y + 0.15, SHOULDER.R.z, upperG, false);
-    box(0.5, 0.32, 0.5, accent, SHOULDER.L.x, SHOULDER.L.y + 0.5, SHOULDER.L.z + 0.18, upperG, false);   // patch bahu kiri amber
-    mk(ellip(0.5, 1.0, 0.5, 1.0, 8, 6), strap, SHOULDER.R.x, SHOULDER.R.y + 0.42, SHOULDER.R.z + 0.1, upperG, false);   // tab bahu kanan
-
-    // ----- Kepala (headG, di dalam upperG): leher + wajah + HELM — menoleh
-    // sendiri (rotation.y) di atas puntiran torso; mesh terpusat di sumbu badan
-    // sehingga pivot toleh di origin grup sudah benar. -----
-    mk(new THREE.CylinderGeometry(0.5, 0.62, 0.9, 8), skin, 0, 9.95, 0, headG, false);   // leher
-    mk(ellip(1.05, 0.95, 1.08, 0.98, 12, 10), skin, 0, 10.62, 0, headG);                  // kepala
-    // Penutup wajah bawah (masker kain) — dari hidung ke dagu (misterius, berkarakter)
-    mk(ellip(0.86, 1.0, 0.6, 0.95, 10, 7), cloth, 0, 10.2, 0.48, headG, false);
-    box(0.86, 0.5, 0.18, cloth, 0, 10.12, 0.9, headG, false);
-    // Helm + pinggiran
-    const domeG = new THREE.SphereGeometry(1.22, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    domeG.scale(1.04, 0.94, 1.08);
-    mk(domeG, helmet, 0, 10.78, -0.02, headG, false);
-    mk(new THREE.CylinderGeometry(1.24, 1.32, 0.2, 12), helmet, 0, 10.7, 0, headG, false);   // pinggiran helm
-    // Rel samping helm + dudukan NVG dahi + strap dagu (aksesori taktis)
-    box(0.12, 0.4, 1.4, dark, -1.16, 10.95, 0, headG, false);
-    box(0.12, 0.4, 1.4, dark, 1.16, 10.95, 0, headG, false);
-    box(0.5, 0.42, 0.32, dark, 0, 11.2, 0.92, headG, false);         // mount NVG di dahi
-    cyl(0.05, 0.05, 0.9, dark, 0, 11.34, 1.1, headG, Math.PI / 2);   // batang NVG kecil
-    box(0.12, 0.85, 0.12, strap, 0.88, 10.16, 0.5, headG, false);    // strap dagu
-    // GOGGLE: strap keliling + dua LENSA AMBER (menggantikan "mata" polos)
-    mk(new THREE.CylinderGeometry(1.16, 1.16, 0.44, 14, 1, true), rubber, 0, 10.64, 0, headG, false);
-    mk(ellip(0.32, 1.05, 0.82, 0.5, 8, 6), glass, -0.4, 10.66, 0.86, headG, false);   // lensa kiri
-    mk(ellip(0.32, 1.05, 0.82, 0.5, 8, 6), glass, 0.4, 10.66, 0.86, headG, false);    // lensa kanan
-    box(0.24, 0.22, 0.2, dark, 0, 10.62, 0.9, headG, false);                          // jembatan goggle
-    // HEADSET: cangkir telinga kiri+kanan + BOOM MIC melengkung ke mulut (khas)
-    mk(ellip(0.42, 0.7, 1.0, 1.0, 8, 6), dark, -1.14, 10.5, 0.05, headG, false);
-    mk(ellip(0.42, 0.7, 1.0, 1.0, 8, 6), dark, 1.14, 10.5, 0.05, headG, false);
-    cyl(0.045, 0.045, 1.5, dark, -1.12, 10.15, 0.7, headG, 0).rotation.x = -0.7;      // boom mic
-    mk(ellip(0.12, 1, 1, 1, 6, 5), dark, -0.68, 10.02, 1.16, headG, false);           // kepala mic
-    // Kerah kain terangkat di belakang leher (kontur silhouette)
-    mk(ellip(0.7, 1.35, 0.5, 0.8, 10, 6), cloth, 0, 10.05, -0.7, headG, false);
-
     // ----- LENGAN TERTARIK (2026-07-12): 2 segmen silinder unit (di-scale
     // panjangnya per frame oleh placeSeg) + telapak yang menempel di anchor
     // genggaman prop aktif. Tidak ada lagi pivot bahu/siku FK. -----
-    const upGeo = new THREE.CylinderGeometry(0.38, 0.32, 1, 8);   // lengan atas (seragam)
-    const loGeo = new THREE.CylinderGeometry(0.31, 0.25, 1, 8);   // lengan bawah
-    armUpL = mk(upGeo, fatig, 0, 0, 0, upperG, false);
-    armLoL = mk(loGeo, fatig, 0, 0, 0, upperG, false);
-    armUpR = mk(upGeo, fatig, 0, 0, 0, upperG, false);
-    armLoR = mk(loGeo, fatig, 0, 0, 0, upperG, false);
-    elbowL = mk(ellip(0.34, 1.0, 0.95, 1.0, 8, 6), rubber, 0, 0, 0, upperG, false);   // bantalan siku
-    elbowR = mk(ellip(0.34, 1.0, 0.95, 1.0, 8, 6), rubber, 0, 0, 0, upperG, false);
-    // Sarung tangan taktis: grup (telapak + punggung buku jari) — dipindah ke
-    // anchor grip tiap frame (placeArm); detail buku jari halus di sisi punggung.
-    const mkHand = () => {
-        const g = new THREE.Group();
-        mk(ellip(0.44, 1.0, 0.82, 1.05, 8, 6), glove, 0, 0, 0, g, false);   // telapak
-        mk(ellip(0.3, 1.2, 0.5, 1.0, 7, 5), dark, 0, 0.24, 0.16, g, false); // pelat punggung tangan
-        upperG.add(g);
-        return g;
-    };
-    handL = mkHand(); handR = mkHand();
+    const seg = (build) => { const g = slot(upperG, 0, 0, 0); build(g); return g; };
+    armUpL = seg(g => model.armUp(g, -1)); armUpR = seg(g => model.armUp(g, 1));
+    armLoL = seg(g => model.armLo(g)); armLoR = seg(g => model.armLo(g));
+    elbowL = seg(g => model.elbow(g)); elbowR = seg(g => model.elbow(g));
+    handL = seg(g => model.hand(g)); handR = seg(g => model.hand(g));
 
     // ----- Grup senjata + prop per-slot. gunGrp & avatarGunTip DI POSISI LAMA
     // (terkalibrasi — titik spawn peluru & kilat muzzle tidak boleh bergeser). -----
@@ -518,41 +413,12 @@ export function initPlayerAvatar(sc) {
     gunGrp.add(avatarGunTip);
 
     const prop = () => { const g = new THREE.Group(); gunGrp.add(g); return g; };
-    // Assault Rifle: receiver + handguard + laras + pisir + magasin lengkung + popor + grip
-    const pRifle = prop();
-    box(0.5, 0.72, 2.6, gun, 0, 0, 0.6, pRifle, true);
-    box(0.42, 0.52, 1.5, gun, 0, -0.02, 2.2, pRifle);
-    cyl(0.12, 0.12, 1.6, gun, 0, 0.12, 3.6, pRifle, Math.PI / 2);
-    box(0.08, 0.3, 0.12, gun, 0, 0.36, 3.3, pRifle);
-    box(0.1, 0.24, 0.5, gun, 0, 0.42, 0.2, pRifle);
-    box(0.26, 0.95, 0.55, gun, 0, -0.72, 1.0, pRifle).rotation.x = 0.18;
-    box(0.38, 0.6, 1.3, gun, 0, -0.08, -1.15, pRifle);
-    box(0.28, 0.7, 0.4, gun, 0, -0.6, -0.1, pRifle).rotation.x = 0.25;
-    // Pistol: kecil, dipegang menjulur ke depan (dua tangan merapat)
-    const pPistol = prop();
-    box(0.32, 0.38, 1.35, gun, 0, 0.3, 1.9, pPistol, true);
-    box(0.3, 0.3, 1.05, gun, 0, 0.02, 1.85, pPistol);
-    box(0.28, 0.85, 0.42, gun, 0, -0.42, 1.45, pPistol).rotation.x = 0.2;
-    box(0.07, 0.16, 0.1, gun, 0, 0.56, 2.4, pPistol);
-    // Shotgun: laras tebal + tabung magasin + POMPA + popor kayu
-    const pShotgun = prop();
-    box(0.46, 0.6, 1.5, gun, 0, 0, 0.3, pShotgun, true);
-    cyl(0.16, 0.16, 3.4, gun, 0, 0.14, 2.2, pShotgun, Math.PI / 2);
-    cyl(0.11, 0.11, 2.6, gun, 0, -0.16, 2.0, pShotgun, Math.PI / 2);
-    box(0.5, 0.44, 0.9, wood, 0, -0.18, 2.3, pShotgun);
-    box(0.42, 0.62, 1.25, wood, 0, -0.1, -1.05, pShotgun);
-    // Grenade Launcher: tabung 40mm GENDUT + moncong + breech + grip + pisir
-    const pLauncher = prop();
-    cyl(0.42, 0.42, 2.8, gun, 0, 0.05, 1.7, pLauncher, Math.PI / 2, true);
-    cyl(0.5, 0.5, 0.4, dark, 0, 0.05, 3.15, pLauncher, Math.PI / 2);
-    box(0.55, 0.7, 1.0, gun, 0, -0.05, 0.1, pLauncher);
-    box(0.28, 0.65, 0.4, gun, 0, -0.58, 0.5, pLauncher).rotation.x = 0.25;
-    box(0.1, 0.35, 0.3, gun, 0, 0.5, 0.6, pLauncher);
-    // Medkit: kotak putih + palang merah, dipegang rendah dua tangan
-    const pMedkit = prop();
-    box(1.5, 1.05, 1.15, white, -0.65, -1.5, -0.2, pMedkit, true);
-    box(0.9, 0.14, 0.3, cross, -0.65, -0.95, -0.2, pMedkit);
-    box(0.3, 0.14, 0.9, cross, -0.65, -0.95, -0.2, pMedkit);
+    const base = (key, build) => { const g = prop(), at = WEAPON_AT[key]; build(slot(g, at.x, at.y, at.z)); return g; };
+    const pRifle = base('rifle', g => model.wpnRifle(g));
+    const pPistol = base('pistol', g => model.wpnPistol(g));
+    const pShotgun = base('shotgun', g => model.wpnShotgun(g));
+    const pLauncher = base('launcher', g => model.wpnLauncher(g));
+    const pMedkit = base('medkit', g => model.wpnMedkit(g));
 
     // ===== VARIAN VISUAL LEVEL 3 (2026-07-12, permintaan user): mencapai Lv3
     // di shop MENGUBAH BENTUK senjata di tangan — pistol jadi DESERT EAGLE
@@ -728,68 +594,58 @@ export function initPlayerAvatar(sc) {
     armorGlowMat = aGlow;
     armorNodes = [[], [], []];
     const reg = (lv, node) => { node.visible = false; armorNodes[lv].push(node); return node; };
-    // Pelat BERSUDUT: box + rotasi opsional (siluet bersirap, bukan slab datar).
-    const plate = (lv, w, h, d, m, x, y, z, parent, rx, ry, rz) => {
-        const b = box(w, h, d, m, x, y, z, parent);
-        if (rx) b.rotation.x = rx; if (ry) b.rotation.y = ry; if (rz) b.rotation.z = rz;
-        return reg(lv, b);
-    };
+    // satu pelat = satu grup di titik dudukannya, supaya animasi "mengunci" berpusat di sana
+    const pl = (lv, parent, x, y, z, build) => { const g = slot(parent, x, y, z); build(g); return reg(lv, g); };
+    const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), pt = (a) => a.map(([x, y]) => ({ x, y }));
     const SH = [{ s: -1, p: SHOULDER.L }, { s: 1, p: SHOULDER.R }];
-    // --- SET 1 (Armor I) — PLATE CARRIER: dada bertingkat + sirap bahu + paha ---
-    plate(0, 1.9, 1.4, 0.34, aPlate, 0, 8.35, 1.22, upperG);                    // pelat dada utama
-    plate(0, 1.9, 0.42, 0.3, aTrim, 0, 9.08, 1.12, upperG, -0.55);              // lip atas menyorong keluar
-    plate(0, 1.62, 0.5, 0.3, aPlate, 0, 7.5, 1.16, upperG, 0.38);               // pelat perut miring
-    plate(0, 0.72, 0.5, 0.28, aTrim, -0.78, 9.3, 0.95, upperG, 0, 0, 0.55);     // yoke selangka kiri
-    plate(0, 0.72, 0.5, 0.28, aTrim, 0.78, 9.3, 0.95, upperG, 0, 0, -0.55);     // yoke selangka kanan
-    for (const { s, p } of SH) {
-        plate(0, 1.2, 0.3, 1.3, aPlate, p.x + s * 0.16, p.y + 0.5, p.z, upperG, 0, 0, -s * 0.26);   // sirap bahu bawah
-        plate(0, 0.98, 0.28, 1.1, aTrim, p.x + s * 0.1, p.y + 0.8, p.z, upperG, 0, 0, -s * 0.2);    // sirap bahu atas
-    }
-    plate(0, 0.62, 1.5, 0.34, aPlate, -0.06, -1.3, 0.5, hipL);                  // pelindung paha
-    plate(0, 0.62, 1.5, 0.34, aPlate, 0.06, -1.3, 0.5, hipR);
-    plate(0, 0.5, 0.2, 0.12, aAmber, 0.52, 8.85, 1.45, upperG);                 // tab identitas amber
+    // sirap bahu: cangkang melengkung keluar, k = besar, lift = susunan ke atas
+    const lame = (g, m, k, s, tilt) => hull(g, m,
+        [[-0.34, 0.86 * k, 0.8 * k, 0.4, s * 0.16], [0.02, 0.8 * k, 0.76 * k, 0.4, s * 0.06], [0.26, 0.5 * k, 0.5 * k, 0.45], [0.34, 0.2 * k, 0.24 * k, 0.45]],
+        null, v(0, 0, -s * tilt));
+    // --- SET 1 (Armor I) — PLATE CARRIER: dada bertingkat + tutup bahu + paha ---
+    pl(0, upperG, 0, 8.35, 1.42, g => prism(g, aPlate, pt([[-0.92, -0.72], [0.92, -0.72], [1.24, 0.1], [1.02, 0.72], [0.42, 0.56], [-0.42, 0.56], [-1.02, 0.72], [-1.24, 0.1]]), 0.36, null, v(-6), 0.12));
+    pl(0, upperG, 0, 7.42, 1.62, g => prism(g, aTrim, pt([[-0.6, -0.42], [0.6, -0.42], [0.86, 0.2], [0.6, 0.42], [-0.6, 0.42], [-0.86, 0.2]]), 0.3, null, v(10), 0.1));
+    for (const s of [-1, 1]) pl(0, upperG, s * 0.92, 9.12, 0.9, g => hull(g, aTrim, [[-0.4, 0.3, 0.2], [0, 0.4, 0.26], [0.4, 0.26, 0.18]], null, v(-24, 0, s * 38)));
+    for (const { s, p } of SH) pl(0, upperG, p.x + s * 0.14, p.y + 0.36, p.z, g => lame(g, aPlate, 0.94, s, 14));
+    for (const [hip, s] of [[hipL, -1], [hipR, 1]])
+        pl(0, hip, s * 0.18, -1.12, 0.94, g => prism(g, aPlate, pt([[-0.34, -0.8], [0.34, -0.8], [0.54, 0.1], [0.4, 0.72], [-0.4, 0.72], [-0.54, 0.1]]), 0.26, null, v(4), 0.1));
+    pl(0, upperG, 0.7, 8.78, 1.62, g => prism(g, aAmber, pt([[-0.24, -0.1], [0.24, -0.1], [0.24, 0.1], [-0.24, 0.1]]), 0.1, null, null, 0.03));
     // --- SET 2 (Armor II, + di atas Set 1) — ASSAULT RIG ---
-    for (const { s, p } of SH) {   // PAULDRON bersirap TIGA, mengembang keluar
-        plate(1, 1.55, 0.34, 1.45, aPlate, p.x + s * 0.42, p.y + 0.62, p.z, upperG, 0, 0, -s * 0.34);
-        plate(1, 1.38, 0.32, 1.3, aTrim, p.x + s * 0.32, p.y + 0.98, p.z, upperG, 0, 0, -s * 0.28);
-        plate(1, 1.12, 0.3, 1.1, aPlate, p.x + s * 0.2, p.y + 1.28, p.z, upperG, 0, 0, -s * 0.22);
-    }
-    plate(1, 1.85, 2.0, 0.25, aPlate, 0, 8.3, -1.78, upperG);                   // pelat punggung menutup ransel
-    plate(1, 0.68, 2.3, 0.5, aTrim, 0, 8.5, -2.02, upperG);                     // ridge tengah ransel
-    reg(1, cyl(0.3, 0.3, 1.5, aPlate, -0.95, 8.2, -2.05, upperG, 0));           // kanister kiri
-    reg(1, cyl(0.3, 0.3, 1.5, aPlate, 0.95, 8.2, -2.05, upperG, 0));            // kanister kanan
-    plate(1, 1.45, 0.75, 0.4, aPlate, 0, 5.95, 0.85, avatarGroup);              // TASSET tengah
-    plate(1, 0.8, 0.9, 0.36, aTrim, -1.0, 5.8, 0.7, avatarGroup, 0, 0, 0.3);    // tasset sisi (pinggul melebar)
-    plate(1, 0.8, 0.9, 0.36, aTrim, 1.0, 5.8, 0.7, avatarGroup, 0, 0, -0.3);
-    plate(1, 0.56, 1.3, 0.3, aPlate, 0, -1.35, 0.5, kneeL);                     // greave
-    plate(1, 0.56, 1.3, 0.3, aPlate, 0, -1.35, 0.5, kneeR);
-    plate(1, 1.6, 0.4, 0.35, aTrim, 0, 11.02, 0.88, headG);                     // alis helm
-    plate(1, 0.3, 0.5, 0.75, aPlate, -1.02, 10.85, 0.15, headG, 0, 0.3, 0);     // sayap pelipis
-    plate(1, 0.3, 0.5, 0.75, aPlate, 1.02, 10.85, 0.15, headG, 0, -0.3, 0);
-    plate(1, 0.44, 1.25, 0.12, aRed, -0.42, 8.35, 1.44, upperG);                // livery MERAH-PUTIH
-    plate(1, 0.44, 1.25, 0.12, aWhite, 0.02, 8.35, 1.44, upperG);
-    // --- SET 3 (Armor III, + di atas Set 1+2) — EXO FRAME (bercahaya) ---
-    reg(2, cyl(1.02, 1.24, 0.62, aDark, 0, 9.62, 0, upperG, 0));                // gorget leher
-    plate(2, 0.9, 0.7, 0.3, aDark, -0.92, 9.95, 0.15, upperG, 0, 0, 0.6);       // sayap kerah
-    plate(2, 0.9, 0.7, 0.3, aDark, 0.92, 9.95, 0.15, upperG, 0, 0, -0.6);
-    plate(2, 0.62, 2.7, 0.62, aDark, 0, 8.6, -2.25, upperG);                    // UNIT DAYA tulang belakang
-    for (let i = 0; i < 4; i++)                                                 // empat SEL DAYA menyala
-        plate(2, 0.34, 0.34, 0.34, aGlow, 0, 7.5 + i * 0.72, -2.6, upperG);
     for (const { s, p } of SH) {
-        plate(2, 0.36, 0.55, 1.35, aDark, p.x + s * 0.24, p.y + 1.58, p.z, upperG, 0, 0, -s * 0.18);   // mahkota pauldron
-        plate(2, 1.05, 0.16, 1.2, aAmber, p.x + s * 0.44, p.y + 1.4, p.z, upperG, 0, 0, -s * 0.28);    // trim amber tepi
-        plate(2, 0.5, 0.12, 0.5, aGlow, p.x + s * 0.72, p.y + 1.3, p.z + 0.5, upperG);                 // titik daya
+        pl(1, upperG, p.x + s * 0.62, p.y + 0.02, p.z, g => lame(g, aTrim, 1.02, s, 40));
+        pl(1, upperG, p.x + s * 0.44, p.y + 0.52, p.z, g => lame(g, aPlate, 1.2, s, 22));
+        pl(1, upperG, p.x + s * 0.3, p.y + 0.94, p.z, g => lame(g, aTrim, 0.86, s, 14));
     }
-    plate(2, 0.5, 0.5, 0.16, aGlow, 0, 8.62, 1.58, upperG);                     // inti dada amber (di atas livery II)
-    plate(2, 0.16, 1.5, 0.12, aAmber, -0.74, 8.3, 1.54, upperG);                // rel trim dada
-    plate(2, 0.16, 1.5, 0.12, aAmber, 0.74, 8.3, 1.54, upperG);
-    plate(2, 0.34, 0.66, 0.9, aDark, -1.14, 10.55, 0.08, headG);                // pelat pipi helm
-    plate(2, 0.34, 0.66, 0.9, aDark, 1.14, 10.55, 0.08, headG);
-    plate(2, 1.15, 0.2, 0.12, aGlow, 0, 10.62, 1.12, headG);                    // VISOR amber (di depan lensa goggle)
-    plate(2, 0.18, 0.5, 1.7, aDark, 0, 11.5, -0.15, headG, 0.15);               // jambul tegak
-    plate(2, 0.1, 0.2, 1.5, aAmber, 0, 11.78, -0.12, headG, 0.15);
+    pl(1, upperG, 0, 8.3, -2.36, g => prism(g, aPlate, pt([[-0.8, -1.1], [0.8, -1.1], [1.1, 0.4], [0.7, 1.1], [-0.7, 1.1], [-1.1, 0.4]]), 0.4, null, v(4), 0.14));
+    for (const s of [-1, 1]) pl(1, upperG, s * 1.12, 8.1, -2.3, g => lathe(g, aPlate, [[0, -0.9], [0.26, -0.84], [0.34, -0.6], [0.34, 0.55], [0.26, 0.76], [0.12, 0.86], [0.12, 1.02], [0, 1.02]], 10));
+    pl(1, avatarGroup, 0, 5.72, 1.06, g => prism(g, aPlate, pt([[-0.36, -0.72], [0.36, -0.72], [0.66, 0.36], [-0.66, 0.36]]), 0.26, null, v(-6), 0.09));
+    for (const s of [-1, 1]) pl(1, avatarGroup, s * 1.42, 5.62, 0.5, g => prism(g, aTrim, pt([[-0.4, -0.76], [0.42, -0.62], [0.56, 0.42], [-0.52, 0.42]]), 0.24, null, v(-4, s * 58, 0), 0.09));
+    for (const [knee, s] of [[kneeL, -1], [kneeR, 1]])
+        pl(1, knee, s * 0.18, -1.12, 0.84, g => prism(g, aPlate, pt([[-0.26, -0.76], [0.26, -0.76], [0.46, 0.44], [0, 0.72], [-0.46, 0.44]]), 0.28, null, v(-5), 0.11));
+    pl(1, headG, 0, 11.52, 1.12, g => prism(g, aTrim, pt([[-0.86, -0.16], [0.86, -0.16], [0.66, 0.24], [0, 0.36], [-0.66, 0.24]]), 0.24, null, v(-16), 0.08));
+    for (const s of [-1, 1]) pl(1, headG, s * 1.18, 11.3, 0.2, g => prism(g, aPlate, pt([[-0.62, -0.3], [0.5, -0.26], [0.66, 0.1], [0.1, 0.42], [-0.7, 0.3]]), 0.2, null, null, 0.07, 'x'));
+    for (const [m, x] of [[aRed, -0.44], [aWhite, -0.12]]) pl(1, upperG, x, 8.32, 1.66, g => prism(g, m, pt([[-0.15, -0.6], [0.15, -0.6], [0.15, 0.6], [-0.15, 0.6]]), 0.08, null, v(-6), 0.02));
+    // --- SET 3 (Armor III, + di atas Set 1+2) — EXO FRAME (bercahaya) ---
+    pl(2, upperG, 0, 9.3, 0, g => lathe(g, aDark, [[1.52, -0.34], [1.72, -0.2], [1.66, 0.3], [1.46, 0.62], [1.34, 0.56], [1.42, 0.1]], 14));
+    pl(2, upperG, 0, 8.6, -2.86, g => {
+        hull(g, aDark, [[-1.5, 0.3, 0.2], [-1.2, 0.46, 0.36], [1.2, 0.5, 0.4], [1.6, 0.28, 0.2]]);
+        for (let i = 0; i < 5; i++) hull(g, aTrim, [[-0.08, 0.6, 0.46], [0.08, 0.6, 0.46]], v(0, -1.12 + i * 0.6, 0));
+    });
+    for (let i = 0; i < 4; i++) pl(2, upperG, 0, 7.78 + i * 0.6, -3.24, g => hull(g, aGlow, [[-0.17, 0.26, 0.14], [0.17, 0.26, 0.14]]));
+    for (const { s, p } of SH) {
+        pl(2, upperG, p.x + s * 0.36, p.y + 1.24, p.z - 0.05, g => prism(g, aDark, pt([[-0.9, -0.2], [0.7, -0.2], [0.42, 0.3], [-0.5, 0.86], [-0.96, 0.7]]), 0.26, null, v(0, 0, -s * 12), 0.09, 'x'));
+        pl(2, upperG, p.x + s * 1.02, p.y + 0.46, p.z, g => prism(g, aAmber, pt([[-0.86, -0.08], [0.86, -0.08], [0.7, 0.08], [-0.7, 0.08]]), 0.2, null, v(0, 0, -s * 22), 0.05, 'x'));
+        pl(2, upperG, p.x + s * 0.8, p.y + 0.72, p.z + 0.5, g => lathe(g, aGlow, [[0, 0], [0.24, 0], [0.24, 0.1], [0.14, 0.18], [0, 0.18]], 8, null, v(0, 0, -s * 22)));
+    }
+    pl(2, upperG, 0.42, 8.4, 1.66, g => lathe(g, aGlow, [[0, 0], [0.3, 0], [0.3, 0.1], [0.2, 0.18], [0, 0.18]], 8, null, v(84)));
+    for (const s of [-1, 1]) pl(2, upperG, s * 1.02, 8.3, 1.6, g => prism(g, aAmber, pt([[-0.07, -0.66], [0.07, -0.66], [0.07, 0.66], [-0.07, 0.66]]), 0.1, null, v(-6, 0, -s * 14), 0.03));
+    for (const s of [-1, 1]) pl(2, headG, s * 0.96, 10.72, 0.66, g => prism(g, aDark, pt([[-0.6, 0.34], [0.36, 0.34], [0.5, -0.1], [0.1, -0.5], [-0.5, -0.3]]), 0.24, null, v(0, s * 18, 0), 0.08, 'x'));
+    pl(2, headG, 0, 11.08, 1.28, g => hull(g, aGlow, [[-0.13, 0.84, 0.07], [0.13, 0.9, 0.07]]));
+    pl(2, headG, 0, 12.3, -0.1, g => prism(g, aDark, pt([[-1.1, -0.42], [1.02, -0.52], [0.72, 0.1], [-0.2, 0.34], [-1.0, 0.2]]), 0.24, null, null, 0.08, 'x'));
+    pl(2, headG, 0, 12.6, -0.2, g => prism(g, aAmber, pt([[-0.7, -0.08], [0.7, -0.18], [0.5, 0.06], [-0.6, 0.12]]), 0.1, null, null, 0.03, 'x'));
 
     sc.add(avatarGroup);
+    batchRig(avatarGroup, { far: true, cull: false });
 
     // Penanda "move to point": cincin pipih berdenyut di titik klik kanan
     marker = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({
