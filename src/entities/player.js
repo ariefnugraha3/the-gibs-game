@@ -13,6 +13,8 @@ import { playSFX, sfxRoll, sfxLand, ROBOT_STEP_SFX } from '../utils/sfx.js';
 import { stepSoundAt } from '../audio/places.js';
 import { spawnGroundPuff } from './effects.js';   // sirkular aman: dipakai di dalam fungsi
 import { staminaFill } from '../core/dom.js';
+
+const STA_OK = '#45c2b1';   // teal PAL.tech; hijau dicadangkan untuk EXIT dan coolant
 import { medkitMode } from './weapons.js';
 import { showMoveMarker, hideMoveMarker } from './playerAvatar.js';
 
@@ -141,7 +143,7 @@ export function resetPlayerState() {
     dodgeActive = false; dodgeProgress = 0; dodgeT = 0; dodgeCd = 0;
     setDodgeInvuln(false);
     staminaFill.style.width = '100%';
-    staminaFill.style.background = '#3ddc6a';
+    staminaFill.style.background = STA_OK;
 }
 
 // --- Gerak player per frame (top-down 2026-07-11: WASD = SUMBU LAYAR, karena
@@ -165,7 +167,7 @@ export function updatePlayerMovement(dt, step) {
     if (staExhausted && stamina >= CFG.stamina.recoverThreshold) staExhausted = false;
     // Bar HUD: hijau -> oranye -> merah (merah juga penanda exhausted)
     staminaFill.style.width = (stamina / CFG.stamina.max * 100) + '%';
-    staminaFill.style.background = staExhausted ? '#e74c3c' : stamina > CFG.stamina.max * 0.45 ? '#3ddc6a' : '#e0a53e';
+    staminaFill.style.background = staExhausted ? '#e04a34' : stamina > CFG.stamina.max * 0.45 ? STA_OK : '#e0a53e';
 
     // Cooldown dodge meluruh tiap frame (dari waktu MULAI dodge).
     if (dodgeCd > 0) dodgeCd -= dt;

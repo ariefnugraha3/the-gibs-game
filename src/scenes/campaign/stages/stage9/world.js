@@ -32,6 +32,9 @@ import {
 import { STAGE7_ROAD_VEHICLE_SPECS } from '../stage7/roadVehicles.js';
 import { BARREL_RADIUS } from '../../../../entities/barrels.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
+import { hull, lathe, limb, slab } from '../../../../utils/meshKit.js';
+import { fuselage, wing } from '../../../../utils/aeroKit.js';
+import { carGlass, carPaint } from '../../../../utils/carKit.js';
 
 export const S9_ORIGIN = Object.freeze({ x: 300000, z: 0 });
 export const S9_FRONT_ORIGIN = Object.freeze({ x: 306000, z: 0 });
@@ -657,114 +660,154 @@ function buildHangar(parent, M) {
     count('maintenanceHangar');
 }
 
-function buildParkedAirliner(parent, M, x, z, variant = 0) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const body = variant & 1 ? M.panel : M.white;
-    // JET REGIONAL 2045 (permintaan user 2026-08-27: "mana ada pesawat pakai
-    // baling-baling"). Dua isyarat jet yang paling terbaca dari kamera oblique
-    // adalah SAYAP MENYAPU dan NACELLE BERCOWL, jadi keduanya yang dipakai.
-    //
-    // Nacelle duduk DI ATAS sayap, dan itu bukan gaya-gayaan: pesawat 22 m
-    // dengan sayap tinggi 4,1 m tak punya ruang untuk menggantung fan
-    // berdiameter 2,1 m di bawahnya tanpa menaruhnya setinggi kepala player —
-    // sementara ruang di bawah sayap HARUS tetap kosong, karena collider
-    // pesawat ini hanya badannya dan player memang berjalan di bawah sayap
-    // untuk berpindah antar-stand. Bonusnya: dari atas, mesinnya justru terlihat.
-    const R = am(1.45), LEN = S9_AIRLINER_LEN, SPAN = S9_AIRLINER_SPAN;
-    const deck = am(2.9), wingY = am(4.1), finH = am(5);
-    const sweep = S9_AIRLINER_SWEEP, tanS = Math.tan(sweep);
-    const half = SPAN * .5, zRoot = am(.6);
-    cylinder(g, body, R, LEN * .72, 0, deck, LEN * .02, 16, 'z');
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(R, 14, 10), body);
-    nose.position.set(0, deck, LEN * .38); nose.scale.z = 1.7;
-    nose.castShadow = true; g.add(nose);
-    const radome = new THREE.Mesh(new THREE.SphereGeometry(R * .55, 10, 8), M.frame);
-    radome.position.set(0, deck - am(.1), LEN * .49); radome.scale.z = 1.3; g.add(radome);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(R, LEN * .4, 14), body);
-    tail.position.set(0, deck + am(.95), -LEN * .52); tail.rotation.x = -Math.PI * .5;
-    tail.castShadow = true; g.add(tail);
-    // Sayap: dua panel per sisi pada SATU garis sapu yang menerus. Panjang tiap
-    // panel dibagi cos(sweep) supaya rentang sayapnya tetap SPAN setelah diputar.
-    box(g, body, am(4.8), am(1.3), am(3.8), 0, wingY - am(.55), zRoot);
+// JET PENUMPANG 2045: badan loft, sayap RENDAH berdihedral, dan dua turbofan
+// yang MENGGANTUNG di bawah-depan sayap (permintaan user 2026-12-31: mesin di
+// atas sayap terbaca sebagai pesawat terbalik). Seluruh nacelle dan roda berada
+// di dalam lebar collider badan (am(5) per sisi), jadi yang tergambar di bawah
+// sayap memang menghalangi, sedangkan ujung sayapnya tetap bisa dilewati di bawah.
+const jetCache = new Map();
+function jetParts(M, variant) {
+    const key = variant % 6;
+    if (jetCache.has(key)) return jetCache.get(key);
+    const g = new THREE.Group(), v = (x, y, z) => new THREE.Vector3(am(x), am(y), am(z));
+    const body = variant & 1 ? M.jetGrey : M.jetWhite;
+    const accent = [M.jetRed, M.jetTeal, M.jetAmber][variant % 3];
+    const deck = 2.9, L = .02;
+    const F = fuselage([
+        [-11, .16, 1.2], [-10.4, .32, 1.1], [-9, .66, .78], [-7.4, 1.02, .42], [-5.8, 1.29, .15], [-4.2, 1.43, .02], [-3, 1.45, 0],
+        [6.8, 1.45, 0], [7.8, 1.41, -.02], [8.7, 1.27, -.07], [9.5, 1.03, -.14], [10.2, .72, -.2], [10.7, .42, -.24], [11, .1, -.26],
+    ].map(([z, r, o]) => [am(z), am(r), am(deck + o)]));
+    F.body(g, body);
+    const skinAt = (mat, z0, z1, a0, a1, lift = L, slant = 0) =>
+        F.patch(g, mat, am(z0), am(z1), a0, a1, am(lift), am(slant));
+    skinAt(M.jetGrey, -9.2, 9.3, 214, 326, .012);                     // perut
+    skinAt(accent, -9.6, -5.4, -32, 212, .016, 1.5);                  // sapuan livery
+    skinAt(accent, -5.2, -4.75, -32, 212, .016, 1.5);
+    skinAt(M.rubber, -11, -10.75, 0, 360, .012);                      // buangan APU
     for (const s of [-1, 1]) {
-        for (const [y0, y1, chord] of [
-            [am(1.1), half * .58, am(2.7)],
-            [half * .58, half - am(.5), am(1.7)],
-        ]) {
-            const ym = (y0 + y1) * .5, span = (y1 - y0) / Math.cos(sweep);
-            const panel = box(g, body, span, am(.45), chord, s * ym, wingY, zRoot - tanS * ym);
-            panel.rotation.y = s * sweep;
+        const A = (a) => s > 0 ? a : 180 - a;
+        skinAt(accent, -4.4, 9.2, A(-17), A(-11));
+        // kokpit: tiga kaca per sisi dengan pilar badan di antaranya
+        skinAt(M.jetGlass, 8.95, 9.75, A(56), A(87), .022, -.12);
+        skinAt(M.jetGlass, 8.75, 9.5, A(30), A(52), .022, -.3);
+        skinAt(M.jetGlass, 8.45, 9.1, A(15), A(28), .022, -.3);
+        for (let wz = -6.4; wz < 7.9; wz += .72) {
+            if (Math.abs(wz - 6.28) < .75 || Math.abs(wz + 5.4) < .5) continue;
+            skinAt(M.jetGlass, wz - .15, wz + .15, A(9), A(27), .024);
         }
-        const tipY = half - am(.35);
-        const wl = box(g, M.hazard, am(.4), am(1.7), am(1.2),
-            s * tipY, wingY + am(.75), zRoot - tanS * tipY);
-        wl.rotation.z = -s * .2; wl.rotation.y = s * sweep;
+        for (const [dz, w, a0, a1] of [[6.28, .46, -22, 34], [-5.4, .34, -14, 34]]) {
+            skinAt(M.frame, dz - w - .04, dz + w + .04, A(a0 - 1.6), A(a1 + 1.6), .018);
+            skinAt(body, dz - w, dz + w, A(a0), A(a1), .026);
+            skinAt(M.jetGlass, dz - .11, dz + .11, A(17), A(26), .034);
+            skinAt(M.steel, dz + w * .5, dz + w * .8, A(-2), A(1), .036);
+        }
     }
-    // Dua TURBOFAN bercowl lewat modul bersama: kipasnya terkurung di dalam
-    // cowl, jadi pesawat ini tak bisa diam-diam kembali berbaling-baling.
-    const nacelleMats = {
-        cowl: body, lip: M.steel, duct: M.rubber,
-        hub: M.frame, fan: M.steel, nozzle: M.frame,
-    };
-    const cowlR = am(1.05);
-    let nacelle = null;
+    skinAt(M.frame, -4, -1.9, -52, -18, .016);                        // pintu kargo kanan
+    skinAt(M.jetGrey, -3.94, -1.96, -50.4, -19.6, .022);
+    for (const z of [-7.6, -4.2, 0, 4.2, 7.4]) skinAt(M.frame, z - .012, z + .012, -30, 210, .014);
+
+    // fairing perut tempat akar sayap dan roda utama
+    hull(g, body, [[-4.4, .3, .1], [-3.4, 1.15, .5], [-1.5, 1.72, .7], [1.6, 1.72, .7], [3, 1.2, .5], [4, .3, .1]]
+        .map(([z, a, b]) => [am(z), am(a), am(b), .5, 0, am(1.72)]), null, null, 'z', 60);
+
+    const tan = Math.tan(S9_AIRLINER_SWEEP) + .12, half = S9_AIRLINER_SPAN * .5 / CAMP_M;
+    const lead = (d) => 3.1 - d * tan, up = (d) => 1.92 + d * .098;
+    const chord = (d) => d < 4.6 ? 4.7 - (d - 1) * .5 : 2.9 - (d - 4.6) * .235;
     for (const s of [-1, 1]) {
-        const ey = s * am(4.4), ez = zRoot - tanS * am(4.4) + am(1);
-        const nacY = wingY + am(1.3);
-        box(g, body, am(1.6), am(1.7), am(3.2), ey, wingY + am(.6), ez);   // pilon
-        nacelle = buildTurbofan(g, nacelleMats,
-            { x: ey, y: nacY, z: ez, cowlRadius: cowlR, length: am(3.8), blades: 11 });
+        const st = [1, 2.8, 4.6, 8.4, 11.6].map(d => ({ p: v(s * d, up(d), lead(d)), c: am(chord(d)), t: am(.62 - d * .036) }));
+        st.push({ p: v(s * (half - .32), up(11.6) + .2, lead(11.6) - .32), c: am(1), t: am(.17) },
+            { p: v(s * (half - .12), up(11.6) + .62, lead(11.6) - .72), c: am(.86), t: am(.13) },
+            { p: v(s * half, up(11.6) + 1.75, lead(11.6) - 1.5), c: am(.42), t: am(.07) });
+        const W = wing(st, s);
+        W.body(g, body);
+        const n = st.length - 1;
+        W.line(g, M.frame, .12 / n, 3.9 / n, .73, .016, am(.03));    // flap dan aileron
+        W.line(g, M.frame, .3 / n, 3.9 / n, .15, .014, am(.03));      // slat
+        W.line(g, M.jetGrey, .3 / n, 3.9 / n, .012, .1, am(.012));
+        for (const k of [1.55, 2.45, 3.1]) W.line(g, M.frame, k / n, k / n + .005, .73, .26, am(.03));
+        const tip = wing(st.slice(-3), s);
+        tip.line(g, accent, .1, 1, .03, .9, am(.016));
+        for (const d of [2.6, 6.2, 8.6])                              // rel flap
+            hull(g, body, [[-.95, .04, .04], [-.5, .1, .13], [.3, .12, .16], [1, .03, .04]]
+                .map(([z, a, b]) => [am(z), am(a), am(b), .5]), v(s * d, up(d) - .16, lead(d) - chord(d) * .8), null, 'z', 60);
+
+        const ex = s * 3.85, ey = 1.3, ez = 1.75, r = .92;
+        jetCache.nacelle = buildTurbofan(g, {
+            cowl: body, lip: M.steel, duct: M.rubber, hub: M.frame, fan: M.steel, nozzle: M.steel,
+        }, { x: am(ex), y: am(ey), z: am(ez), cowlRadius: am(r), length: am(3.4), blades: 11, radial: 18 });
+        lathe(g, accent, [[am(r * 1.012), am(ez + .72)], [am(r * 1.004), am(ez + 1.12)]], 22, v(ex, ey, 0), { x: 90, y: 0, z: 0 });
+        wing([{ p: v(ex, ey + .74, ez + .95), c: am(3.1), t: am(.3) }, { p: v(ex, ey + 1.02, ez + .35), c: am(3), t: am(.3) },
+            { p: v(ex, up(3.85) - .02, ez - .25), c: am(2.6), t: am(.26) }], 1, 1).body(g, body);
+
+        const stab = [[.35, 3.55, -7.5, 2.35, .3], [2.2, 3.74, -8.45, 1.75, .2], [4.4, 3.96, -9.6, 1, .1]];
+        const S = wing(stab.map(([d, y, z, c, t]) => ({ p: v(s * d, y, z), c: am(c), t: am(t) })), s, 1);
+        S.body(g, body); S.line(g, M.frame, .12, .95, .68, .026, am(.03));
+
+        // roda utama
+        limb(g, M.steel, v(s * 2, 1.9, -1.1), v(s * 2.05, .62, -1.15), am(.13), am(.09), 8);
+        limb(g, M.steel, v(s * 1.2, 1.75, -1.1), v(s * 2, 1.05, -1.12), am(.07), am(.06), 6);
+        jetWheels(g, M, s * 2.05, .56, -1.15, .56, .3, .3);
+        slab(g, body, am(.06), am(1), am(1.3), am(s * 2.5), am(1.45), am(-1.12), am(.12), am(.02), { x: 0, y: 0, z: s * -9 });
+        slab(g, M.hazard, am(.14), am(.07), am(.22), am(s * (half - .12)), am(up(11.6) + .42), am(lead(11.6) - .62), am(.03), am(.02));
     }
-    // Roda pendarat: nose gear + main gear ganda dalam sponson badan.
-    cylinder(g, M.steel, am(.15), am(2.3), 0, am(1.15), LEN * .3, 8);
-    for (const dz of [-am(.32), am(.32)])
-        cylinder(g, M.rubber, am(.42), am(.28), 0, am(.42), LEN * .3 + dz, 10, 'z');
+
+    const fin = wing([{ p: v(0, 3.95, -5.6), c: am(4.3), t: am(.34) }, { p: v(0, 4.6, -6.6), c: am(3.5), t: am(.32) },
+        { p: v(0, 8.5, -9.35), c: am(1.75), t: am(.18) }, { p: v(0, 8.75, -9.75), c: am(1.25), t: am(.1) }], 1, 1);
+    fin.body(g, accent);
+    for (const f of [fin, wing([{ p: v(0, 3.95, -5.6), c: am(4.3), t: am(.34) }, { p: v(0, 4.6, -6.6), c: am(3.5), t: am(.32) },
+        { p: v(0, 8.5, -9.35), c: am(1.75), t: am(.18) }, { p: v(0, 8.75, -9.75), c: am(1.25), t: am(.1) }], -1, 1)]) {
+        f.line(g, M.frame, .3, .98, .7, .02, am(.03));
+        f.line(g, body, .5, .58, .1, .85, am(.016));
+        f.line(g, body, .62, .65, .1, .85, am(.016));
+    }
+
+    // roda hidung, pintu roda, antena dan lampu
+    limb(g, M.steel, v(0, 1.75, 7.7), v(0, .5, 7.95), am(.11), am(.08), 8);
+    limb(g, M.steel, v(0, 1.6, 6.9), v(0, 1, 7.85), am(.06), am(.05), 6);
+    jetWheels(g, M, 0, .4, 7.95, .4, .2, .2);
+    for (const s of [-1, 1]) slab(g, body, am(.05), am(.62), am(1.5), am(s * .42), am(1.25), am(7.5), am(.1), am(.02), { x: 0, y: 0, z: s * 12 });
+    slab(g, M.white, am(.3), am(.14), am(.1), 0, am(1.15), am(7.98), am(.04), am(.02));
+    for (const [z, h] of [[3.4, .34], [-1.2, .3]])
+        wing([{ p: v(0, deck + 1.42, z), c: am(.5), t: am(.07) }, { p: v(0, deck + 1.44 + h, z - .24), c: am(.22), t: am(.04) }], 1, 1).body(g, body);
+    lathe(g, M.hazard, [[am(.11), 0], [am(.1), am(.1)], [0, am(.18)]], 10, v(0, deck + 1.44, .9));
+    g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const made = { g, top: am(8.75), nacelle: jetCache.nacelle };
+    jetCache.set(key, made);
+    return made;
+}
+
+function jetWheels(g, M, x, y, z, r, w, gap) {
     for (const s of [-1, 1]) {
-        box(g, body, am(1.6), am(1.5), am(4.4), s * am(1.6), am(1.6), -LEN * .05);
-        cylinder(g, M.steel, am(.16), am(2), s * am(1.6), am(1), -LEN * .06, 8);
-        for (const dz of [-am(.62), am(.62)])
-            cylinder(g, M.rubber, am(.5), am(.32), s * am(1.6), am(.5), -LEN * .06 + dz, 10, 'z');
+        const at = new THREE.Vector3(am(x + s * gap), am(y), am(z)), rot = { x: 0, y: 0, z: 90 };
+        lathe(g, M.rubber, [[r * .56, -w / 2], [r * .9, -w / 2], [r, -w * .28], [r, w * .28], [r * .9, w / 2], [r * .56, w / 2]]
+            .map(p => p.map(am)), 16, at, rot, 40);
+        lathe(g, M.steel, [[0, -w * .3], [r * .3, -w * .34], [r * .56, -w * .46], [r * .56, w * .46], [r * .3, w * .34], [0, w * .3]]
+            .map(p => p.map(am)), 12, at, rot, 30);
     }
-    // Ekor T dengan sirip MENYAPU; bidang datarnya diletakkan di puncak sirip
-    // yang dihitung, bukan diketik, supaya sapuan sirip bisa diubah bebas.
-    const finSweep = .44, finZ = -LEN * .43;
-    const fin = box(g, body, am(.6), finH, am(3.4), 0, deck + am(1.5) + finH * .5, finZ);
-    fin.rotation.x = -finSweep;
-    const finTopY = deck + am(1.5) + finH * .5 * (1 + Math.cos(finSweep));
-    const finTopZ = finZ - finH * .5 * Math.sin(finSweep);
-    box(g, variant % 3 ? M.hazard : M.tech, am(.66), finH * .42, am(1.6),
-        0, finTopY - finH * .28, finTopZ + finH * .12, false);
-    box(g, body, am(2.2), am(.6), am(2.4), 0, finTopY, finTopZ);
-    const stabSweep = .3, stabHalf = am(4.3);
-    for (const s of [-1, 1]) {
-        const stab = box(g, body, stabHalf / Math.cos(stabSweep), am(.4), am(1.9),
-            s * stabHalf * .5, finTopY, finTopZ - Math.tan(stabSweep) * stabHalf * .5);
-        stab.rotation.y = s * stabSweep;
-    }
-    // Jendela kabin, pintu penumpang, pintu kargo dan cheatline.
-    for (const s of [-1, 1]) {
-        for (let pz = -LEN * .26; pz <= LEN * .3; pz += am(1.05))
-            box(g, M.glass, am(.06), am(.5), am(.36), s * R, deck + am(.6), pz, false);
-        box(g, M.frame, am(.07), am(1.7), am(.8), s * R, deck + am(.1), LEN * .27, false);
-        box(g, M.hazard, am(.07), am(.24), LEN * .6, s * R, deck - am(.3), 0, false);
-    }
-    box(g, M.frame, am(.07), am(1.3), am(1.7), R, deck - am(.15), -LEN * .18, false);
+}
+
+function buildParkedAirliner(parent, M, x, z, variant = 0) {
+    const jet = jetParts(M, variant), g = jet.g.clone();
+    g.position.set(x, 0, z);
     runwayLayoutRecords.engines = {
         type: 'ducted-turbofan',
         perAircraft: 2,
-        cowlRadiusM: +(nacelle.cowlRadius / CAMP_M).toFixed(3),
-        fanRadiusM: +(nacelle.fanRadius / CAMP_M).toFixed(3),
-        ducted: nacelle.fanRadius < nacelle.cowlRadius,
-        wingSweep: +sweep.toFixed(3),
+        cowlRadiusM: +(jet.nacelle.cowlRadius / CAMP_M).toFixed(3),
+        fanRadiusM: +(jet.nacelle.fanRadius / CAMP_M).toFixed(3),
+        ducted: jet.nacelle.fanRadius < jet.nacelle.cowlRadius,
+        wingSweep: +S9_AIRLINER_SWEEP.toFixed(3),
+        // diukur dari yang dibangun: puncak nacelle vs punggung sayap di atasnya
+        topM: +((jet.nacelle.group.position.y + jet.nacelle.cowlRadius) / CAMP_M).toFixed(3),
+        wingM: +(1.92 + 3.85 * .098).toFixed(3),
+        outerM: +((Math.abs(jet.nacelle.group.position.x) + jet.nacelle.cowlRadius) / CAMP_M).toFixed(3),
     };
-    drawnM('parked-airliner', (finTopY + am(.4)) / CAMP_M);
-    drawnM('parked-airliner-span', SPAN / CAMP_M);
-    drawnM('parked-airliner-length', LEN / CAMP_M);
+    drawnM('parked-airliner', jet.top / CAMP_M);
+    drawnM('parked-airliner-span', S9_AIRLINER_SPAN / CAMP_M);
+    drawnM('parked-airliner-length', S9_AIRLINER_LEN / CAMP_M);
     weldOccluder(S9_OCC, parent, g, {
-        x, z, hx: SPAN * .5, hz: LEN * .58, top: finTopY + am(.8),
+        x, z, hx: S9_AIRLINER_SPAN * .5, hz: S9_AIRLINER_LEN * .5, top: jet.top,
     });
-    addBlocker(x, z, am(5), LEN * .5, am(4), 0, 'parked-airliner');
+    addBlocker(x, z, am(5), S9_AIRLINER_LEN * .5, am(4), 0, 'parked-airliner');
     count('parkedAirliner');
     runwayLayoutRecords.parkedAircraft++;
 }
@@ -2751,6 +2794,8 @@ function buildWorld() {
         // marka bahaya), bukan merah-bata M.hazard yang dipakai bodi prop.
         taxiLine: material(PAL.amber, 0.92, 0.02),
         glass: material(0x244750, 0.28, 0.22),
+        jetWhite: carPaint(material(0xe6e4dc)), jetGrey: carPaint(material(0x9aa0a2)), jetRed: carPaint(material(PAL.hazard)),
+        jetTeal: carPaint(material(PAL.tech)), jetAmber: carPaint(material(PAL.amber)), jetGlass: carGlass(material(0x141b20)),
         runwayLight: material(PAL.tech, 0.42, 0.05, { emissive: PAL.techDim, emissiveIntensity: EMISSIVE_MAX }),
     };
 

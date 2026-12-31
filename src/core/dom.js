@@ -18,6 +18,8 @@ export const aircraftBombCount = document.getElementById('aircraftBombCount');
 export const aircraftBombHint = document.getElementById('aircraftBombHint');
 export const inventoryHud = document.getElementById('inventoryHud');
 export const barsHud = document.getElementById('barsHud');
+export const hudDeck = document.getElementById('hudDeck');
+export const ammoFill = document.getElementById('ammoFill');
 export const healthRow = document.getElementById('healthRow');
 export const healthLabel = document.getElementById('healthLabel');
 export const staminaRow = document.getElementById('staminaRow');
@@ -189,7 +191,7 @@ export const cineFadeDebug = () => {
 
 // ===== Tombol SKIP CUTSCENE (2026-07-19, permintaan user): tombol kanan-bawah
 // yang tampil selama cutscene (intro campaign & tank-boss stage 4). Dibuat
-// LAZY (sekali) via JS supaya index.html tak perlu berubah; style inline.
+// LAZY (sekali) via JS; gayanya di css/hud.css.
 // KLIK tombol dan tombol SPACE/Enter (input.js, saat pointer terkunci kursor
 // tak terlihat — cutscene tank) sama-sama lewat triggerCutsceneSkip().
 // Callback SEKALI-JALAN: sekali terpicu langsung dilepas (anti double-skip). =====
@@ -200,12 +202,6 @@ export function showCutsceneSkip(onSkip) {
         skipBtn = document.createElement('button');
         skipBtn.id = 'cutsceneSkip';
         skipBtn.textContent = 'SKIP ▸ [SPACE]';
-        skipBtn.style.cssText =
-            'position:fixed;right:26px;bottom:64px;z-index:60;display:none;'
-            + 'padding:10px 18px;background:rgba(20,18,14,0.82);color:#ffb03b;'
-            + 'border:1px solid rgba(255,176,59,0.55);border-radius:4px;'
-            + 'font-family:inherit;font-size:13px;font-weight:700;letter-spacing:0.14em;'
-            + 'cursor:pointer;pointer-events:auto;';
         skipBtn.addEventListener('click', (e) => { e.stopPropagation(); triggerCutsceneSkip(); });
         if (document.body) document.body.appendChild(skipBtn);
     }

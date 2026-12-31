@@ -6,12 +6,12 @@ const TAU = Math.PI * 2, D2R = Math.PI / 180;
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const _a = v3(0, 0, 0), _b = v3(0, 0, 0), _n = v3(0, 0, 0);
 
-function tri(out, a, b, c, hint) {
+export function tri(out, a, b, c, hint) {
     _n.crossVectors(_a.subVectors(b, a), _b.subVectors(c, a));
     if (_n.lengthSq() < 1e-10) return;
     if (_n.dot(hint) < 0) out.push(a, c, b); else out.push(a, b, c);
 }
-function quad(out, a, b, c, d, hint) { tri(out, a, b, c, hint); tri(out, a, c, d, hint); }
+export function quad(out, a, b, c, d, hint) { tri(out, a, b, c, hint); tri(out, a, c, d, hint); }
 
 export function finish(t, crease) {
     const nf = t.length / 3, fn = [], at = new Map(), keys = [];

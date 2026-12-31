@@ -19,7 +19,7 @@
 
 import { CFG } from '../core/config.js';
 import { camera, viewCam } from '../core/renderer.js';
-import { GEO, player, robots, isPaused } from '../core/state.js';
+import { GEO, player, robots, isPaused, cinematicActive } from '../core/state.js';
 import { aimPoint } from '../core/input.js';
 import { eyeHCur, dodgeActive, dodgeProgress, dodgeDirX, dodgeDirZ } from './player.js';
 import { currentWeapon, medkitMode, meleeT, MELEE_TIME, gunRecoil, switchAnim, meleeDirX, meleeDirZ, meleeSide, shotT, shotDur, shotKick, shotSide, recoilStack } from './weapons.js';   // sirkular aman: dibaca di dalam fungsi
@@ -1173,7 +1173,8 @@ export function setAvatarRadioPose(on, yaw = 0, gesture = 'gibranCall', progress
     radioPoseDbg.gesture = active ? gesture : '';
     radioPoseDbg.progress = radioPoseProgress;
 }
-export const avatarRadioDebug = () => ({ ...radioPoseDbg });
+const radioPoseDrawn = () => radioPoseActive && cinematicActive;
+export const avatarRadioDebug = () => ({ ...radioPoseDbg, drawn: radioPoseDrawn() });
 
 // Pose penembak kendaraan: animasi aim/senjata normal tetap berjalan, hanya
 // pangkal tubuh dinaikkan ke roof hatch dan kaki disembunyikan di dalam kabin.
@@ -1394,7 +1395,9 @@ export function updatePlayerAvatar(dt) {
 
     // ===== RADIO CUTSCENE Stage 4: pose komunikasi mengambil alih aim/gait/AFK
     // selama dialog penutup, tetapi posisi root + armor tetap diperbarui di atas.
-    if (radioPoseActive) { poseRadio(dt); return; }
+    // hanya saat pemain tak memegang kendali: dialog di tengah permainan tidak
+    // boleh membekukan badan yang masih digerakkan keyboard dan mouse
+    if (radioPoseDrawn()) { poseRadio(dt); return; }
 
     // ===== RANTAI HADAP MANUSIAWI (2026-07-12 — menggantikan lookAt seluruh
     // badan): KAKI (root) menghadap ARAH GERAK, TORSO (upperG) memuntir ke

@@ -73,6 +73,7 @@ Four supporting contracts came with it. (1) **`camLookY` — a new OPTIONAL scen
 ```
 index.html            DOM overlay + CDN scripts + <script type="module" src="src/main.js">
 css/style.css         seluruh CSS (+ @font-face Gasalt — SATU-SATUNYA font UI sejak 2026-09-13)
+css/hud.css           HUD dalam-game bergaya stainless steel (konsol, radar, bos, radio, menu jeda); tekstur assets/images/hud/steel.png
 config/gameplay.json  SEMUA konstanta mekanik yang bisa di-tuning (lihat tabel di bawah)
 config/stage10.json   tuning Stage 10 SAJA — MANDIRI PENUH (modulnya tak membaca config lain);
                       digabung ke CFG.campaign.stage10 lewat CONFIG_PARTS
@@ -581,6 +582,7 @@ Smoke section **27** pins it: opacity comes from CFG, no other file keeps an occ
 | `world/looks.js` | `LOOKS`, `lookFor`, `setLook`, `tickLook`, `activeLook` | look per stage light key |
 | `utils/rigBatch.js` | `batchRig`, `exposeRig`, `releaseRigs`, `canBatchRig`, `setRigCull` | one draw call per rig |
 | `utils/shapes.js`, `utils/meshKit.js`, `utils/foliage.js` | `taper`, `chamfer`; `hull`, `prism`, `slab`, `lathe`, `tube`, `limb`, `weldJoints`; `crownGeometry`, `frondGeometry` | procedural geometry |
+| `utils/aeroKit.js` | `fuselage(secs, seg)` → `skin/body/patch/at`, `wing(stations, side, belly)` → `top/body/line` | lofted aircraft skins (Stage 9 parked jets) |
 | `entities/gibranModel.js` | `GibranModel`, `WEAPON_AT` | player body and base weapons |
 | `ascii/kit.js`, `ascii/stage.js`, `ascii/view.js` | `AsciiStage`, `AsciiView`, `asciiSupported`, `loadAsciiFont` | ASCII scene and renderer |
 | `ascii/cine.js` | `asciiScript`, `asciiStart`, `asciiCut`, `asciiFollow`, `asciiFeed`, `asciiClose`, `asciiDrop`, `asciiFrame`, `asciiOverlay`, `asciiReady` | cutscene player |

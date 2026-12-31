@@ -289,8 +289,10 @@ function buildNacelle(rig, M, side) {
     pivot.position.set(6, T.wingY, side * T.nacelleZ);
     rig.group.add(pivot);
 
-    bx(pivot, M.body, 22, 9.6, 11, 0, 0, 0);                  // pylon/fairing
-    bx(pivot, M.trim, 24, 1.2, 1.4, 0, 5.2, 0);
+    // corong nacelle kini benar-benar berongga di depan muka kipas (x < -3.9):
+    // dudukan sayap hanya boleh mengisi separuh belakangnya
+    bx(pivot, M.body, 13, 9.6, 11, 4.5, 0, 0);                // pylon/fairing
+    bx(pivot, M.trim, 13, 1.2, 1.4, 4.5, 5.2, 0);
 
     // Nacelle bersama menghadap +z LOKALNYA; hidung pesawat ada di -x, jadi
     // dibungkus rotation.y = -PI/2. Jangan tulis +PI/2: itu memasang mesinnya
@@ -311,7 +313,7 @@ function buildNacelle(rig, M, side) {
     T.nacelleLength * 0.52, 0, 0, 0, 0, Math.PI / 2);
     ring.castShadow = false;
     for (const s of [-1, 1])
-        bx(pivot, M.trim, 18, 1.1, 1.1, -2, s * 6.4, 0);      // strake cowl
+        bx(pivot, M.trim, 18, 1.1, 1.1, -2, s * 9.6, 0);      // strake cowl
 
     rig.nacelles.push({ pivot, fan: jet.fan, jet, side });
 }

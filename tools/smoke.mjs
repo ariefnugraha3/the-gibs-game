@@ -5923,6 +5923,18 @@ const s4RadioPose = avMod.avatarRadioDebug();
 T('S4 OUTRO POSE: tangan kiri di telinga, tangan kanan lebih rendah memegang laras turun',
     s4RadioPose.active && s4RadioPose.leftY > 10 && s4RadioPose.rightY < s4RadioPose.leftY - 2
     && s4RadioPose.gunPitch > 0.5 && s4RadioPose.gesture === 'gibranCall');
+{
+    // laporan user 2026-12-31: di bandara badan membeku saat dialog padahal pemain
+    // masih memegang kendali. Pose radio hanya boleh mengambil alih saat cutscene.
+    const was = stateMod.cinematicActive;
+    stateMod.setCinematicActive(true);
+    const held = avMod.avatarRadioDebug().drawn;
+    stateMod.setCinematicActive(false);
+    const free = avMod.avatarRadioDebug();
+    stateMod.setCinematicActive(was);
+    T('AVATAR DIALOG: pose radio hanya mengambil alih badan saat cutscene, bukan saat pemain bergerak',
+        held === true && free.active === true && free.drawn === false);
+}
 s4mod.stage4Scene.updateMode(1.1 / Math.max(1, S4DLGCFG.cps));
 T('S4 OUTRO TYPEWRITER: dialog radio mulai tepat satu karakter',
     s4mod.outroDialogueDebug().chars === 1
@@ -15930,6 +15942,10 @@ if (false) {
             && airSources.every(src => src.includes("utility/turbofan.js"))
             // Sayap menyapu: isyarat jet paling terbaca dari kamera oblique.
             && R3.engines.wingSweep >= 0.2 && R3.engines.perAircraft === 2);
+        // laporan user 2026-12-31 "mesinnya terlihat berada di atas": mesin
+        // menggantung DI BAWAH sayap dan tetap di dalam collider badan (±5 m).
+        T('S9 JET: mesin pesawat parkir menggantung di bawah sayap, di dalam collider badan',
+            R3.engines.topM < R3.engines.wingM && R3.engines.outerM <= 5);
         {
             // Kipas transport kini berputar pada sumbu lokal +z (poros nacelle
             // bersama), bukan +x seperti rig lamanya — buktikan ia benar-benar
@@ -17474,11 +17490,28 @@ if (false) {
         flightHud10.bombVisible && flightHud10.bombCount === `×${C10.bomb.start}`
         && flightHud10.bombHint === 'SPACE / RMB'
         && !s10.stage10Scene.hudStatus().includes('BOMB'));
-    const flightHudCss10 = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const flightHudCss10 = fs.readFileSync(ROOT + '/css/hud.css', 'utf8');
     T('S10 HUD: panel airframe punya rangka 350px dan bar kokoh setinggi 20px',
         /#barsHud\.aircraftHud\s*\{[^}]*width:\s*350px/s.test(flightHudCss10)
         && /#barsHud\.aircraftHud #healthRow \.barShell\s*\{[^}]*height:\s*20px/s
             .test(flightHudCss10));
+    {
+        const page = fs.readFileSync(ROOT + '/index.html', 'utf8');
+        const deck = page.slice(page.indexOf('id="hudDeck"'), page.indexOf('id="crosshair"'));
+        const body = (sel) => (flightHudCss10.match(new RegExp(sel + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
+        T('HUD BAJA: vital, rak senjata dan amunisi satu konsol; uang di plat sendiri',
+            page.includes('css/hud.css')
+            && ['deckPlate', 'barsHud', 'healthNum', 'inventoryHud', 'ammoBox', 'ammoFill', 'aircraftBombBox']
+                .every(id => deck.includes(`id="${id}"`))
+            && !deck.includes('id="scoreBox"') && page.includes('id="scoreBox"')
+            && fs.existsSync(ROOT + '/assets/images/hud/steel.png'));
+        T('HUD BAJA: ringan (tanpa backdrop-filter) dan ikut hilang saat cutscene serta epilog',
+            !/backdrop-filter/.test(flightHudCss10)
+            && /body\.cine #hudDeck, body\.cine #scoreBox/.test(flightHudCss10)
+            && /body\.epilogue #hudDeck, body\.epilogue #scoreBox/.test(flightHudCss10));
+        T('HUD BAJA: bar kerja di bawah menu jeda (z 5)',
+            +(body('#medkitBar, #downloadBar').match(/z-index:\s*(\d+)/) || [])[1] < 5);
+    }
     T('S10 CAMERA: tepat dari atas, pesawat di bawah layar, arena bergerak independen',
         s10.stage10Scene.exactTopDown === true
         && s10.stage10Scene.cameraUp.z === -1
@@ -20899,7 +20932,7 @@ if (false) {
             && lookOwners.filter(f => /stage12[\\/]index\.js$/.test(f)).length === 1);
 
         const hudHtml11 = fs.readFileSync(ROOT + '/index.html', 'utf8');
-        const hudCss11 = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+        const hudCss11 = fs.readFileSync(ROOT + '/css/hud.css', 'utf8');
         const domSrc11 = fs.readFileSync(ROOT + '/src/core/dom.js', 'utf8');
         const tankHudSrc4 = fs.readFileSync(ROOT + '/src/scenes/campaign/stages/stage4/index.js', 'utf8');
         const locoHudSrc5 = fs.readFileSync(ROOT + '/src/scenes/campaign/stages/stage5/journey.js', 'utf8');
