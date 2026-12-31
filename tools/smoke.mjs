@@ -4952,30 +4952,36 @@ T('S4: roadside occluders terdaftar (sistem fade objek penghalang aktif)', s4mod
 // footprint terklaim harus bebas zona gameplay (roadsideDebug).
 T('S4: dekor roadside tak menyentuh zona gameplay (parkiran/jalan/alun-alun)',
     s4mod.roadsideDebug().count > 30 && s4mod.roadsideDebug().clear === true);
-{   // ATAP PELANA rumah kampung TIDAK BOLEH TERBALIK (bugfix 2026-07-27, laporan
-    // user): tanda `rotation.x` pernah negatif sehingga tepi TIRIS terangkat dan
-    // BUBUNGAN melesak (atap "V") sampai di bawah puncak dinding. Uji pose murni
-    // (rotasi X THREE: y' = y − z_lokal·sin(rot)) utk kedua paruh atap.
-    const HG = 15, DP = 30;
-    let gableOk = true, ridgeMeet = true, eaveOk = true;
-    let prevRidgeY = null, prevRidgeZ = null;
-    for (const rs of [-1, 1]) {
-        const p = s4mod.gableRoofPose(HG, DP, rs);
-        const yAt = (zl) => p.y - zl * Math.sin(p.rot);
-        const zAt = (zl) => p.z + zl * Math.cos(p.rot);
-        const ridgeY = yAt(-rs * p.len / 2), eaveY = yAt(rs * p.len / 2);   // ujung dalam vs luar
-        if (!(ridgeY > eaveY + 1)) gableOk = false;                         // bubungan HARUS di atas tiris
-        if (Math.abs(eaveY - HG) > 0.01) eaveOk = false;                    // tiris mendarat di puncak dinding
-        if (!(ridgeY > HG)) gableOk = false;                                // bubungan tak boleh di bawah atap dinding
-        const rz = zAt(-rs * p.len / 2);
-        if (Math.abs(rz) > DP * 0.06) ridgeMeet = false;                    // ujung bubungan bertemu di tengah
-        if (prevRidgeY !== null && (Math.abs(prevRidgeY - ridgeY) > 1e-6
-            || Math.abs(prevRidgeZ + rz) > DP * 0.12)) ridgeMeet = false;   // kedua paruh simetris
-        prevRidgeY = ridgeY; prevRidgeZ = rz;
-    }
-    T('S4 atap pelana rumah: bubungan DI ATAS tiris (tidak terbalik)', gableOk);
-    T('S4 atap pelana rumah: tiris mendarat tepat di puncak dinding (tak menembus/menggantung)', eaveOk);
-    T('S4 atap pelana rumah: kedua paruh bertemu simetris di garis bubungan', ridgeMeet);
+{   // GEDUNG KOTA BERSAMA (permintaan user 2026-12-31: "di stage 4 itu gunakan
+    // saja aset gedung yg sama di stage lainnya seperti stage 5, 7, dan 8").
+    const city = await import(R('src/world/cityBuildings.js'));
+    const { trainMats } = await import(R('src/entities/train.js'));
+    const { stage8SceneryMaterials } = await import(R('src/scenes/campaign/stages/stage8/scenery.js'));
+    const src = p => fs.readFileSync(ROOT + '/src/' + p, 'utf8');
+    const s4src = src('scenes/campaign/stages/stage4/index.js');
+    T('S4 GEDUNG: Stage 4 memakai pembangun gedung Stage 5, 7, dan 8, tanpa gedung buatan sendiri',
+        /from '[^']*world\/cityBuildings\.js'/.test(s4src) && /from '[^']*stage7City\.js'/.test(s4src)
+        && !/towerKit\.js|facades\.js/.test(s4src)
+        && /world\/cityBuildings\.js/.test(src('entities/train.js'))
+        && /world\/cityBuildings\.js/.test(src('scenes/campaign/stages/stage8/scenery.js')));
+    const M8 = stage8SceneryMaterials(), M5 = trainMats();
+    const make = {
+        ruko: p => city.ruko(p, M8, 0, 0, 0, 40, 28, 50, 3, 0),
+        block: p => city.block(p, M8, 0, 0, 0, 44, 32, 70, 3, 0),
+        house: p => city.house(p, M8, 0, 0, 0, 30, 22, 18, M8.panel, M8.genteng),
+        warehouse: p => city.warehouse(p, M8, 0, 0, 0, 44, 32, 28),
+        marketShed: p => city.marketShed(p, M8, 0, 0, 0, 42, 30, 23),
+        ...Object.fromEntries([0, 1, 2, 3, 4].map(k =>
+            ['rail' + k, p => city.railBlock(p, M5, 0, 0, 40, 34, 90, k, M5.wallPale)])),
+    };
+    const bad = Object.entries(make).filter(([, fn]) => {
+        const list = []; fn(o => list.push(o));
+        return list.length < 2 || !list.every(o => o.position.y > 0 && Math.abs(o.rotation.x) < Math.PI / 2
+            && Math.abs(o.position.x) < 30 && Math.abs(o.position.z) < 30);
+    }).map(([k]) => k);
+    T(`S4 GEDUNG: tiap bentuk bersama berdiri tegak di petaknya [${bad.join(', ') || 'semua'}]`, bad.length === 0);
+    T('S5 GEDUNG: semua dinding gedung tepi rel berjendela (bahan fasad)',
+        city.railWalls(M5).length === 5 && city.railWalls(M5).every(m => m && m !== M5.concrete && m !== M5.panel));
 }
 {   // KORIDOR JALAN RAYA tetap tembus (2026-07-19: rongsokan dipadatkan): di
     // tiap sampel x sepanjang jalan harus ada z bebas blocker utk player.

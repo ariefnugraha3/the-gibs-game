@@ -56,9 +56,10 @@
 // Lanskap ini MURNI DEKOR: tanpa blocker, tanpa sel nav, tanpa PointLight.
 // Tanpa papan nama tempat/toko/arah — aturan "Stage 5-13 tanpa location sign".
 
-import { BAY } from '../../../../utils/towerKit.js';
+import {
+    rnd, rr, ri, pick, bx, cyl, cone, hipRoof, litBand, house, ruko, block, warehouse, marketShed, mosque,
+} from '../../../../world/cityBuildings.js';
 import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
-import { gfxReady } from '../../../../core/gfx.js';
 import { putCar } from '../../../../utils/carKit.js';
 import { mergeObjectInPlace, materialKey } from '../../../../utils/meshBatch.js';
 import { crownGeometry } from '../../../../utils/foliage.js';
@@ -121,18 +122,6 @@ export const S8_SCENERY_ROWS = Object.freeze({
     span: SPAN, near: NEAR_N, midCount: MID_N, farCount: FAR_N,
 });
 
-// ===== HASH DETERMINISTIK (aturan 6) ====================================
-function hash1(n) {
-    let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
-    x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
-    return (x >>> 0) / 4294967296;
-}
-const rnd = (seed, k) => hash1(seed * 7919 + k * 337 + 11);
-const rr = (seed, k, a, b) => a + (b - a) * rnd(seed, k);
-const ri = (seed, k, a, b) => a + Math.floor(rnd(seed, k) * (b - a + 1));
-const pick = (seed, k, arr) => arr[Math.min(arr.length - 1,
-    Math.floor(rnd(seed, k) * arr.length))];
-
 // Nada turunan token PAL (bukan warna baru) — aturan palet GIBS 2045.
 function shade(hex, f) {
     const r = Math.min(255, Math.round(((hex >> 16) & 255) * f));
@@ -173,21 +162,6 @@ export function stage8SceneryMaterials() {
 // Dekor latar TIDAK ikut shadow map: pada malam sedalam ini bayangannya tak
 // terbaca, sementara biayanya nyata tiap frame (aturan yang sama dengan kota
 // Stage 7).
-function bx(put, mat, sx, sy, sz, x, y, z, yaw = 0) {
-    const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
-    o.position.set(x, y, z); if (yaw) o.rotation.y = yaw;
-    o.castShadow = false; o.receiveShadow = false; put(o); return o;
-}
-function cyl(put, mat, rt, rb, h, seg, x, y, z) {
-    const o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
-    o.position.set(x, y, z);
-    o.castShadow = false; o.receiveShadow = false; put(o); return o;
-}
-function cone(put, mat, r, h, seg, x, y, z) {
-    const o = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), mat);
-    o.position.set(x, y, z);
-    o.castShadow = false; o.receiveShadow = false; put(o); return o;
-}
 function crown(put, mat, r, h, x, y, z) {
     const o = new THREE.Mesh(crownGeometry(r, h, x + z), mat);
     o.position.set(x, y, z);
@@ -201,16 +175,6 @@ function blade(put, mat, len, thick, wide, x, y, z, yaw, droop) {
     o.position.set(x, y, z); o.rotation.set(0, yaw, droop);
     o.castShadow = false; o.receiveShadow = false; put(o); return o;
 }
-// Atap limasan/perisai: kerucut 4 sisi yang SUDAH diputar di level geometry agar
-// penskalaan (w,1,d) menghasilkan alas persegi panjang sejajar sumbu — kalau
-// diputar di level objek, alasnya berubah jadi belah ketupat.
-function hipRoof(put, mat, w, d, h, x, yBase, z) {
-    const g = new THREE.ConeGeometry(0.70711, h, 4).rotateY(Math.PI / 4);
-    const o = new THREE.Mesh(g, mat);
-    o.scale.set(w, 1, d); o.position.set(x, yBase + h / 2, z);
-    o.castShadow = false; o.receiveShadow = false; put(o); return o;
-}
-
 // ===== KOSAKATA PROP ====================================================
 // --- vegetasi ---
 // KELAPA. Mahkotanya dulu sebuah KERUCUT TERBALIK (2026-08-17, laporan user
@@ -262,74 +226,6 @@ function bush(put, M, x, gy, z, r) {
 }
 
 // --- bangunan ---
-// Deret jendela menyala menghadap jalan (+z). Satu-satunya emissive lingkungan
-// di lanskap ini selain kepala lampu jalan.
-function litBand(put, M, x, y, z, w) {
-    if (gfxReady()) return;   // jendela sudah datang dari fasad
-    bx(put, M.lit, w, 2.2, 1.1, x, y, z + 0.7);
-}
-// Rumah kampung / saung: badan + atap limasan. Bedanya cuma material.
-function house(put, M, x, gy, z, w, d, h, wall, roof) {
-    bx(put, wall, w, h, d, x, gy + h / 2, z);
-    hipRoof(put, roof, w * 1.16, d * 1.20, h * 0.60, x, gy + h, z);
-}
-// Bibir atap: list beton menonjol dengan dak gelap di tengahnya.
-function roofLip(put, M, x, y, z, w, d) {
-    bx(put, M.metal, w + 2.2, 2.4, d + 2.2, x, y - 0.2, z);
-    bx(put, M.deck, w - 1.4, 0.8, d - 1.4, x, y + 0.9, z);
-}
-// Ruko: petak sempit selebar satu jendela, kanopi menerus, etalase menyala — TANPA papan nama.
-function ruko(put, M, x, gy, z, w, d, h, seed, k) {
-    const n = Math.max(1, Math.floor(w / BAY + 0.47)), uw = w / n, bh = h * 0.92, wall = pick(seed, k, [M.panel, M.wallTan, M.concrete]);
-    bx(put, wall, w, bh, d, x, gy + bh / 2, z);
-    roofLip(put, M, x, gy + bh, z, w, d);
-    for (let u = 0; u <= n; u++)                                         // dinding pembatas petak
-        bx(put, M.metal, 1.4, bh + 4, d + 1.4, x - w / 2 + uw * u, gy + bh / 2 + 2, z);
-    for (let u = 0; u < n; u++) {
-        litBand(put, M, x - w / 2 + uw * (u + 0.5), gy + bh * 0.62, z + d / 2, uw * 0.62);
-        if ((u + k) % 2) bx(put, wall, uw * 0.6, 6, d * 0.34, x - w / 2 + uw * (u + 0.5), gy + bh + 3, z - d * 0.2);
-    }
-    bx(put, M.deck, w + 3, 1.6, 5, x, gy + h * 0.30, z + d / 2 + 2);   // kanopi
-    bx(put, M.lit, w * 0.86, 2.6, 1, x, gy + h * 0.16, z + d / 2 + 0.6);  // etalase
-}
-// Blok kantor/apartemen: badan + setback + tangki air + antena.
-function block(put, M, x, gy, z, w, d, h, seed, k) {
-    const wall = pick(seed, k, [M.panel, M.concrete, M.wallTan]);
-    bx(put, wall, w, h, d, x, gy + h / 2, z);
-    bx(put, wall, w * 0.62, h * 0.22, d * 0.66, x, gy + h + h * 0.11, z);
-    roofLip(put, M, x, gy + h, z, w, d);
-    roofLip(put, M, x, gy + h * 1.22, z, w * 0.62, d * 0.66);
-    for (const s of [-1, 1]) bx(put, M.metal, 2, h, 2, x + s * w * 0.49, gy + h / 2, z + d * 0.49);
-    for (let f = 1; f <= 3; f++) litBand(put, M, x, gy + h * (0.22 * f + 0.10), z + d / 2, w * 0.74);
-    bx(put, M.metal, w * 0.26, 4, d * 0.26, x + w * 0.22, gy + h + h * 0.22 + 2, z);
-    cyl(put, M.metal, 0.6, 0.6, h * 0.16, 4, x - w * 0.22, gy + h + h * 0.22 + h * 0.08, z);
-}
-// Gudang/bengkel: badan rendah lebar, atap pelana genteng, pintu rol.
-function warehouse(put, M, x, gy, z, w, d, h) {
-    bx(put, M.concrete, w, h, d, x, gy + h / 2, z);
-    hipRoof(put, M.genteng, w * 1.08, d * 1.14, h * 0.46, x, gy + h, z);
-    bx(put, M.deck, w * 0.34, h * 0.72, 1.2, x, gy + h * 0.36, z + d / 2 + 0.6);
-}
-// Pasar/terminal beratap: kolom + dak lebar + deret kios di bawahnya.
-function marketShed(put, M, x, gy, z, w, d, h) {
-    for (let k = 0; k < 4; k++)
-        cyl(put, M.metal, 1.2, 1.2, h, 6, x - w / 2 + (k + 0.5) * (w / 4), gy + h / 2, z);
-    bx(put, M.deck, w + 4, 2.4, d + 4, x, gy + h + 1.2, z);
-    for (let k = 0; k < 3; k++)
-        bx(put, pick(k, 2, [M.panel, M.wallTan, M.concrete]), w / 4, h * 0.52, d * 0.5,
-            x - w / 2 + (k + 0.8) * (w / 4), gy + h * 0.26, z);
-    bx(put, M.lit, w * 0.8, 1.4, 1, x, gy + h * 0.78, z + d / 2 + 1);
-}
-// Masjid kampung: badan + kubah + menara. Arsitektur, bukan papan nama.
-function mosque(put, M, x, gy, z, s) {
-    bx(put, M.panel, s * 2.2, s * 0.9, s * 1.8, x, gy + s * 0.45, z);
-    const dm = new THREE.Mesh(new THREE.SphereGeometry(s * 0.68, 10, 6, 0,
-        Math.PI * 2, 0, Math.PI / 2), M.deck);
-    dm.position.set(x, gy + s * 0.9, z);
-    dm.castShadow = false; dm.receiveShadow = false; put(dm);
-    cyl(put, M.panel, s * 0.22, s * 0.26, s * 2.4, 6, x + s * 1.4, gy + s * 1.2, z);
-    cone(put, M.deck, s * 0.32, s * 0.5, 6, x + s * 1.4, gy + s * 2.6, z);
-}
 // Kendaraan parkir. Angkot hijau ikut palet — ia ikon jalanan Bandung.
 function parkedCar(put, M, x, gy, z, seed, k) {
     const kind = pick(seed, k + 1, ['van', 'hatch', 'sedan', 'hatch', 'suv']);

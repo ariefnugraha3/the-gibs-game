@@ -33,9 +33,10 @@ import { applyLightPreset, registerStageLight } from '../../../../world/lighting
 import { PAL, skin } from '../../../../world/palette.js';
 import { gfxReady } from '../../../../core/gfx.js';
 import { buildStage7RoadVehicle } from '../stage7/roadVehicles.js';
-import { towerParts, shopParts, towerMats, raiseParts, towerBoxes } from '../../../../utils/towerKit.js';
-import { prism } from '../../../../utils/meshKit.js';
-import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, plainTop, CITY_PALETTE } from '../../../../world/facades.js';
+import { trainMats } from '../../../../entities/train.js';
+import { ruko, block, house, warehouse, marketShed, railBlock, railWalls } from '../../../../world/cityBuildings.js';
+import { stage8SceneryMaterials } from '../stage8/scenery.js';
+import { bandungMaterials, bandungBlock, bandungTower } from '../stage7/stage7City.js';
 import { showStageMsg, showPickup, setBossHud, hideBossHud } from '../../../../core/dom.js';
 import { saveCampaignStage } from '../../../../core/saveGame.js';
 import { updateUI } from '../../../../core/hud.js';
@@ -387,20 +388,21 @@ export function buildWorld() {
     //     panel gerbang diganti DERETAN PEMBATAS JALAN (lihat bawah); batas
     //     gameplay tetap clamp union (stage4Walk) yang tak terlihat. Fasad
     //     gedung memakai tekstur jendela besar supaya terbaca sbg gedung. ---
-    //     Kini gedung utuh (utils/towerKit.js): muka tepat di garis tembok lama,
-    //     badannya menjorok KE LUAR area main; blok tengah = pintu keluar player.
-    const bldMats = towerMats(0x837a6c, { map: makeFacadeTex(2), lit: 0.24 }), DEEP = 72;
-    const addBlock = (x0, x1, z0, z1, h, style, seed) => {
-        const G = new THREE.Group();
-        const top = raiseParts(G, towerParts({ w: x1 - x0, d: z1 - z0, h, style, seed, front: 1 }), bldMats);
-        G.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
-        return { G, top };
-    };
+    //     Kini deret gedung kota (cityLot): muka tepat di garis tembok lama,
+    //     badannya menjorok KE LUAR area main; menara tengah = pintu keluar player.
     const S0 = S4_START.x - 55, S1 = S4_START.x + 55;
-    for (const [x0, x1, back, style, seed] of [[PARK.x0, S0, 0, 'office', 3], [S0, S1, 16, 'glass', 5], [S1, PARK.x1, 0, 'office', 7]])
-        s4WorldRoot.add(mergeObjectInPlace(addBlock(x0, x1, PARK.z0 - DEEP, PARK.z0 - back, 90, style, seed).G));
-    const west = addBlock(PARK.x0 - DEEP, PARK.x0, PARK.z0, PARK.z1, 80, 'office', 11);
-    weldOccluder(S4_OCC, s4WorldRoot, west.G, { hx: DEEP / 2, hz: (PARK.z1 - PARK.z0) / 2, top: west.top });
+    const rowOf = (from, to, types, place) => {
+        const step = (to - from) / types.length;
+        types.forEach((type, i) => place(cityLot(type, step - 2.4, 44, 0, 40 + i + types.length), from + step * (i + 0.5), step));
+    };
+    const north = (lot, x) => { lot.G.position.set(x, 0, PARK.z0 - 22); s4WorldRoot.add(mergeObjectInPlace(lot.G)); };
+    rowOf(PARK.x0, S0, ['blok'], north);
+    rowOf(S0, S1, ['menara'], north);
+    rowOf(S1, PARK.x1, ['ruko', 'relMenara', 'blok', 'relRuko', 'blok'], north);
+    rowOf(PARK.z0, PARK.z1, ['relBlok', 'ruko', 'blok', 'ruko'], (lot, z, step) => {
+        lot.G.position.set(PARK.x0 - 22, 0, z); lot.G.rotation.y = Math.PI / 2;
+        weldOccluder(S4_OCC, s4WorldRoot, lot.G, { hx: 22, hz: step / 2, top: lot.top });
+    });
     // PAGAR KELILING ALUN-ALUN (2026-07-19, pengganti tembok 60 unit): hedge
     // hijau rendah + pilar beton pendek khas alun-alun — murni dekor (player
     // sudah dijepit union); bukaan barat (|z|<=hz) = mulut ring dari jalan raya.
@@ -758,27 +760,47 @@ export function buildWorld() {
 // smoke test lewat roadsideDebug(). Murni dekor: TANPA blocker/nav. Sisi
 // SELATAN (arah kamera) = occluder (memudar saat menutup entitas); sisi UTARA
 // (= KIRI jalan arah timur, kini paling bervariasi) + skyline = latar. ===
-// Pose SATU bidang atap PELANA rumah kampung (bubungan sepanjang sumbu X) di
-// sisi `rs` (+1 = paruh +z, -1 = paruh -z). Diekspor karena TANDA ROTASINYA
-// PERNAH TERBALIK (bugfix 2026-07-27, laporan user "ada bangunan yang atapnya
-// terbalik"): dgn `rotation.x = -rs*angle` kedua bidang justru TERANGKAT di
-// tepi tiris dan MELESAK di bubungan — atap "V"/kupu-kupu, dan garis
-// bubungannya bahkan jatuh DI BAWAH puncak dinding sehingga dinding menyembul
-// menembus atap. Tanda yang benar `+rs*angle`: ujung dekat pusat (bubungan)
-// NAIK, ujung luar (tiris) TURUN. `y` dinaikkan sebesar `drop` supaya tirisnya
-// mendarat TEPAT di puncak dinding (tak menggantung, tak menembus).
-// Rotasi X di THREE: y' = y − z_lokal·sin(rot) — dipakai smoke test.
-export function gableRoofPose(hgt, d, rs, angle = 0.5) {
-    const len = d * 0.62;                       // panjang bidang miring
-    const drop = Math.sin(angle) * len / 2;     // beda tinggi bubungan <-> tiris
-    return { len, drop, y: hgt + drop, z: rs * d * 0.24, rot: rs * angle };
+// Bentuk dan bahannya SAMA dengan Stage 5 (tepi rel), 7 (Bandung) dan 8 (tol):
+// world/cityBuildings.js + stage7/stage7City.js. Jangan membuat gedung khusus
+// Stage 4 lagi. `h` nol = tinggi acak dari tabel; muka gedung = +z lokal.
+const CITY_LOTS = {
+    ruko: { w: [30, 48], d: 28, h: [42, 58], top: 1.05, make: (p, M, o) => ruko(p, M.s8, 0, 0, 0, o.w, o.d, o.h, o.seed, 0) },
+    blok: { w: [38, 54], d: 32, h: [58, 84], top: 1.38, make: (p, M, o) => block(p, M.s8, 0, 0, 0, o.w, o.d, o.h, o.seed, 0) },
+    rumah: { w: [26, 34], d: 22, h: [17, 21], top: 1.6,
+        make: (p, M, o) => house(p, M.s8, 0, 0, 0, o.w, o.d, o.h, [M.s8.panel, M.s8.wallTan, M.s8.concrete][o.seed % 3], M.s8.genteng) },
+    gudang: { w: [36, 52], d: 32, h: [24, 32], top: 1.46, make: (p, M, o) => warehouse(p, M.s8, 0, 0, 0, o.w, o.d, o.h) },
+    pasar: { w: [36, 48], d: 30, h: [22, 24], top: 1.12, make: (p, M, o) => marketShed(p, M.s8, 0, 0, 0, o.w, o.d, o.h) },
+    relMenara: { w: [34, 44], d: 34, h: [54, 92], top: 1.6, rail: 0 },
+    relSlab: { w: [46, 56], d: 42, h: [54, 84], top: 1.26, rail: 1 },
+    relRuko: { w: [36, 46], d: 30, h: [40, 58], top: 0.95, rail: 2 },
+    relBlok: { w: [36, 46], d: 34, h: [54, 92], top: 1.15, rail: 4 },
+    menara: { w: [50, 70], d: 46, h: [110, 170], make: (p, M, o) => bandungTower(p, M.s7,
+        { w: o.w, d: o.d, h: o.h, seed: o.seed, style: ['office', 'glass', 'flat'][o.seed % 3] }, M.s7.wall[o.seed % 5]) },
+    bandungRuko: { w: [96, 124], d: 58, bandung: 'ruko' },
+    gedung: { w: [120, 150], d: 76, bandung: 'gedung' },
+    kampung: { w: [96, 124], d: 60, bandung: 'kampung' },
+    sekolah: { w: [104, 126], d: 100, bandung: 'sekolah' },
+    braga: { w: [110, 140], d: 92, bandung: 'braga' },
+    taman: { w: [84, 110], d: 72, bandung: 'taman' },
+};
+let lotMats = null;
+function cityLot(type, w, d, h, seed) {
+    const L = CITY_LOTS[type], G = new THREE.Group(), put = o => G.add(o);
+    const M = lotMats || (lotMats = { s5: trainMats(), s7: bandungMaterials(), s8: stage8SceneryMaterials() });
+    if (!h && L.h) h = rand(...L.h);
+    let top = h * (L.top || 1);
+    if (L.bandung) top = bandungBlock(L.bandung, put, M.s7, { cx: 0, span: w, side: -1, near: -d / 2, depth: d, gy: 0, seed, floors: [4, 6], maxTop: null }).top;
+    else if (L.rail != null) {
+        const walls = railWalls(M.s5), pod = L.rail === 1;
+        railBlock(put, M.s5, 0, 0, pod ? w / 1.3 : w, pod ? d / 1.2 : d, h, L.rail, walls[seed % walls.length]);
+    } else top = L.make(put, M, { w, d, h, seed }) || top;
+    G.traverse(o => { o.castShadow = o.receiveShadow = true; });
+    return { G, top };
 }
 
 function buildRoadside(staticProps) {
     const RX0 = ROAD.x0 + 20, RX1 = SQ.x0 - 26, LEN = RX1 - RX0;
     const NX0 = PARK.x1 + 30;   // dekor sisi UTARA mulai TIMUR parkiran (zona parkiran bebas dekor)
-    const facadeTex = makeFacadeTex(2);   // JENDELA BESAR (2026-07-19, permintaan user)
-    const litTex = makeLitTex(2);
 
     // --- Verge (tanah tepi) hijau kecoklatan; sisi UTARA mulai timur parkiran ---
     const vergeTex = makeTexture(128, 128, (g, w, h) => {
@@ -796,17 +818,6 @@ function buildRoadside(staticProps) {
     vergePlane(NX0, RX1, -1);        // utara mulai timur parkiran
 
     // --- Material & palet bersama varian bangunan Jakarta ---
-    const rukoCols = [0x8a7f6a, 0x9a5a4a, 0x6a7a5a, 0x86808a, 0xb0a48a, 0x5a6a7a, 0xa88a5a, 0x86603f];
-    const canopyCols = [0xb0503c, 0x3f7360, 0x4c5b80, 0xa87d3c];
-    const roofCols = [0x7e4434, 0x6e3a30, 0x54585e, 0x7a5a3a];       // genteng tanah liat / seng
-    const houseCols = [0xcfc7b2, 0xb8ab8f, 0x9fae9a, 0xc2b4a4, 0xa8b2bd];
-    const pick = (arr) => arr[(Math.random() * arr.length) | 0];
-    const lam = (color, map) => new THREE.MeshLambertMaterial(map ? { color, map } : { color });
-    const tin = (color) => skin(lam(color), 'corrugated', [0.4, 0.2, 0.3, 0.7]);
-    const darkFront = new THREE.MeshBasicMaterial({ color: 0x17181c });   // rongga pintu/rolling-door terbuka
-    const paneMat = new THREE.MeshLambertMaterial({ color: PAL.screenBg });
-    const poleThin = new THREE.MeshLambertMaterial({ color: PAL.steel });
-    const grassMat = new THREE.MeshLambertMaterial({ color: 0x33502a });
     const hedgeMat = new THREE.MeshLambertMaterial({ color: 0x2e4426 });
 
     // Kumpulan pohon — diisi lot 'taman', tepi jalan, & sekeliling alun-alun;
@@ -862,112 +873,31 @@ function buildRoadside(staticProps) {
         }
     }
 
-    // ---- Satu LOT varian di sisi s (+1 selatan / -1 utara); front = sisi jalan
-    //      (lokal -s*z). Mengembalikan lebar lot terpakai; lot yang gagal claim
+    // ---- Satu LOT gedung kota di sisi s (+1 selatan / -1 utara); muka selalu
+    //      menghadap jalan. Mengembalikan lebar lot terpakai; lot yang gagal claim
     //      (kena zona/JPO) dilewati tapi tetap memajukan x. ----
-    let towers = 0;
+    let seed = 0;
     const buildLot = (x, s, type) => {
-        let w, d, hgt;
-        if (type === 'gedung') { w = rand(50, 70); d = rand(44, 60); hgt = rand(110, 200); }
-        else if (type === 'ruko') { w = rand(38, 58); d = rand(32, 48); hgt = rand(34, 78); }
-        else if (type === 'toko' || type === 'warung') { w = rand(22, 30); d = rand(16, 22); hgt = 13; }
-        else if (type === 'rumah') { w = rand(30, 44); d = rand(26, 36); hgt = 15; }
-        else if (type === 'bengkel') { w = rand(42, 58); d = rand(34, 44); hgt = 21; }
-        else if (type === 'sekolah') { w = rand(74, 96); d = rand(30, 40); hgt = 24; }
-        else { w = rand(50, 80); d = rand(40, 60); hgt = 0; }   // 'taman'
-        const setback = type === 'taman' ? 4 : rand(2, 12);
-        const zNear = s * (ROAD.hz + 22 + setback);
-        const bx = x + w / 2, bz = zNear + s * d / 2;
+        const L = CITY_LOTS[type], w = rand(...L.w), d = L.d;
+        const zNear = s * (ROAD.hz + 22 + rand(2, 12)), bx = x + w / 2, bz = zNear + s * d / 2;
         if (!claimDecor(x, x + w, Math.min(zNear, zNear + s * d), Math.max(zNear, zNear + s * d))) return w;
-        const G = new THREE.Group();
-        G.position.set(bx, 0, bz);
-        if (type === 'gedung' || type === 'ruko') {
-            const M = towerMats(pick(rukoCols), { map: facadeTex, awning: [pick(canopyCols), pick(canopyCols)] });
-            const o = { w, d, h: hgt, front: -s, seed: ++towers, style: ['office', 'flat', 'glass'][towers % 3] };
-            hgt = raiseParts(G, type === 'ruko' ? shopParts(o) : towerParts(o), M);
-        } else if (type === 'toko' || type === 'warung') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, 13, d), lam(0x8a7a5a));
-            body.position.y = 6.5; body.castShadow = true; G.add(body);
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 5, 1.6, d + 6), tin(pick(canopyCols)));
-            roof.position.set(0, 14.3, -s * 2); G.add(roof);
-            const front = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 8, 0.6), darkFront);
-            front.position.set(0, 5, -s * (d / 2 + 0.1)); G.add(front);
-        } else if (type === 'rumah') {
-            const wallM = skin(lam(pick(houseCols)), 'plaster');
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), wallM);
-            body.position.y = hgt / 2; body.castShadow = true; body.receiveShadow = true; G.add(body);
-            const rMat = skin(lam(pick(roofCols)), 'roof');
-            prism(G, wallM, [{ x: -d / 2, y: 0 }, { x: d / 2, y: 0 }, { x: 0, y: d * 0.27 }], w, new THREE.Vector3(0, hgt, 0), null, 0, 'x');
-            for (const k of [-1, 1]) for (const fz of [-1, 1]) {
-                const win = new THREE.Mesh(new THREE.BoxGeometry(6.4, 6, 0.5), paneMat);
-                win.position.set(k * w * 0.36, 8, fz * (d / 2 + 0.1)); G.add(win);
-            }
-            for (const rs of [-1, 1]) {   // atap PELANA (bubungan sepanjang X)
-                const rp = gableRoofPose(hgt, d, rs);
-                const slope = new THREE.Mesh(new THREE.BoxGeometry(w + 6, 1.4, rp.len), rMat);
-                slope.position.set(0, rp.y, rp.z);
-                slope.rotation.x = rp.rot;
-                slope.castShadow = true; G.add(slope);
-            }
-            const door = new THREE.Mesh(new THREE.BoxGeometry(5, 9, 0.6), lam(PAL.wood));
-            door.position.set(rand(-w * 0.25, w * 0.25), 4.5, -s * (d / 2 + 0.1)); G.add(door);
-        } else if (type === 'bengkel') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), lam(0x7d8288));
-            body.position.y = hgt / 2; body.castShadow = true; G.add(body);
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 1.6, d + 4), tin(0x646a70));
-            roof.position.set(0, hgt + 1, s * 1); roof.rotation.x = s * 0.06; G.add(roof);
-            const bay = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, hgt * 0.68, 0.6), darkFront);
-            bay.position.set(-w * 0.12, hgt * 0.34, -s * (d / 2 + 0.1)); G.add(bay);   // rolling door terbuka
-            const sign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, 4.5, 1.2), lam(PAL.amber));
-            sign.position.set(0, hgt + 4, -s * (d / 2 - 2)); G.add(sign);
-        } else if (type === 'sekolah') {
-            const bd = d * 0.7, bz2 = s * d * 0.15, rMat = skin(lam(0x7c4032), 'roof'), M = towerMats(0xcfc7b2, { map: facadeTex });
-            const body = new THREE.Mesh(plainTop(new THREE.BoxGeometry(w, hgt, bd)), M.wall);
-            body.position.set(0, hgt / 2, bz2); body.castShadow = true; body.receiveShadow = true; G.add(body);
-            prism(G, M.plain, [{ x: -bd / 2, y: 0 }, { x: bd / 2, y: 0 }, { x: 0, y: bd * 0.27 }], w, new THREE.Vector3(0, hgt, bz2), null, 0, 'x');
-            for (const rs of [-1, 1]) {
-                const rp = gableRoofPose(hgt, bd, rs);
-                const slope = new THREE.Mesh(new THREE.BoxGeometry(w + 6, 1.4, rp.len), rMat);
-                slope.position.set(0, rp.y, bz2 + rp.z); slope.rotation.x = rp.rot;
-                slope.castShadow = true; G.add(slope);
-            }
-            // selasar kelas di muka jalan
-            const fz = bz2 - s * bd / 2;
-            const eave = new THREE.Mesh(new THREE.BoxGeometry(w, 1, 7), rMat);
-            eave.position.set(0, 13.6, fz - s * 3.5); G.add(eave);
-            for (let k = 0; k <= 5; k++) {
-                const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 13.2, 1.2), M.trim);
-                post.position.set(-w / 2 + 1 + (w - 2) * k / 5, 6.6, fz - s * 6.4); G.add(post);
-            }
-            // tiang bendera MERAH-PUTIH di halaman depan (aksen nasional, hemat)
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 26, 6), poleThin);
-            pole.position.set(-w * 0.28, 13, -s * d * 0.32); G.add(pole);
-            const fr = new THREE.Mesh(new THREE.BoxGeometry(6, 2, 0.4), lam(PAL.hazard));
-            fr.position.set(-w * 0.28 + 3.2, 24.4, -s * d * 0.32); G.add(fr);
-            const fw = new THREE.Mesh(new THREE.BoxGeometry(6, 2, 0.4), lam(PAL.white));
-            fw.position.set(-w * 0.28 + 3.2, 22.4, -s * d * 0.32); G.add(fw);
-        } else {   // 'taman': lapangan hijau kecil + hedge depan + pohon
-            const grass = new THREE.Mesh(new THREE.PlaneGeometry(w, d), grassMat);
-            grass.rotation.x = -Math.PI / 2; grass.position.y = 0.02; grass.receiveShadow = true; G.add(grass);
-            const hb = new THREE.Mesh(new THREE.BoxGeometry(w, 3.5, 2), hedgeMat);
-            hb.position.set(0, 1.75, -s * (d / 2 - 1)); G.add(hb);
-            for (let k = 0, n = 3 + (Math.random() * 3 | 0); k < n; k++)
-                trees.push({ x: bx + rand(-w * 0.4, w * 0.4), z: bz + rand(-d * 0.4, d * 0.4) });
-        }
-        const B = mergeObjectInPlace(G);   // tiap lot: 2-8 mesh -> 1-3 (material tetap milik lot)
+        const lot = cityLot(type, w, d, 0, ++seed);
+        lot.G.position.set(bx, 0, bz);
+        if (s > 0) lot.G.rotation.y = Math.PI;
+        const B = mergeObjectInPlace(lot.G);
         s4WorldRoot.add(B);
-        if (s > 0 && hgt > 0) registerOccluder(B, Math.hypot(w, d) / 2, hgt + 6);
+        if (s > 0) registerOccluder(B, Math.hypot(w, d) / 2, lot.top + 6);
         return w;
     };
     const fillSide = (s, xStart, types) => {
         let x = xStart, i = 0;
         while (x < RX1 - 36) x += buildLot(x, s, types[i++ % types.length]) + rand(8, 22);
     };
-    // Sisi SELATAN (dekat kamera): deret ruko/toko/rumah/bengkel/warung — occluder
-    fillSide(1, RX0, ['ruko', 'toko', 'ruko', 'rumah', 'bengkel', 'ruko', 'warung', 'taman']);
-    // Sisi UTARA = KIRI jalan arah timur (2026-07-19, permintaan user: variasi
-    // diperbanyak): gedung, ruko, rumah kampung, sekolah, taman, bengkel, warung
-    fillSide(-1, NX0, ['ruko', 'rumah', 'gedung', 'warung', 'sekolah', 'ruko', 'taman', 'bengkel', 'rumah']);
+    // Sisi SELATAN (dekat kamera): bangunan rendah saja — occluder
+    fillSide(1, RX0, ['ruko', 'rumah', 'bandungRuko', 'gudang', 'relRuko', 'pasar', 'kampung', 'ruko', 'taman']);
+    // Sisi UTARA = KIRI jalan arah timur: paling bervariasi
+    fillSide(-1, NX0, ['bandungRuko', 'blok', 'rumah', 'relMenara', 'sekolah', 'ruko', 'taman', 'gedung', 'pasar',
+        'kampung', 'relSlab', 'braga', 'gudang', 'relBlok', 'ruko']);
 
     // --- Pagar (fence) rendah di verge selatan, antara lot & trotoar ---
     const fenceMat = new THREE.MeshLambertMaterial({ color: 0x54504a });
@@ -981,29 +911,33 @@ function buildRoadside(staticProps) {
     //     Semua kandidat lewat claimDecor -> tak pernah berdiri di zona gameplay
     //     (dulu loop lama bisa menaruh gedung di ring/parkiran). Sisi BARAT &
     //     SELATAN alun dibiarkan kosong (arah kamera — jangan menutup arena). ---
-    const cityMat = makeCityMat(facadeTex, litTex);
-    const bg = [];
-    const tryBg = (x, z, w2, d2, h2) => {
-        if (!claimDecor(x - w2 / 2, x + w2 / 2, z - d2 / 2, z + d2 / 2)) return;
-        bg.push({
-            x, z, w: w2, d: d2, h: h2, ry: rand(-0.04, 0.04), rz: 0,
-            color: CITY_PALETTE[(Math.random() * CITY_PALETTE.length) | 0]
-        });
+    const TALL = ['relMenara', 'blok', 'menara', 'relBlok', 'blok', 'relSlab'], chunks = new Map();
+    const tryBg = (x, z, w2, d2, h2, yaw = 0) => {
+        if (!claimDecor(x - w2 / 2, x + w2 / 2, z - d2 / 2, z + d2 / 2)) return false;
+        const lot = cityLot(TALL[++seed % TALL.length], yaw ? d2 : w2, yaw ? w2 : d2, h2, seed);
+        lot.G.position.set(x, 0, z); lot.G.rotation.y = yaw;
+        lot.G.traverse(o => { o.castShadow = false; });
+        const key = Math.floor(x / 420) + ':' + Math.floor(z / 420);
+        if (!chunks.has(key)) chunks.set(key, []);
+        chunks.get(key).push(lot.G);
+        return true;
     };
     for (let x = NX0; x < RX1; x += rand(64, 104)) {
         for (const row of [150, 250]) {
             if (Math.random() < 0.3) continue;
-            tryBg(x + rand(-14, 14), -(ROAD.hz + row) + rand(-16, 16),
-                rand(48, 92), rand(44, 78), row > 200 ? rand(200, 360) : rand(120, 240));
+            const bx = x + rand(-14, 14), bz = -(ROAD.hz + row) + rand(-16, 16);
+            const size = [rand(48, 78), rand(44, 64), row > 200 ? rand(200, 360) : rand(120, 240)];
+            // lot depan yang dalam (sekolah, Braga) menolak baris pertama: mundur sedikit
+            if (!tryBg(bx, bz, ...size)) tryBg(bx, bz - 40, ...size);
         }
     }
     for (let x = SQ.x0 - 40; x < SQ.x1 + 60; x += rand(70, 110)) {
         tryBg(x, SQ.z0 - rand(90, 200), rand(50, 90), rand(44, 80), rand(90, 240));   // utara alun
     }
     for (let z = SQ.z0; z < SQ.z1; z += rand(70, 110)) {
-        tryBg(SQ.x1 + rand(90, 200), z, rand(50, 90), rand(44, 80), rand(80, 220));   // timur alun
+        tryBg(SQ.x1 + rand(90, 200), z, rand(50, 90), rand(44, 80), rand(80, 220), -Math.PI / 2);   // timur alun
     }
-    fillBuildingInstances(scene, towerBoxes(bg), cityMat);
+    for (const list of chunks.values()) addMergedStatic(s4WorldRoot, list);
 
     // --- Pepohonan tepi jalan + sekeliling alun-alun (utara/timur saja) ---
     for (let x = RX0; x < RX1; x += 58) { if (Math.random() < 0.4) continue; addTree(x + rand(-10, 10), (ROAD.hz + 12) + rand(-3, 3)); }

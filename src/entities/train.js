@@ -3,8 +3,7 @@
 // bergerak ke belakang. Dengan begitu peluru, loot, nav, dan collision bersama
 // tidak perlu mengenal platform bergerak. Seluruh visual procedural, PAL-only.
 
-import { gfxReady } from '../core/gfx.js';
-import { BAY } from '../utils/towerKit.js';
+import { railWalls, railBlock, railHouse } from '../world/cityBuildings.js';
 import { PAL, EMISSIVE_MAX, skin } from '../world/palette.js';
 import { mergeObjectInPlace, materialKey } from '../utils/meshBatch.js';
 
@@ -49,7 +48,7 @@ export const TRAIN_DOOR_T = 0.7;
 // benar-benar berada dalam jangkauan peluru robot kelas A/B.
 export const JOURNEY_TRACK_DZ = -42;
 
-const mats = () => ({
+export const trainMats = () => ({
     body: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'panel', [0.46, 0.35, 0.5, 0.8]),
     panel: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'panel', [0.46, 0.35, 0.5, 0.8]),
     steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),
@@ -79,6 +78,8 @@ const mats = () => ({
     // Nada dinding gedung latar (2026-08-09): tiga tone HANGAT turunan token PAL
     // supaya siluet kota tidak lagi hanya dua warna. Sengaja bukan nada dingin —
     // aturan gaya melarang biru-hitam.
+    wallPanel: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'facade'),
+    wallGray: skin(new THREE.MeshLambertMaterial({ color: PAL.concrete }), 'facade'),
     wallTan: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.wood, 1.24) }), 'facade'),
     wallBrick: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.hazard, 0.82) }), 'facade'),
     wallPale: skin(new THREE.MeshLambertMaterial({ color: shade(PAL.concrete, 1.16) }), 'facade'),
@@ -263,7 +264,7 @@ function buildCar(M, i, cx, cz, wheels) {
 }
 
 export function buildMilitaryTrainMesh(baseX, baseZ = 0) {
-    const M = mats();
+    const M = trainMats();
     const group = new THREE.Group();
     // `doors` sengaja KOSONG sejak 2026-08-07: konsist player hanya gerbong +
     // lokomotif, dan sekat kabin tidak pernah boleh terbuka.
@@ -400,7 +401,7 @@ function buildBandungTerminal(M) {
 // Pool perjalanan: seluruh child dibuat SEKALI. `updateJourneyScenery` hanya
 // menggeser transform dan wrap; tidak ada scene.add / alokasi geometry per frame.
 export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRACK_DZ) {
-    const M = mats();
+    const M = trainMats();
     const group = new THREE.Group();
     const near = [], mid = [], far = [], tunnel = [], sparks = [];
     // 18 modul x 84 = 1512 unit bentang bergulir.
@@ -469,69 +470,10 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
     // dua warna. Sekarang tiap lot memilih SATU dari lima tipe lewat hash indeks
     // dan satu warna dari palet dinding yang lebih luas, jadi tak ada dua modul
     // berturut yang terbaca sama. Semua tipe tetap PAL-only dan hemat mesh.
-    const WALLS = [M.panel, M.concrete, M.wallTan, M.wallBrick, M.wallPale];
-    const wallOf = (i, k) => WALLS[Math.min(WALLS.length - 1,
-        Math.floor(rnd(i, k + 40) * WALLS.length))];
-    // Strip jendela menyala menghadap kamera (+z) — dipakai semua tipe.
-    // Dengan webgl2 jendela menyala sudah datang dari fasad.
-    const litRow = (p, x, y, z, w) => gfxReady() ? null :
-        mesh(p, new THREE.BoxGeometry(w, 1.1, 1.1), M.amber, x, y, z + 0.6, 0, 0, 0, false);
-    // list tepi atap: tembok dak di belakang bibir beton
-    const cornice = (p, x, y, z, w, d) => mesh(p, new THREE.BoxGeometry(w + 2, 2, d + 2), M.concrete, x, y - 0.4, z, 0, 0, 0, false);
-    const buildingAt = (p, x, z, w, d, h, i, k) => {
-        const mat = wallOf(i, k), t = Math.floor(rnd(i, k + 60) * 5);
-        if (t === 0) {
-            // MENARA BERTINGKAT: badan + setback + kepala mesin + antena.
-            mesh(p, new THREE.BoxGeometry(w, h, d), mat, x, h / 2, z, 0, 0, 0, false);
-            mesh(p, new THREE.BoxGeometry(w * 0.66, h * 0.34, d * 0.66), mat,
-                x, h + h * 0.17, z, 0, 0, 0, false);
-            cornice(p, x, h, z, w, d);
-            cornice(p, x, h * 1.34, z, w * 0.66, d * 0.66);
-            mesh(p, new THREE.BoxGeometry(w * 0.26, 5, d * 0.26), M.steel,
-                x, h * 1.34 + 2.5, z, 0, 0, 0, false);
-            mesh(p, new THREE.CylinderGeometry(0.5, 0.5, 16, 4), M.steel,
-                x, h * 1.34 + 13, z, 0, 0, 0, false);
-            litRow(p, x, h * 0.72, z + d / 2, w * 0.7);
-        } else if (t === 1) {
-            // PODIUM + SLAB: kaki lebar, badan pipih tinggi, mahkota menyala.
-            mesh(p, new THREE.BoxGeometry(w * 1.3, h * 0.24, d * 1.2), M.concrete,
-                x, h * 0.12, z, 0, 0, 0, false);
-            mesh(p, new THREE.BoxGeometry(w * 0.8, h, d * 0.6), mat, x, h / 2 + h * 0.24, z, 0, 0, 0, false);
-            cornice(p, x, h * 0.24, z, w * 1.3, d * 1.2);
-            cornice(p, x, h * 1.24, z, w * 0.8, d * 0.6);
-            litRow(p, x, h * 1.12, z + d * 0.3, w * 0.6);
-            litRow(p, x, h * 0.62, z + d * 0.3, w * 0.6);
-        } else if (t === 2) {
-            // DERET RUKO: petak sempit dan kanopi menerus, tanpa papan nama.
-            const n = Math.max(1, Math.floor(w / BAY + 0.47)), uw = w / n;
-            mesh(p, new THREE.BoxGeometry(w, h * 0.84, d), mat, x, h * 0.42, z, 0, 0, 0, false);
-            cornice(p, x, h * 0.84, z, w, d);
-            for (let u = 0; u <= n; u++)
-                mesh(p, new THREE.BoxGeometry(1.4, h * 0.84 + 4, d + 1.4), M.panel,
-                    x - w / 2 + uw * u, h * 0.42 + 2, z, 0, 0, 0, false);
-            litRow(p, x, h * 0.5, z + d / 2, w * 0.8);
-        } else if (t === 3) {
-            // GUDANG BERATAP PELANA + pintu rol.
-            mesh(p, new THREE.BoxGeometry(w, h * 0.62, d), mat, x, h * 0.31, z, 0, 0, 0, false);
-            mesh(p, new THREE.ConeGeometry(w * 0.62, h * 0.3, 4), M.body,
-                x, h * 0.62 + h * 0.15, z, 0, Math.PI / 4, 0, false);
-            mesh(p, new THREE.BoxGeometry(w * 0.4, h * 0.4, 0.8), M.ink,
-                x, h * 0.2, z + d / 2 + 0.4, 0, 0, 0, false);
-        } else {
-            // BLOK BIASA + TANDON AIR di atapnya (siluet paling Jakarta).
-            mesh(p, new THREE.BoxGeometry(w, h, d), mat, x, h / 2, z, 0, 0, 0, false);
-            cornice(p, x, h, z, w, d);
-            mesh(p, new THREE.BoxGeometry(w * 0.3, 3, d * 0.3), M.steel, x + w * 0.22, h + 1.5, z, 0, 0, 0, false);
-            mesh(p, new THREE.CylinderGeometry(3.2, 3.2, 5, 8), M.panel, x + w * 0.22, h + 5.5, z, 0, 0, 0, false);
-            litRow(p, x, h * 0.55, z + d / 2, w * 0.7);
-        }
-    };
-    // Rumah beratap pelana (ruko/rumah kampung/saung — beda materialnya saja).
-    const houseAt = (p, x, z, w, h, wall, roof) => {
-        mesh(p, new THREE.BoxGeometry(w, h, w * 0.8), wall, x, h / 2, z, 0, 0, 0, false);
-        mesh(p, new THREE.ConeGeometry(w * 0.78, h * 0.62, 4), roof,
-            x, h + h * 0.31, z, 0, Math.PI / 4, 0, false);
-    };
+    const WALLS = railWalls(M);
+    const buildingAt = (p, x, z, w, d, h, i, k) => railBlock(o => p.add(o), M, x, z, w, d, h,
+        Math.floor(rnd(i, k + 60) * 5), WALLS[Math.min(WALLS.length - 1, Math.floor(rnd(i, k + 40) * WALLS.length))]);
+    const houseAt = (p, ...a) => railHouse(o => p.add(o), M, ...a);
     // Tiang lineside: tiang + palang + kepala lampu kecil.
     const poleAt = (p, x, z, h, head) => {
         mesh(p, new THREE.CylinderGeometry(0.7, 0.9, h, 6), M.steel, x, h / 2, z, 0, 0, 0, false);
@@ -1012,7 +954,7 @@ export const highwayLaneOffset = i =>
     ((Math.max(0, Math.min(HIGHWAY_LANES - 1, i | 0))) - (HIGHWAY_LANES - 1) / 2) * HIGHWAY_LANE_W;
 
 export function buildJourneyHighway(baseX, baseZ = 0) {
-    const M = mats();
+    const M = trainMats();
     const group = new THREE.Group();
     const modules = [];
     const L = HIGHWAY_MODULE_LEN, HW = HIGHWAY_HALF_W;

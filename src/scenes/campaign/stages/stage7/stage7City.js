@@ -611,6 +611,10 @@ const DISTRICTS = {
     gedungSate: landmarkGedungSate,
 };
 
+// Dipakai Stage 4: distrik yang sama, dan satu gedung bermuka +z di titik nol.
+export const bandungBlock = (type, put, M, d) => DISTRICTS[type](put, M, d);
+export const bandungTower = (put, M, o, wall) => raise(put, M, { gy: 0, seed: o.seed, side: -1 }, towerParts({ front: 1, ...o }), wall, 0, 0);
+
 // Distrik ikonik pada meter tertentu (sisi latar, baris depan). Gedung Sate
 // duduk di meter 700 — persis tempat kamera menarik mundur untuk pylon, jadi
 // ia benar-benar terlihat.

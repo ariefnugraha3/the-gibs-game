@@ -30,7 +30,7 @@
 // CLAUDE.md).
 
 import { scene } from '../core/renderer.js';
-import { PAL } from '../world/palette.js';
+import { PAL, EMISSIVE_MAX, skin } from '../world/palette.js';
 import { spawnGroundPuff } from './effects.js';
 import { spawnGibs } from './gore.js';
 import { playSFX, sfxCollapse } from '../utils/sfx.js';
@@ -48,13 +48,12 @@ let MAT = null;
 function mats() {
     if (!MAT) {
         MAT = {
-            wall: new THREE.MeshLambertMaterial({ color: 0x8a7f6a }),        // dinding plester hangat
-            trim: new THREE.MeshLambertMaterial({ color: PAL.concrete }),    // kolom/slab beton
-            roof: new THREE.MeshLambertMaterial({ color: 0x54585e }),        // atap seng/dak
+            // bahan yang sama dengan ruko Stage 8 (world/cityBuildings.js)
+            wall: skin(new THREE.MeshLambertMaterial({ color: PAL.panel }), 'facade', [0.3, 0, 0.4, 0.6]),
+            trim: new THREE.MeshLambertMaterial({ color: PAL.steel }),       // dinding pembatas petak + bibir atap
+            roof: skin(new THREE.MeshLambertMaterial({ color: PAL.gunmetal }), 'concrete'),   // dak + kanopi
             dark: new THREE.MeshBasicMaterial({ color: 0x17181c }),          // rongga rolling-door (sudah dipanaskan)
-            glass: new THREE.MeshLambertMaterial({ color: PAL.screenBg }),   // kaca jendela lantai 2
-            sign: new THREE.MeshLambertMaterial({ color: PAL.amber }),       // papan nama (aksen manusia)
-            steel: new THREE.MeshLambertMaterial({ color: PAL.steel }),      // tandon air/AC atap
+            lit: new THREE.MeshLambertMaterial({ color: PAL.screenBg, emissive: PAL.amber, emissiveIntensity: EMISSIVE_MAX * 0.58 }),   // etalase
         };
     }
     return MAT;
@@ -89,27 +88,28 @@ export function buildSmashRukoMesh(W = 66, D = 44, H = 34) {
     add(16, G, 3, hw - 8, G / 2, hd, M.wall);
     add(W, 4, 3, 0, G - 2, hd, M.trim);                       // ambang/lintel
     add(W - 34, G - 5, 1, 0, (G - 5) / 2, hd - 1.6, M.dark, true);   // rongga gelap (toko terbuka)
-    add(3, G, D, -hw, G / 2, 0, M.wall);                      // dinding samping kiri
-    add(3, G, D, hw, G / 2, 0, M.wall);                       // dinding samping kanan
+    add(3, G, D, -hw, G / 2, 0, M.trim);                      // dinding samping kiri
+    add(3, G, D, hw, G / 2, 0, M.trim);                       // dinding samping kanan
     add(W, G, 3, 0, G / 2, -hd, M.wall);                      // dinding belakang (yang DITABRAK tank)
     add(5, G, 5, 0, G / 2, -6, M.trim);                       // kolom dalam
 
-    // --- SLAB lantai dua + papan nama menggantung di muka
-    add(W + 4, SLAB, D + 4, 0, G + SLAB / 2, 0, M.trim);
-    add(W - 20, 7, 1.5, 0, G + 5, hd + 2.2, M.sign, true);
+    // --- SLAB lantai dua + kanopi menerus + etalase menyala, tanpa papan nama
+    add(W + 1, SLAB, D + 1, 0, G + SLAB / 2, 0, M.trim);
+    add(W + 3, 1.6, 6, 0, G + 0.8, hd + 3.4, M.roof);
+    add(W - 34, 2.6, 1, 0, G - 6, hd - 0.8, M.lit, true);
 
-    // --- LANTAI DUA: dinding + tiga jendela
+    // --- LANTAI DUA: dinding berjendela + dinding pembatas antar-petak
     const uy = G + SLAB + U / 2;
     add(W, U, 3, 0, uy, hd, M.wall);
-    for (const wx of [-20, 0, 20]) add(14, 7, 0.8, wx, uy + 1, hd + 1.7, M.glass, true);
-    add(3, U, D, -hw, uy, 0, M.wall);
-    add(3, U, D, hw, uy, 0, M.wall);
+    for (const k of [-0.25, 0, 0.25]) add(1.4, U + 4, 1.4, W * k, uy + 2, hd + 1.8, M.trim, true);
+    add(3, U + 4, D, -hw, uy + 2, 0, M.trim);
+    add(3, U + 4, D, hw, uy + 2, 0, M.trim);
     add(W, U, 3, 0, uy, -hd, M.wall);
 
-    // --- ATAP: dak + parapet muka + tandon air (silhouette khas ruko)
-    add(W + 6, SLAB, D + 6, 0, H + SLAB / 2, 0, M.roof);
-    add(W + 6, 5, 2, 0, H + SLAB + 2.5, hd + 2, M.trim, true);
-    add(11, 7, 11, hw - 14, H + SLAB + 3.5, -hd + 12, M.steel);
+    // --- ATAP: bibir + dak gelap + kamar tangga
+    add(W + 2.2, 2.4, D + 2.2, 0, H + 1.2, 0, M.trim);
+    add(W - 3, 0.8, D - 1.4, 0, H + 2.8, 0, M.roof);
+    add(16, 7, 14, hw - 14, H + 5.9, -hd + 12, M.wall);
 
     return { group, parts };
 }
