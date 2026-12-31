@@ -38,6 +38,7 @@
 // Kota ini MURNI DEKOR: tanpa blocker, tanpa sel nav, tanpa PointLight (jumlah
 // light per stage harus tetap — lihat invarian "no mid-game shader recompiles").
 
+import { FLOOR, BAY, towerParts, shopParts } from '../../../../utils/towerKit.js';
 import { CAMP_M } from '../../../../core/config.js';
 import { PAL, skin } from '../../../../world/palette.js';
 import { addMergedStatic, materialKey } from '../../../../utils/meshBatch.js';
@@ -225,6 +226,23 @@ const zAt = (d, off) => d.side * (d.near + off);
 const capH = (d, base, h, reserve = 0) => d.maxTop != null
     ? Math.min(h, Math.max(m(2.5), d.maxTop - base - reserve)) : h;
 
+// Gedung dari utils/towerKit.js memakai material kota yang sudah ada, jadi
+// bentuk yang lebih rinci tidak menambah material.
+const KIT = { plain: 'kerb', trim: 'kerb', glass: 'pane', shop: 'lit', deck: 'deck', metal: 'metal', dark: 'dark',
+    shutter: 'metal', rail: 'dark', tank: 'red', roof: 'genteng', awning0: 'red', awning1: 'white', beacon: 'lamp' };
+function raise(put, M, d, parts, wall, x, z) {
+    for (const q of parts) {
+        if (q.r.startsWith('sign')) continue;
+        const y = d.gy + q.y;
+        if (q.r === 'tank') cyl(put, M.red, q.w / 2, q.w / 2, q.h, 10, x + q.x, y, z + q.z);
+        else bx(put, q.r === 'wall' || q.r === 'plain' ? wall : M[KIT[q.r]], q.w, q.h, q.d, x + q.x, y, z + q.z);
+        if (q.r === 'wall' && !gfxReady()) for (let f = 0; f < Math.round(q.h / FLOOR); f++)
+            bx(put, rnd(d.seed, 20 + f) < 0.45 ? M.lit : M.glass, q.w * 0.86, m(1.5), m(0.25),
+                x + q.x, y - q.h / 2 + FLOOR * (f + 0.55), z + q.z - d.side * (q.d / 2 + m(0.14)));
+    }
+    return d.gy + parts.top;
+}
+
 // --- RUKO: rumah-toko 2-3 lantai. Bentuk paling khas jalan protokol Bandung:
 //     etalase kaca, kanopi bergaris, fasad bersih, dan tandon air di dak. ---
 function districtRuko(put, M, d) {
@@ -236,6 +254,11 @@ function districtRuko(put, M, d) {
         const dep = Math.min(d.depth - m(0.8), m(rr(d.seed, lot.i * 7 + 1, 11, 15)));
         const zc = zAt(d, dep / 2);
         const wall = pick(d.seed, lot.i * 7 + 2, M.wall);
+        if (d.maxTop == null) {
+            const t = raise(put, M, d, shopParts({ w: lot.w, d: dep, h, front: toward, seed: d.seed % 997 + lot.i }), wall, lot.x, zc);
+            buildings++; top = Math.max(top, t + m(1.7));
+            continue;
+        }
         bx(put, wall, lot.w, h, dep, lot.x, d.gy + h / 2, zc);
         const zFront = zAt(d, 0);
         // Etalase + rolling door bergantian (sebagian toko tutup)
@@ -416,34 +439,18 @@ function districtGedung(put, M, d) {
     const h = capH(d, d.gy, m(3.6) * floors, m(5.6));
     const zc = zAt(d, m(2) + dep / 2);
     const wall = pick(d.seed, 4, M.wall);
-    bx(put, wall, bw, h, dep, d.cx, d.gy + h / 2, zc);
-    // Pita jendela per lantai (satu balok per lantai, bukan per jendela)
     const toward = -d.side;
-    if (!gfxReady()) for (let f = 0; f < floors; f++) {
-        const y = d.gy + m(1.6) + f * m(3.6);
-        if (y > d.gy + h - m(1)) break;
-        bx(put, rnd(d.seed, 20 + f) < 0.45 ? M.lit : M.glass,
-            bw * 0.86, m(1.7), m(0.25), d.cx, y, zc + toward * (dep / 2 + m(0.14)));
-        bx(put, rnd(d.seed, 40 + f) < 0.3 ? M.lit : M.glass,
-            m(0.25), m(1.7), dep * 0.8, d.cx + bw / 2, y, zc);
-    }
-    // Lobi lantai dasar: layar sipil teal — SATU-SATUNYA aksen non-amber kota,
-    // jadi sengaja sempit; sebidang teal selebar gedung langsung mendominasi
-    // frame di malam segelap ini.
+    const style = pick(d.seed, 7, ['office', 'flat', 'glass']);
+    top = raise(put, M, d, towerParts({ w: bw, d: dep, h, style, front: toward, seed: d.seed % 997 }), wall, d.cx, zc) + m(5.6);
+    // Pintu lobi teal: SATU-SATUNYA aksen non-amber kota, sengaja sempit.
     bx(put, M.civic, bw * 0.3, m(1.6), m(0.28), d.cx, d.gy + m(1.2),
-        zc + toward * (dep / 2 + m(0.16)));
-    // Mahkota: dak, ruang mesin, antena
-    bx(put, M.trim, bw * 1.04, m(0.6), dep * 1.04, d.cx, d.gy + h + m(0.3), zc);
-    bx(put, M.dark, bw * 0.34, m(2.2), dep * 0.34, d.cx - bw * 0.18,
-        d.gy + h + m(1.7), zc);
-    cyl(put, M.metal, m(0.08), m(0.12), m(5), 5, d.cx + bw * 0.26,
-        d.gy + h + m(3.1), zc);
-    buildings++; top = d.gy + h + m(5.6);
+        zc + toward * (dep / 2 - m(0.2)));
+    buildings++;
     // Blok pendamping rendah + parkir
     const sw = d.span * 0.24;
     const sh = capH(d, d.gy, m(rr(d.seed, 5, 5, 9)), m(0.6));
-    bx(put, pick(d.seed, 6, M.wall), sw, sh, dep * 0.7,
-        d.cx + (wide ? -1 : 1) * (bw / 2 + sw / 2 + m(1.5)), d.gy + sh / 2, zc);
+    raise(put, M, d, shopParts({ w: sw, d: dep * 0.7, h: sh, front: toward, seed: d.seed % 991 }), pick(d.seed, 6, M.wall),
+        d.cx + (wide ? -1 : 1) * (bw / 2 + sw / 2 + m(1.5)), zc);
     bx(put, M.asphalt, d.span * 0.9, m(0.2), m(6), d.cx, d.gy + m(0.12),
         zAt(d, m(3)));
     for (let i = 0; i < 4; i++)
@@ -513,9 +520,11 @@ function districtBraga(put, M, d) {
         const h = capH(d, d.gy, m(rr(d.seed, lot.i * 5, 9, 12)), m(1.5));
         bx(put, M.wall[3], lot.w, h, dep, lot.x, d.gy + h / 2, zc);
         // Pilaster
-        for (let i = 0; i < 4; i++)
-            bx(put, M.white, m(0.5), h * 0.82, m(0.3),
-                lot.x - lot.w * 0.36 + lot.w * 0.24 * i, d.gy + h * 0.41 + m(1),
+        // tepat di antara jendela (pembagi yang sama dengan core/gfx.js)
+        const bays = Math.max(1, Math.floor(lot.w / BAY + 0.47));
+        for (let i = 0; i <= bays; i++)
+            bx(put, M.white, m(0.42), h - m(3.2), m(0.4),
+                lot.x - (lot.w - m(0.42)) / 2 + (lot.w - m(0.42)) * i / bays, d.gy + (h + m(3.2)) / 2,
                 zFront + toward * m(0.16));
         // Arkade lantai dasar + etalase menyala
         bx(put, M.lit, lot.w * 0.8, m(2.6), m(0.24), lot.x, d.gy + m(1.6),
@@ -523,7 +532,12 @@ function districtBraga(put, M, d) {
         bx(put, M.white, lot.w, m(0.4), m(1.1), lot.x, d.gy + m(3.2),
             zFront + toward * m(0.55));
         // Parapet bertingkat khas art-deco
-        bx(put, M.white, lot.w, m(0.6), dep * 1.02, lot.x, d.gy + h + m(0.3), zc);
+        for (const s of [-1, 1]) {
+            bx(put, M.white, lot.w, m(0.7), m(0.4), lot.x, d.gy + h + m(0.35), zc + s * (dep / 2 - m(0.1)));
+            bx(put, M.white, m(0.3), m(0.7), dep - m(0.6), lot.x + s * (lot.w / 2 - m(0.15)), d.gy + h + m(0.35), zc);
+        }
+        bx(put, M.deck, lot.w - m(0.6), m(0.12), dep - m(0.6), lot.x, d.gy + h + m(0.06), zc);
+        bx(put, M.metal, m(1.2), m(1), m(1.2), lot.x + lot.w * 0.2, d.gy + h + m(0.6), zc - toward * dep * 0.2);
         bx(put, M.white, lot.w * 0.4, m(0.9), m(0.9), lot.x, d.gy + h + m(1),
             zFront + toward * m(0.2));
         buildings++; top = Math.max(top, d.gy + h + m(1.5));

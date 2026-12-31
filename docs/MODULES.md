@@ -572,6 +572,8 @@ Smoke section **27** pins it: opacity comes from CFG, no other file keeps an occ
 | `core/viewlist.js` | `beginView`, `endView`, `markScatter` | visible-object list per frame |
 | `core/prelink.js` | see file | parallel shader compile while loading |
 | `utils/carKit.js` | `carParts` | shared car bodies |
+| `utils/towerKit.js` | `FLOOR`, `BAY`, `towerRnd`, `towerParts`, `shopParts`, `towerMats`, `raiseParts`, `towerBoxes` | multi-storey buildings and shop rows as lists of boxes |
+| `world/facades.js` | `plainTop`; `fillBuildingInstances` accepts `part`/`pivot` boxes from `towerBoxes` | instanced skyline |
 | `core/postfx.js` | `PostFx`, `postFxSupported` | post chain (same interface as EffectComposer) |
 | `core/particles.js` | `initParticles`, `fxExplosion`, `fxSparks`, `fxGlow`, `fxPuff`, `fxFlame`, `tickParticles`, `tickMotes`, `resetParticles` | GPU particles |
 | `world/looks.js` | `LOOKS`, `lookFor`, `setLook`, `tickLook`, `activeLook` | look per stage light key |

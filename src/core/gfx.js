@@ -309,7 +309,7 @@ void main() {
 			bool sw = abs( gu.y ) > ex.y * 0.5;
 			if ( ex.y < 13.0 || ex.x < 9.0 ) li = 4;
 			else {
-				vec2 q = sw ? vGuv.yx : vGuv, n = max( floor( ex / vec2( 17.0, 21.0 ) + 0.5 ), 1.0 ), c = q * n;
+				vec2 q = sw ? vGuv.yx : vGuv, n = max( floor( ex / vec2( 17.0, 21.0 ) + 0.47 ), 1.0 ), c = q * n;
 				vec2 sg = sw ? vec2( sign( gv.x ), sign( gu.y ) ) : vec2( sign( gu.x ), sign( gv.y ) );
 				vec2 ctr = tp + ( floor( c ) + 0.5 - c ) * ex / n * sg;
 				float th = 0.74 - 0.42 * sf.z;
@@ -318,6 +318,8 @@ void main() {
 			}
 		}
 		sf.z = 0.0;
+		// gedung terbakar: hanya jendelanya yang menyala, atap dan listnya tidak
+		if ( li != 15 ) totalEmissiveRadiance *= 0.03;
 	}
 	vec4 n0 = texture2D( uNz, tp * 12.0 * K );
 	vec4 t = vec4( 0.5 );

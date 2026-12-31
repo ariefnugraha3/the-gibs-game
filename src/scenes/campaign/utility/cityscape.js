@@ -19,6 +19,7 @@ import { markScatter } from '../../../core/viewlist.js';
 import { scene } from '../../../core/renderer.js';
 import { makeTexture, speckle } from '../../../utils/textures.js';
 import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../world/facades.js';
+import { towerBoxes } from '../../../utils/towerKit.js';
 import { skyDome } from '../../../world/decor.js';
 import { crownGeometry } from '../../../utils/foliage.js';
 
@@ -110,7 +111,9 @@ export function buildCampaignCityscape(cx, cz, hx, hz, opts = {}) {
     const cityG = new THREE.Group();
     cityG.position.y = GY;   // fillBuildingInstances menaruh box dari y=0 -> geser ke jalan
     root.add(cityG);
-    fillBuildingInstances(cityG, list, makeCityMat(facadeTex, litTex));
+    // kamera menunduk: hanya gedung di dekat footprint yang pernah masuk layar
+    const near = (b) => Math.max(Math.abs(b.x - cx) - hx, Math.abs(b.z - cz) - hz) < 460;
+    fillBuildingInstances(cityG, towerBoxes(list, near), makeCityMat(facadeTex, litTex));
 
     // --- Pepohonan latar (InstancedMesh kerucut hijau) di lot kosong ---
     const N = 160;

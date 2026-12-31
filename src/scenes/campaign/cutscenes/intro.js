@@ -21,7 +21,7 @@ import { aimPoint } from '../../../core/input.js';
 import { applyLightPreset, registerStageLight } from '../../../world/lighting.js';
 import { makeTexture, speckle } from '../../../utils/textures.js';
 import { PAL } from '../../../world/palette.js';
-import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../world/facades.js';
+import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, plainTop, CITY_PALETTE } from '../../../world/facades.js';
 import { setEmbersVisible } from '../../../world/sky.js';
 import { skyDome } from '../../../world/decor.js';
 import { playSFX, sfxClamp, sfxRamp, sfxFootstep, stopMusic } from '../../../utils/sfx.js';
@@ -380,7 +380,7 @@ export const cityDebug = () => cityStats;
 // rumah kampung, signboard ruko, mahkota gedung, lampu jalan & titik trafik.
 function instBoxes(parent, list, mat) {
     if (!list.length) return null;
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, list.length);
+    const inst = new THREE.InstancedMesh(plainTop(new THREE.BoxGeometry(1, 1, 1)), mat, list.length);
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
         _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
     list.forEach((b, i) => {
@@ -457,7 +457,7 @@ function buildCity(parent) {
         color: 0x2b2f37, map: facadeTex, emissive: 0xff9a4a, emissiveMap: litTex, emissiveIntensity: 0.3
     });
     const heroTier = (w, d, y0, y1) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, d), heroMat);
+        const m = new THREE.Mesh(plainTop(new THREE.BoxGeometry(w, y1 - y0, d)), heroMat);
         m.position.set(IX, (y0 + y1) / 2, IZ);
         m.castShadow = true; m.receiveShadow = true;
         parent.add(m);

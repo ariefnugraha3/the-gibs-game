@@ -27,13 +27,15 @@ import { rand } from '../../../../utils/math.js';
 import { resolveBlockers, blockersGroundHeight } from '../../../../utils/collision.js';
 import { makeNavGrid } from '../../../../utils/pathfind.js';
 import { registerCampaignWorldRoot } from '../../utility/campaignWorldRegistry.js';
-import { registerOccluder as registerOccluder4, updateStageOccluders, resetStageOccluders, occlusionDebug } from '../../utility/occlusion.js';
+import { registerOccluder as registerOccluder4, weldOccluder, updateStageOccluders, resetStageOccluders, occlusionDebug } from '../../utility/occlusion.js';
 import { addMergedStatic, mergeObjectInPlace } from '../../../../utils/meshBatch.js';
 import { applyLightPreset, registerStageLight } from '../../../../world/lighting.js';
 import { PAL, skin } from '../../../../world/palette.js';
 import { gfxReady } from '../../../../core/gfx.js';
 import { buildStage7RoadVehicle } from '../stage7/roadVehicles.js';
-import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, CITY_PALETTE } from '../../../../world/facades.js';
+import { towerParts, shopParts, towerMats, raiseParts, towerBoxes } from '../../../../utils/towerKit.js';
+import { prism } from '../../../../utils/meshKit.js';
+import { makeFacadeTex, makeLitTex, makeCityMat, fillBuildingInstances, plainTop, CITY_PALETTE } from '../../../../world/facades.js';
 import { showStageMsg, showPickup, setBossHud, hideBossHud } from '../../../../core/dom.js';
 import { saveCampaignStage } from '../../../../core/saveGame.js';
 import { updateUI } from '../../../../core/hud.js';
@@ -223,6 +225,9 @@ export function buildWorld() {
     // disentuh saat main (mobil/gedung sisi kamera = occluder fade, gerbang),
     // lampu jalan (punya PointLight), aspal/tanah dasar (sudah 1 mesh sendiri).
     const staticProps = [];
+    // permukaan: bahan hd bila ada webgl2, selain itu tekstur kanvas lama
+    const ground = (map, color, tex, surf) => gfxReady()
+        ? skin(new THREE.MeshLambertMaterial({ color }), tex, surf) : new THREE.MeshLambertMaterial({ map });
 
     // --- Tanah dasar gelap (di bawah semua) ---
     // MATERIAL PERMUKAAN TANAH = LAMBERT (2026-07-26, keluhan user "stage 4 berat"):
@@ -317,12 +322,12 @@ export function buildWorld() {
         speckle(g, w, h, ['#28391e', '#3a5029', '#243619', '#33482a'], 260, 1, 4);
     }, 10, 10);
     const alun = new THREE.Mesh(new THREE.PlaneGeometry(ALUN.x1 - ALUN.x0, ALUN.z1 - ALUN.z0),
-        new THREE.MeshLambertMaterial({ map: grassTex }));
+        ground(grassTex, 0x33582a, 'grass'));
     alun.rotation.x = -Math.PI / 2;
     alun.position.set((ALUN.x0 + ALUN.x1) / 2, 0.03, (ALUN.z0 + ALUN.z1) / 2);
     alun.receiveShadow = true;
     s4WorldRoot.add(alun);
-    const paveMat = new THREE.MeshLambertMaterial({ map: concTex });
+    const paveMat = ground(concTex, 0x7d7468, 'paver', [0.34, 0, 0, 0.7]);
     for (const [sx, sz] of [[ALUN.x1 - ALUN.x0, 40], [40, ALUN.z1 - ALUN.z0]]) {
         const path = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), paveMat);
         path.rotation.x = -Math.PI / 2;
@@ -340,7 +345,7 @@ export function buildWorld() {
         g.fillStyle = '#6f685c'; g.fillRect(0, 0, w, h);
         speckle(g, w, h, ['#645d52', '#7a7367', '#585248', '#6a6459'], 240, 1, 5);
     }, 4, 4);
-    const walkMat = new THREE.MeshLambertMaterial({ map: walkTex });
+    const walkMat = ground(walkTex, 0x8a8072, 'paver', [0.34, 0, 0, 0.7]);
     const curbMat = skin(new THREE.MeshLambertMaterial({ color: 0xb8b1a1 }), 'concrete');
     const sidewalk = (cx, cz, sx, sz) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), walkMat);
@@ -382,20 +387,20 @@ export function buildWorld() {
     //     panel gerbang diganti DERETAN PEMBATAS JALAN (lihat bawah); batas
     //     gameplay tetap clamp union (stage4Walk) yang tak terlihat. Fasad
     //     gedung memakai tekstur jendela besar supaya terbaca sbg gedung. ---
-    const bldMat = gfxReady()
-        ? skin(new THREE.MeshLambertMaterial({ color: 0x6a655c }), 'facade', [0.3, 0, 0.24, 0.7])
-        : new THREE.MeshLambertMaterial({ color: 0x6a655c, map: makeFacadeTex(2) });
-    const addWall = (cx, cz, sx, sz, hgt = 44) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(sx, hgt, sz), bldMat);
-        m.position.set(cx, hgt / 2, cz);
-        m.castShadow = true; m.receiveShadow = true;
-        staticProps.push(m);
+    //     Kini gedung utuh (utils/towerKit.js): muka tepat di garis tembok lama,
+    //     badannya menjorok KE LUAR area main; blok tengah = pintu keluar player.
+    const bldMats = towerMats(0x837a6c, { map: makeFacadeTex(2), lit: 0.24 }), DEEP = 72;
+    const addBlock = (x0, x1, z0, z1, h, style, seed) => {
+        const G = new THREE.Group();
+        const top = raiseParts(G, towerParts({ w: x1 - x0, d: z1 - z0, h, style, seed, front: 1 }), bldMats);
+        G.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+        return { G, top };
     };
-    const T = 16;   // ketebalan fasad gedung
-    // Gedung parkiran (utara): dua segmen dgn CELAH pintu keluar di START
-    addWall((PARK.x0 + (S4_START.x - 55)) / 2, PARK.z0 - T / 2, (S4_START.x - 55) - PARK.x0, T, 90);
-    addWall(((S4_START.x + 55) + PARK.x1) / 2, PARK.z0 - T / 2, PARK.x1 - (S4_START.x + 55), T, 90);
-    addWall(PARK.x0 - T / 2, (PARK.z0 + PARK.z1) / 2, T, PARK.z1 - PARK.z0, 80);          // barat parkiran (backing gedung)
+    const S0 = S4_START.x - 55, S1 = S4_START.x + 55;
+    for (const [x0, x1, back, style, seed] of [[PARK.x0, S0, 0, 'office', 3], [S0, S1, 16, 'glass', 5], [S1, PARK.x1, 0, 'office', 7]])
+        s4WorldRoot.add(mergeObjectInPlace(addBlock(x0, x1, PARK.z0 - DEEP, PARK.z0 - back, 90, style, seed).G));
+    const west = addBlock(PARK.x0 - DEEP, PARK.x0, PARK.z0, PARK.z1, 80, 'office', 11);
+    weldOccluder(S4_OCC, s4WorldRoot, west.G, { hx: DEEP / 2, hz: (PARK.z1 - PARK.z0) / 2, top: west.top });
     // PAGAR KELILING ALUN-ALUN (2026-07-19, pengganti tembok 60 unit): hedge
     // hijau rendah + pilar beton pendek khas alun-alun — murni dekor (player
     // sudah dijepit union); bukaan barat (|z|<=hz) = mulut ring dari jalan raya.
@@ -780,7 +785,7 @@ function buildRoadside(staticProps) {
         g.fillStyle = '#2b3320'; g.fillRect(0, 0, w, h);
         speckle(g, w, h, ['#25301c', '#343d26', '#20281a', '#2e3722'], 240, 1, 4);
     }, 20, 4);
-    const vergeMat = new THREE.MeshLambertMaterial({ map: vergeTex });
+    const vergeMat = gfxReady() ? skin(new THREE.MeshLambertMaterial({ color: 0x3a4f28 }), 'grass') : new THREE.MeshLambertMaterial({ map: vergeTex });
     const vergePlane = (x0, x1, s) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 300), vergeMat);
         m.rotation.x = -Math.PI / 2;
@@ -791,14 +796,15 @@ function buildRoadside(staticProps) {
     vergePlane(NX0, RX1, -1);        // utara mulai timur parkiran
 
     // --- Material & palet bersama varian bangunan Jakarta ---
-    const rukoCols = [0x8a7f6a, 0x9a5a4a, 0x6a7a5a, 0x7a6a8a, 0xb0a48a, 0x5a6a7a, 0xa88a5a, 0x86603f];
-    const canopyCols = [0xc0503a, 0x3a7a5a, 0x4a5a8a, 0xb8863a];
+    const rukoCols = [0x8a7f6a, 0x9a5a4a, 0x6a7a5a, 0x86808a, 0xb0a48a, 0x5a6a7a, 0xa88a5a, 0x86603f];
+    const canopyCols = [0xb0503c, 0x3f7360, 0x4c5b80, 0xa87d3c];
     const roofCols = [0x7e4434, 0x6e3a30, 0x54585e, 0x7a5a3a];       // genteng tanah liat / seng
     const houseCols = [0xcfc7b2, 0xb8ab8f, 0x9fae9a, 0xc2b4a4, 0xa8b2bd];
     const pick = (arr) => arr[(Math.random() * arr.length) | 0];
     const lam = (color, map) => new THREE.MeshLambertMaterial(map ? { color, map } : { color });
+    const tin = (color) => skin(lam(color), 'corrugated', [0.4, 0.2, 0.3, 0.7]);
     const darkFront = new THREE.MeshBasicMaterial({ color: 0x17181c });   // rongga pintu/rolling-door terbuka
-    const signMat = new THREE.MeshLambertMaterial({ color: PAL.white });
+    const paneMat = new THREE.MeshLambertMaterial({ color: PAL.screenBg });
     const poleThin = new THREE.MeshLambertMaterial({ color: PAL.steel });
     const grassMat = new THREE.MeshLambertMaterial({ color: 0x33502a });
     const hedgeMat = new THREE.MeshLambertMaterial({ color: 0x2e4426 });
@@ -815,26 +821,51 @@ function buildRoadside(staticProps) {
 
     // --- JPO (jembatan penyeberangan orang) menyeberang jalan (2 titik) —
     //     di-claim DULUAN supaya lot bangunan menyisakan ruang pendaratannya ---
-    const jMat = new THREE.MeshLambertMaterial({ color: 0x6a6a72 });
-    const jDeckMat = new THREE.MeshLambertMaterial({ color: 0x80808a });
+    const jMat = skin(new THREE.MeshLambertMaterial({ color: 0x77746e }), 'concrete');
+    const jDeckMat = skin(new THREE.MeshLambertMaterial({ color: 0x8d8a82 }), 'concrete');
+    const jRoofMat = skin(new THREE.MeshLambertMaterial({ color: 0x5f6f78 }), 'corrugated', [0.4, 0.3, 0.3, 0.7]);
+    const jRail = skin(new THREE.MeshLambertMaterial({ color: PAL.steel }), 'steel');
     for (const jx of [RX0 + LEN * 0.4, RX0 + LEN * 0.78]) {
         const deck = new THREE.Mesh(new THREE.BoxGeometry(9, 3, ROAD.hz * 2 + 48), jDeckMat);
         deck.position.set(jx, 52, 0); s4WorldRoot.add(deck);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(11, 1.4, ROAD.hz * 2 + 48), jMat);
-        roof.position.set(jx, 60, 0); s4WorldRoot.add(roof);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(11, 1.4, ROAD.hz * 2 + 48), jRoofMat);
+        roof.position.set(jx, 66, 0); s4WorldRoot.add(roof);
+        const rails = [], L = ROAD.hz * 2 + 48;
+        const bar = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), jRail); m.position.set(x, y, z); rails.push(m); };
+        for (const k of [-1, 1]) {
+            for (const y of [56.4, 59.4]) bar(0.5, 0.5, L, jx + k * 4.1, y, 0);
+            for (let i = 0; i <= 10; i++) bar(0.7, i % 2 ? 6 : 12.4, 0.7, jx + k * 4.1, i % 2 ? 56.4 : 59.6, -L / 2 + 1 + (L - 2) * i / 10);
+        }
+        addMergedStatic(s4WorldRoot, rails);
         for (const s of [-1, 1]) {
             const col = new THREE.Mesh(new THREE.BoxGeometry(5, 52, 5), jMat);
             col.position.set(jx, 26, s * (ROAD.hz + 18)); s4WorldRoot.add(col);
-            const tower = new THREE.Mesh(new THREE.BoxGeometry(13, 52, 15), jMat);
-            tower.position.set(jx, 26, s * (ROAD.hz + 42)); tower.castShadow = true; s4WorldRoot.add(tower);
+            // menara tangga: empat tiang, tiga bordes, tangga bolak-balik, atap seng
+            const stair = new THREE.Group();
+            const put = (mat, w, h, d, x, y, z, rx = 0) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; stair.add(m);
+            };
+            for (const a of [-1, 1]) for (const b of [-1, 1]) put(jMat, 1.8, 66, 1.8, a * 5.6, 33, b * 8.6);
+            for (let k = 0; k < 4; k++) {
+                const side = k % 2 ? 1 : -1, y = 13 * k;
+                put(jDeckMat, 5.4, 1.2, 21, side * 2.8, y + 6.5, 0, side * Math.atan2(13, 16.4));
+                for (const e of [3, 6]) put(jRail, 0.4, 0.4, 21, side * 5.5, y + 6.5 + e, 0, side * Math.atan2(13, 16.4));
+                put(jDeckMat, 13, 1.2, 5, 0, y + 13, -side * 9.4);
+            }
+            put(jRoofMat, 15, 1.2, 24, 0, 66, 0);
+            stair.position.set(jx, 0, s * (ROAD.hz + 42));
+            const tower = mergeObjectInPlace(stair);
+            s4WorldRoot.add(tower);
             claimDecor(jx - 8, jx + 8, s * (ROAD.hz + 42) - 9, s * (ROAD.hz + 42) + 9);
-            if (s > 0) registerOccluder(tower, 13, 52);   // menara sisi kamera = occluder
+            if (s > 0) registerOccluder(tower, 13, 66);   // menara sisi kamera = occluder
         }
     }
 
     // ---- Satu LOT varian di sisi s (+1 selatan / -1 utara); front = sisi jalan
     //      (lokal -s*z). Mengembalikan lebar lot terpakai; lot yang gagal claim
     //      (kena zona/JPO) dilewati tapi tetap memajukan x. ----
+    let towers = 0;
     const buildLot = (x, s, type) => {
         let w, d, hgt;
         if (type === 'gedung') { w = rand(50, 70); d = rand(44, 60); hgt = rand(110, 200); }
@@ -851,28 +882,26 @@ function buildRoadside(staticProps) {
         const G = new THREE.Group();
         G.position.set(bx, 0, bz);
         if (type === 'gedung' || type === 'ruko') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), lam(pick(rukoCols), facadeTex));
-            body.position.y = hgt / 2; body.castShadow = true; body.receiveShadow = true; G.add(body);
-            if (type === 'ruko') {   // kanopi toko + papan nama di muka jalan
-                const can = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 2, 9), lam(pick(canopyCols)));
-                can.position.set(0, 13, -s * (d / 2 + 4)); G.add(can);
-                const sign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 5, 1.2), signMat);
-                sign.position.set(0, 18.5, -s * (d / 2 + 0.9)); G.add(sign);
-            } else {                 // gedung: penthouse atap
-                const top = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 10, d * 0.5), lam(0x54504a));
-                top.position.y = hgt + 5; G.add(top);
-            }
+            const M = towerMats(pick(rukoCols), { map: facadeTex, awning: [pick(canopyCols), pick(canopyCols)] });
+            const o = { w, d, h: hgt, front: -s, seed: ++towers, style: ['office', 'flat', 'glass'][towers % 3] };
+            hgt = raiseParts(G, type === 'ruko' ? shopParts(o) : towerParts(o), M);
         } else if (type === 'toko' || type === 'warung') {
             const body = new THREE.Mesh(new THREE.BoxGeometry(w, 13, d), lam(0x8a7a5a));
             body.position.y = 6.5; body.castShadow = true; G.add(body);
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 5, 1.6, d + 6), lam(pick(canopyCols)));
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 5, 1.6, d + 6), tin(pick(canopyCols)));
             roof.position.set(0, 14.3, -s * 2); G.add(roof);
             const front = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 8, 0.6), darkFront);
             front.position.set(0, 5, -s * (d / 2 + 0.1)); G.add(front);
         } else if (type === 'rumah') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), lam(pick(houseCols)));
+            const wallM = skin(lam(pick(houseCols)), 'plaster');
+            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), wallM);
             body.position.y = hgt / 2; body.castShadow = true; body.receiveShadow = true; G.add(body);
-            const rMat = lam(pick(roofCols));
+            const rMat = skin(lam(pick(roofCols)), 'roof');
+            prism(G, wallM, [{ x: -d / 2, y: 0 }, { x: d / 2, y: 0 }, { x: 0, y: d * 0.27 }], w, new THREE.Vector3(0, hgt, 0), null, 0, 'x');
+            for (const k of [-1, 1]) for (const fz of [-1, 1]) {
+                const win = new THREE.Mesh(new THREE.BoxGeometry(6.4, 6, 0.5), paneMat);
+                win.position.set(k * w * 0.36, 8, fz * (d / 2 + 0.1)); G.add(win);
+            }
             for (const rs of [-1, 1]) {   // atap PELANA (bubungan sepanjang X)
                 const rp = gableRoofPose(hgt, d, rs);
                 const slope = new THREE.Mesh(new THREE.BoxGeometry(w + 6, 1.4, rp.len), rMat);
@@ -885,17 +914,31 @@ function buildRoadside(staticProps) {
         } else if (type === 'bengkel') {
             const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), lam(0x7d8288));
             body.position.y = hgt / 2; body.castShadow = true; G.add(body);
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 1.6, d + 4), lam(0x565b61));
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 1.6, d + 4), tin(0x646a70));
             roof.position.set(0, hgt + 1, s * 1); roof.rotation.x = s * 0.06; G.add(roof);
             const bay = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, hgt * 0.68, 0.6), darkFront);
             bay.position.set(-w * 0.12, hgt * 0.34, -s * (d / 2 + 0.1)); G.add(bay);   // rolling door terbuka
             const sign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, 4.5, 1.2), lam(PAL.amber));
             sign.position.set(0, hgt + 4, -s * (d / 2 - 2)); G.add(sign);
         } else if (type === 'sekolah') {
-            const body = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d * 0.7), lam(0xcfc7b2, facadeTex));
-            body.position.set(0, hgt / 2, s * d * 0.15); body.castShadow = true; body.receiveShadow = true; G.add(body);
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 1.6, d * 0.7 + 6), lam(0x6e3a30));
-            roof.position.set(0, hgt + 0.9, s * d * 0.15); G.add(roof);
+            const bd = d * 0.7, bz2 = s * d * 0.15, rMat = skin(lam(0x7c4032), 'roof'), M = towerMats(0xcfc7b2, { map: facadeTex });
+            const body = new THREE.Mesh(plainTop(new THREE.BoxGeometry(w, hgt, bd)), M.wall);
+            body.position.set(0, hgt / 2, bz2); body.castShadow = true; body.receiveShadow = true; G.add(body);
+            prism(G, M.plain, [{ x: -bd / 2, y: 0 }, { x: bd / 2, y: 0 }, { x: 0, y: bd * 0.27 }], w, new THREE.Vector3(0, hgt, bz2), null, 0, 'x');
+            for (const rs of [-1, 1]) {
+                const rp = gableRoofPose(hgt, bd, rs);
+                const slope = new THREE.Mesh(new THREE.BoxGeometry(w + 6, 1.4, rp.len), rMat);
+                slope.position.set(0, rp.y, bz2 + rp.z); slope.rotation.x = rp.rot;
+                slope.castShadow = true; G.add(slope);
+            }
+            // selasar kelas di muka jalan
+            const fz = bz2 - s * bd / 2;
+            const eave = new THREE.Mesh(new THREE.BoxGeometry(w, 1, 7), rMat);
+            eave.position.set(0, 13.6, fz - s * 3.5); G.add(eave);
+            for (let k = 0; k <= 5; k++) {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 13.2, 1.2), M.trim);
+                post.position.set(-w / 2 + 1 + (w - 2) * k / 5, 6.6, fz - s * 6.4); G.add(post);
+            }
             // tiang bendera MERAH-PUTIH di halaman depan (aksen nasional, hemat)
             const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 26, 6), poleThin);
             pole.position.set(-w * 0.28, 13, -s * d * 0.32); G.add(pole);
@@ -960,7 +1003,7 @@ function buildRoadside(staticProps) {
     for (let z = SQ.z0; z < SQ.z1; z += rand(70, 110)) {
         tryBg(SQ.x1 + rand(90, 200), z, rand(50, 90), rand(44, 80), rand(80, 220));   // timur alun
     }
-    fillBuildingInstances(scene, bg, cityMat);
+    fillBuildingInstances(scene, towerBoxes(bg), cityMat);
 
     // --- Pepohonan tepi jalan + sekeliling alun-alun (utara/timur saja) ---
     for (let x = RX0; x < RX1; x += 58) { if (Math.random() < 0.4) continue; addTree(x + rand(-10, 10), (ROAD.hz + 12) + rand(-3, 3)); }

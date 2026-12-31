@@ -24166,6 +24166,21 @@ for (const achievement of achievementsMod.achievementCatalog().filter(a => a.gro
     T('BENTUK: hull, lathe, limb dan prism padat serta menghadap keluar (' + vol.map(v => v.toFixed(2)).join(' / ') + ')',
         Math.abs(vol[0] - 8) < 0.1 && Math.abs(vol[1] - 6.2) < 0.2 && vol[2] > 5 && Math.abs(vol[3] - 8) < 0.4);
 
+    // atap gedung selalu tertutup dak + tembok tepi, tidak pernah berupa jendela
+    const tk = await import(R('src/utils/towerKit.js'));
+    let roofOk = true, reachOk = true, towersN = 0;
+    for (const make of [tk.towerParts, tk.shopParts]) for (const style of ['office', 'glass', 'flat']) for (let seed = 1; seed <= 12; seed++) {
+        const o = { w: 38 + seed * 3, d: 34 + seed * 2, h: 40 + seed * 16, style, seed, front: seed % 2 ? 1 : -1 }, parts = make(o);
+        for (const q of parts.filter(p => p.r === 'wall' || p.r === 'glass'))
+            if (!parts.some(p => p.r === 'deck' && Math.abs(p.y - p.h / 2 - q.y - q.h / 2) < 0.01 && p.w > q.w - 2 && p.d > q.d - 2 && Math.abs(p.x - q.x) < 1)) roofOk = false;
+        if (parts.some(p => !(p.w > 0 && p.h > 0 && p.d > 0) || p.y - p.h / 2 < -0.01 || Math.abs(p.x) + p.w / 2 > o.w / 2 + 6 || Math.abs(p.z) + p.d / 2 > o.d / 2 + 10)) reachOk = false;
+        towersN++;
+    }
+    T('GEDUNG: atap tiap gedung tertutup dak beton, bukan jendela (' + towersN + ' gedung)', roofOk);
+    T('GEDUNG: seluruh bagian berdiri di atas tanah dan tidak keluar dari kavlingnya', reachOk);
+    T('GEDUNG: Stage 4 tidak lagi membungkus balok dengan tekstur jendela',
+        !/BoxGeometry\([^;]*facadeTex\)/.test(src('src/scenes/campaign/stages/stage4/index.js')));
+
     const fol = await import(R('src/utils/foliage.js'));
     const fr = fol.frondGeometry(9, 0.72, 0.15, 0.42), P = fr.attributes.position, N = fr.attributes.normal;
     let reach = 0, upMin = 1;

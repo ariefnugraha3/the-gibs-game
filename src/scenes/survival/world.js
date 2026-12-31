@@ -19,6 +19,7 @@ import {
     CITY_PALETTE, makeFacadeTex, makeLitTex, makeCityMat, makeBurningCityMat,
     fillBuildingInstances, addFireSprites
 } from '../../world/facades.js';
+import { towerBoxes } from '../../utils/towerKit.js';
 
 // ----------- Tata letak arena (mengikuti Taman Monas) ----------- //
 // Area dalam (rumput) = [-PARK.hx..PARK.hx] x [-PARK.hz..PARK.hz].
@@ -687,8 +688,9 @@ function createCity() {
         }
     }
 
-    fillBuildingInstances(scene, normal, makeCityMat(facadeTex, litTex));
-    fillBuildingInstances(scene, burn, makeBurningCityMat(facadeTex));   // berkedip via decor.js
+    const near = (b) => Math.hypot(b.x, b.z) < 1160;
+    fillBuildingInstances(scene, towerBoxes(normal, near), makeCityMat(facadeTex, litTex));
+    fillBuildingInstances(scene, towerBoxes(burn, near), makeBurningCityMat(facadeTex));   // berkedip via decor.js
     fillBuildingInstances(scene, rubble, lam(0xffffff, 'concrete'));
     addFireSprites(scene, burn);
 }

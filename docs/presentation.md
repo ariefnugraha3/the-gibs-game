@@ -340,6 +340,7 @@ Target: 60 fps on integrated graphics at 1920x950 on Medium.
 - **`stamp(key, build)`** (`meshBatch.js`): ammo, coin and medkit are merged once and share geometry. **`sealDoor(panel)`** (`doors.js`): one draw call per door after all trim is attached.
 - **`governFrame`** (`renderer.js`) looks at the share of frames that miss 60 fps in the last second. It lowers the 3D resolution in small steps, raises it again when there is room, and restores it when lowering did not help. The HUD is never scaled.
 - Shapes: `utils/carKit.js` (sedan, suv, hatch, van), `slab` in `meshKit.js` (rounded box), rebuilt office furniture, barrels, crates, Monas and its plaza. Footprints, pivots and colliders are unchanged.
+- **Buildings**: `utils/towerKit.js` describes a building as a list of boxes with a role (wall, trim, glass, shop, deck, metal, tank). `towerParts` makes offices, glass towers and flats; `shopParts` makes shop rows. `raiseParts` builds them as meshes (Stage 4 lots and the parking block, Stage 7 through its own `raise`), `towerBoxes` turns a skyline list into boxes for one InstancedMesh (Stages 1-6 ring, Survival and Stage 12) and keeps far buildings as one plain box. `FLOOR` and `BAY` match the window cells in `core/gfx.js`, so pilasters stand between windows. Roofs are always concrete, and only the windows of a burning building glow.
 
 ### Live ASCII scenes (`src/ascii/`)
 

@@ -67,15 +67,32 @@ export function makeBurningCityMat(facadeTex) {
     return m;
 }
 
-// Isi satu InstancedMesh box unit dari daftar {x,z,w,d,h,ry,rz,color}
+// tekstur jendela lama tidak boleh ikut tergambar di atap: uv muka datar
+// dipindah ke tepi dinding polos
+export function plainTop(geo) {
+    const a = geo.attributes, uv = a && a.uv && a.uv.array, n = a && a.normal && a.normal.array;
+    if (!uv || !n || gfxReady()) return geo;
+    for (let i = 0; i < uv.length / 2; i++) if (Math.abs(n[i * 3 + 1]) > 0.5) { uv[i * 2] = 0.01; uv[i * 2 + 1] = 0.995; }
+    return geo;
+}
+
+// Isi satu InstancedMesh box unit dari daftar {x,z,w,d,h,ry,rz,color}.
+// `part`/`pivot` = balok bagian gedung (utils/towerKit.js towerBoxes): geseran
+// dari titik tengah gedung, ikut berputar bersama gedungnya.
 export function fillBuildingInstances(scene, list, mat) {
-    const unit = new THREE.BoxGeometry(1, 1, 1);
+    const unit = plainTop(new THREE.BoxGeometry(1, 1, 1));
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
         _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
     const mesh = new THREE.InstancedMesh(unit, mat, list.length);
     list.forEach((b, i) => {
         _e.set(0, b.ry, b.rz);
-        _m.compose(_p.set(b.x, b.h / 2, b.z), _q.setFromEuler(_e), _s.set(b.w, b.h, b.d));
+        _q.setFromEuler(_e);
+        if (b.part) {
+            const [px, py, pz] = b.part, c = Math.cos(b.ry), s = Math.sin(b.ry), cz = Math.cos(b.rz), sz = Math.sin(b.rz);
+            const lx = px * cz - py * sz;
+            _p.set(b.x + lx * c + pz * s, b.pivot + px * sz + py * cz, b.z - lx * s + pz * c);
+        } else _p.set(b.x, b.h / 2, b.z);
+        _m.compose(_p, _q, _s.set(b.w, b.h, b.d));
         mesh.setMatrixAt(i, _m);
         mesh.setColorAt(i, _c.setHex(b.color));
     });

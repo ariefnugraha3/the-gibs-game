@@ -3,6 +3,8 @@
 // bergerak ke belakang. Dengan begitu peluru, loot, nav, dan collision bersama
 // tidak perlu mengenal platform bergerak. Seluruh visual procedural, PAL-only.
 
+import { gfxReady } from '../core/gfx.js';
+import { BAY } from '../utils/towerKit.js';
 import { PAL, EMISSIVE_MAX, skin } from '../world/palette.js';
 import { mergeObjectInPlace, materialKey } from '../utils/meshBatch.js';
 
@@ -471,8 +473,11 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
     const wallOf = (i, k) => WALLS[Math.min(WALLS.length - 1,
         Math.floor(rnd(i, k + 40) * WALLS.length))];
     // Strip jendela menyala menghadap kamera (+z) — dipakai semua tipe.
-    const litRow = (p, x, y, z, w) =>
+    // Dengan webgl2 jendela menyala sudah datang dari fasad.
+    const litRow = (p, x, y, z, w) => gfxReady() ? null :
         mesh(p, new THREE.BoxGeometry(w, 1.1, 1.1), M.amber, x, y, z + 0.6, 0, 0, 0, false);
+    // list tepi atap: tembok dak di belakang bibir beton
+    const cornice = (p, x, y, z, w, d) => mesh(p, new THREE.BoxGeometry(w + 2, 2, d + 2), M.concrete, x, y - 0.4, z, 0, 0, 0, false);
     const buildingAt = (p, x, z, w, d, h, i, k) => {
         const mat = wallOf(i, k), t = Math.floor(rnd(i, k + 60) * 5);
         if (t === 0) {
@@ -480,6 +485,8 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
             mesh(p, new THREE.BoxGeometry(w, h, d), mat, x, h / 2, z, 0, 0, 0, false);
             mesh(p, new THREE.BoxGeometry(w * 0.66, h * 0.34, d * 0.66), mat,
                 x, h + h * 0.17, z, 0, 0, 0, false);
+            cornice(p, x, h, z, w, d);
+            cornice(p, x, h * 1.34, z, w * 0.66, d * 0.66);
             mesh(p, new THREE.BoxGeometry(w * 0.26, 5, d * 0.26), M.steel,
                 x, h * 1.34 + 2.5, z, 0, 0, 0, false);
             mesh(p, new THREE.CylinderGeometry(0.5, 0.5, 16, 4), M.steel,
@@ -490,14 +497,18 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
             mesh(p, new THREE.BoxGeometry(w * 1.3, h * 0.24, d * 1.2), M.concrete,
                 x, h * 0.12, z, 0, 0, 0, false);
             mesh(p, new THREE.BoxGeometry(w * 0.8, h, d * 0.6), mat, x, h / 2 + h * 0.24, z, 0, 0, 0, false);
+            cornice(p, x, h * 0.24, z, w * 1.3, d * 1.2);
+            cornice(p, x, h * 1.24, z, w * 0.8, d * 0.6);
             litRow(p, x, h * 1.12, z + d * 0.3, w * 0.6);
             litRow(p, x, h * 0.62, z + d * 0.3, w * 0.6);
         } else if (t === 2) {
-            // DERET RUKO: tiga unit sempit dan kanopi menerus, tanpa papan nama.
-            const uw = w / 3;
-            for (let u = 0; u < 3; u++)
-                mesh(p, new THREE.BoxGeometry(uw - 1.2, h * (0.7 + 0.2 * ((u + k) % 2)), d),
-                    u === 1 ? M.panel : mat, x - w / 2 + uw * (u + 0.5), h * (0.35 + 0.1 * ((u + k) % 2)), z, 0, 0, 0, false);
+            // DERET RUKO: petak sempit dan kanopi menerus, tanpa papan nama.
+            const n = Math.max(1, Math.floor(w / BAY + 0.47)), uw = w / n;
+            mesh(p, new THREE.BoxGeometry(w, h * 0.84, d), mat, x, h * 0.42, z, 0, 0, 0, false);
+            cornice(p, x, h * 0.84, z, w, d);
+            for (let u = 0; u <= n; u++)
+                mesh(p, new THREE.BoxGeometry(1.4, h * 0.84 + 4, d + 1.4), M.panel,
+                    x - w / 2 + uw * u, h * 0.42 + 2, z, 0, 0, 0, false);
             litRow(p, x, h * 0.5, z + d / 2, w * 0.8);
         } else if (t === 3) {
             // GUDANG BERATAP PELANA + pintu rol.
@@ -509,6 +520,7 @@ export function buildTrainJourneyScenery(baseX, baseZ = 0, enemyDz = JOURNEY_TRA
         } else {
             // BLOK BIASA + TANDON AIR di atapnya (siluet paling Jakarta).
             mesh(p, new THREE.BoxGeometry(w, h, d), mat, x, h / 2, z, 0, 0, 0, false);
+            cornice(p, x, h, z, w, d);
             mesh(p, new THREE.BoxGeometry(w * 0.3, 3, d * 0.3), M.steel, x + w * 0.22, h + 1.5, z, 0, 0, 0, false);
             mesh(p, new THREE.CylinderGeometry(3.2, 3.2, 5, 8), M.panel, x + w * 0.22, h + 5.5, z, 0, 0, 0, false);
             litRow(p, x, h * 0.55, z + d / 2, w * 0.7);

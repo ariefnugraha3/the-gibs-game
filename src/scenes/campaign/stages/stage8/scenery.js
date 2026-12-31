@@ -56,6 +56,7 @@
 // Lanskap ini MURNI DEKOR: tanpa blocker, tanpa sel nav, tanpa PointLight.
 // Tanpa papan nama tempat/toko/arah — aturan "Stage 5-13 tanpa location sign".
 
+import { BAY } from '../../../../utils/towerKit.js';
 import { PAL, EMISSIVE_MAX, skin } from '../../../../world/palette.js';
 import { gfxReady } from '../../../../core/gfx.js';
 import { putCar } from '../../../../utils/carKit.js';
@@ -272,14 +273,21 @@ function house(put, M, x, gy, z, w, d, h, wall, roof) {
     bx(put, wall, w, h, d, x, gy + h / 2, z);
     hipRoof(put, roof, w * 1.16, d * 1.20, h * 0.60, x, gy + h, z);
 }
-// Ruko: tiga unit sempit, kanopi menerus, etalase menyala — TANPA papan nama.
+// Bibir atap: list beton menonjol dengan dak gelap di tengahnya.
+function roofLip(put, M, x, y, z, w, d) {
+    bx(put, M.metal, w + 2.2, 2.4, d + 2.2, x, y - 0.2, z);
+    bx(put, M.deck, w - 1.4, 0.8, d - 1.4, x, y + 0.9, z);
+}
+// Ruko: petak sempit selebar satu jendela, kanopi menerus, etalase menyala — TANPA papan nama.
 function ruko(put, M, x, gy, z, w, d, h, seed, k) {
-    const uw = w / 3;
-    for (let u = 0; u < 3; u++) {
-        const uh = h * (0.82 + 0.18 * ((u + k) % 2));
-        bx(put, pick(seed, k + u * 3, [M.panel, M.wallTan, M.concrete]),
-            uw - 2, uh, d, x - w / 2 + uw * (u + 0.5), gy + uh / 2, z);
-        litBand(put, M, x - w / 2 + uw * (u + 0.5), gy + uh * 0.62, z + d / 2, uw * 0.62);
+    const n = Math.max(1, Math.floor(w / BAY + 0.47)), uw = w / n, bh = h * 0.92, wall = pick(seed, k, [M.panel, M.wallTan, M.concrete]);
+    bx(put, wall, w, bh, d, x, gy + bh / 2, z);
+    roofLip(put, M, x, gy + bh, z, w, d);
+    for (let u = 0; u <= n; u++)                                         // dinding pembatas petak
+        bx(put, M.metal, 1.4, bh + 4, d + 1.4, x - w / 2 + uw * u, gy + bh / 2 + 2, z);
+    for (let u = 0; u < n; u++) {
+        litBand(put, M, x - w / 2 + uw * (u + 0.5), gy + bh * 0.62, z + d / 2, uw * 0.62);
+        if ((u + k) % 2) bx(put, wall, uw * 0.6, 6, d * 0.34, x - w / 2 + uw * (u + 0.5), gy + bh + 3, z - d * 0.2);
     }
     bx(put, M.deck, w + 3, 1.6, 5, x, gy + h * 0.30, z + d / 2 + 2);   // kanopi
     bx(put, M.lit, w * 0.86, 2.6, 1, x, gy + h * 0.16, z + d / 2 + 0.6);  // etalase
@@ -289,6 +297,9 @@ function block(put, M, x, gy, z, w, d, h, seed, k) {
     const wall = pick(seed, k, [M.panel, M.concrete, M.wallTan]);
     bx(put, wall, w, h, d, x, gy + h / 2, z);
     bx(put, wall, w * 0.62, h * 0.22, d * 0.66, x, gy + h + h * 0.11, z);
+    roofLip(put, M, x, gy + h, z, w, d);
+    roofLip(put, M, x, gy + h * 1.22, z, w * 0.62, d * 0.66);
+    for (const s of [-1, 1]) bx(put, M.metal, 2, h, 2, x + s * w * 0.49, gy + h / 2, z + d * 0.49);
     for (let f = 1; f <= 3; f++) litBand(put, M, x, gy + h * (0.22 * f + 0.10), z + d / 2, w * 0.74);
     bx(put, M.metal, w * 0.26, 4, d * 0.26, x + w * 0.22, gy + h + h * 0.22 + 2, z);
     cyl(put, M.metal, 0.6, 0.6, h * 0.16, 4, x - w * 0.22, gy + h + h * 0.22 + h * 0.08, z);
