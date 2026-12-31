@@ -1,5 +1,15 @@
 # Campaign mode — reference
 
+
+## Spawn machines and tank tracks (2026-12-31, user request)
+
+Supersedes every older "materialize beside the hatch", "eject arc" and wreck description for Stages 3, 5, 6, 7 and 11. HP, batch sizes, intervals, caps, targets and colliders are unchanged.
+
+- **The machine** is an armoured assembly bay: steel frame, plated walls, a roof with reactor and two fans, assembler arms inside, and a two-leaf door with a ramp on local `+z`. About 97 meshes, drawn as one skinned mesh. Machines more than 420 units from the camera stop their matrix walk.
+- **Birth** (`entities/machineBirth.js`): the robot stands inside at full size, the ramp drops, the leaves slide apart and it runs out with its real gait to the same target in the same time as before. Several robots queue through one door. `openMachineDoor` is called every frame while someone is inside; the door closes by itself afterwards. A robot in `machineBirth` cannot be hurt and never fades the machine as an occluder.
+- **Destruction**: `spawnMachineWreckFx` is the first blast; `wreckSpawnMachine` chars the shell and throws the rig's own parts on ballistic paths; `updateMachineWrecks(dt)` adds four smaller blasts with radius 0 (no damage), then fire, smoke and embers that die out in about 16 s. Tall wreckage stays inside the collider. Nothing is allocated and no light is added.
+- **Stage 4 tank** (`entities/tankTracks.js`): links travel a closed path around sprocket, road wheels and idler. Distance is read per side from the hull's real movement, so ground links do not slide and the two sides run in opposite directions in a pivot turn. The intro cutscene uses the same tracks.
+
 ## Achievements (2026-09-22)
 
 The main menu's Achievements panel shows 16 awards: loot boxes at 1/10/100/200,

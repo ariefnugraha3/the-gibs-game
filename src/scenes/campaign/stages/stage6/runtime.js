@@ -23,6 +23,7 @@ import { setAvatarRadioPose } from '../../../../entities/playerAvatar.js';
 import { disposeRobot, queueBoom } from '../../../../entities/robots.js';
 import { spawnBloodBurst } from '../../../../entities/effects.js';
 import { spawnMachineWreckFx } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit, EXIT_SEC } from '../../../../entities/machineBirth.js';
 import { spawnCampaignRobot, scaleSpawnCounts } from '../../utility/common.js';
 import { rand, segPointDist2 } from '../../../../utils/math.js';
 
@@ -222,7 +223,26 @@ export function spawnEncounter(points, name, counts, active = true) {
     return k;
 }
 
+// Robot cetakan mesin berbaris keluar lewat pintunya, satu per satu.
+const machineExits = [];
+export function spawnFromMachine(m, name, counts, waves = 1) {
+    const at = { x: m.x, z: m.z, y: 0, yaw: m.group.rotation.y };
+    let k = 0;
+    for (let w = 0; w < waves; w++) {
+        const want = scaledEncounter(counts);
+        for (const cls of ['C', 'B', 'A']) for (let i = 0; i < (want[cls] | 0); i++, k++) {
+            const z = spawnOne(cls, m.hatch, name, true), p = z.mesh.position;
+            machineExits.push(beginMachineExit(z, m.rig, at, { x: p.x, z: p.z }, EXIT_SEC, k * 0.38));
+        }
+    }
+}
+export function stepMachineExits(dt) {
+    for (let i = machineExits.length - 1; i >= 0; i--)
+        if (stepMachineExit(machineExits[i], dt) !== 'run') machineExits.splice(i, 1);
+}
+
 export function clearStageRobots() {
+    machineExits.length = 0;
     for (let i = robots.length - 1; i >= 0; i--) {
         if (robots[i].stage !== 6) continue;
         disposeRobot(robots[i]); scene.remove(robots[i].mesh); robots.splice(i, 1);

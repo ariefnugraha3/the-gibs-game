@@ -13,7 +13,7 @@ import {
 import { updateUI } from '../../../../core/hud.js';
 import { releaseInputs } from '../../../../core/input.js';
 import { clearMoveTarget } from '../../../../entities/player.js';
-import { spawnGroundPuff, spawnBloodBurst } from '../../../../entities/effects.js';
+import { spawnBloodBurst } from '../../../../entities/effects.js';
 import { resetCrates, resolveCrateBlock } from '../../../../entities/crates.js';
 import { resetBarrels, resolveBarrelBlock } from '../../../../entities/barrels.js';
 import { spawnAmmoDrop, spawnMedkitDrop, spawnLoot } from '../../../../entities/drops.js';
@@ -31,6 +31,7 @@ import { PAL } from '../../../../world/palette.js';
 import {
     wreckSpawnMachine, spawnMachineHp, spawnMachineWreckFx,
 } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit } from '../../../../entities/machineBirth.js';
 import {
     resetNusantaraWarden, updateNusantaraWarden,
     cleanupNusantaraWarden, resolveNusantaraWardenBlock,
@@ -247,47 +248,23 @@ function spawnCorridorRobot(cls, index, produced = false, forcedMachine = null) 
     const live = stage11RootMachines().filter(m => m.alive && m.active);
     const machine = forcedMachine || live[index % Math.max(1, live.length)];
     if (!machine) return false;
-    const start = machine.hatch, slot = machine.spawned++;
+    const slot = machine.spawned++;
     const target = corridorBirthTarget(machine, slot);
-    spawnCampaignRobot(start.x, start.z, 11, cls, true);
-    const bot = robots[robots.length - 1], base = bot.scl || 1;
+    spawnCampaignRobot(machine.x, machine.z, 11, cls, true);
+    const bot = robots[robots.length - 1];
     bot.encounter = 'root-corridor-50'; bot.rootCorridorBorn = true;
     bot.rootCorridorProduced = !!produced;
-    bot.machineBirth = true; bot.state = 'idle'; bot.moving = false; bot.aiming = false;
-    bot.mesh.scale.set(base * .06, base * .025, base * .06);
-    bot.mesh.rotation.y = machine.yaw;
-    births.push({ bot, t: 0, base, start: { ...start }, target,
-        sec: produced ? R().production.birthSec : R().birthSec });
+    births.push(beginMachineExit(bot, machine.rig, machine, target,
+        produced ? R().production.birthSec : R().birthSec));
     if (produced) { productionByClass[cls]++; producedTotal++; }
     else spawnedByClass[cls]++;
-    spawnGroundPuff(start.x, start.z, 0x48bfc2, 7, .8);
-    playSFX(sfxRobotSpawn, .6, start);
+    playSFX(sfxRobotSpawn, .6, machine);
     return true;
 }
 
 function updateCorridorBirths(dt) {
-    for (let i = births.length - 1; i >= 0; i--) {
-        const b = births[i];
-        if (robots.indexOf(b.bot) < 0 || b.bot.hp <= 0) {
-            births.splice(i, 1); continue;
-        }
-        b.t += dt;
-        const sec = Math.max(.1, b.sec);
-        const k = Math.min(1, b.t / sec), growK = Math.min(1, k / .62);
-        const grow = growK * growK * (3 - 2 * growK);
-        const travelK = Math.max(0, Math.min(1, (k - .2) / .8));
-        const travel = 1 - (1 - travelK) ** 2;
-        b.bot.mesh.position.x = b.start.x + (b.target.x - b.start.x) * travel;
-        b.bot.mesh.position.z = b.start.z + (b.target.z - b.start.z) * travel;
-        b.bot.mesh.position.y = Math.sin(travel * Math.PI) * 4.5;
-        b.bot.mesh.scale.set(b.base * (.06 + grow * .94),
-            b.base * (.025 + grow * .975), b.base * (.06 + grow * .94));
-        if (k < 1) continue;
-        b.bot.mesh.position.set(b.target.x, 0, b.target.z);
-        b.bot.mesh.scale.setScalar(b.base); b.bot.machineBirth = false;
-        b.bot.state = 'chasing'; b.bot.moving = false; b.bot.aiming = false;
-        births.splice(i, 1);
-    }
+    for (let i = births.length - 1; i >= 0; i--)
+        if (stepMachineExit(births[i], dt) !== 'run') births.splice(i, 1);
 }
 
 function triggerCorridorEncounter() {

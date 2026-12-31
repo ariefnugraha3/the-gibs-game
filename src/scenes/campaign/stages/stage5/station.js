@@ -23,6 +23,7 @@ import {
 import { queueBoom } from '../../../../entities/robots.js';
 import { spawnBloodBurst, spawnGroundPuff } from '../../../../entities/effects.js';
 import { spawnMachineHp, spawnMachineWreckFx } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit } from '../../../../entities/machineBirth.js';
 import { slideWalk } from '../../../../utils/collision.js';
 import { rand, segPointDist2 } from '../../../../utils/math.js';
 import { playSFX, hum, sfxSuccess, sfxGenStart, sfxRobotSpawn, engGenerator } from '../../../../utils/sfx.js';
@@ -217,18 +218,12 @@ function destroySpawnMachine() {
 
 function spawnMachineBirth(slot) {
     const target = S5_MACHINE_SPAWNS[slot % S5_MACHINE_SPAWNS.length];
-    const start = { x: S5_SPAWN_MACHINE.x - 12, z: target.z };
-    const z = spawnOne(randomMachineClass(), start.x, start.z, 'factory', false);
-    const base = z.scl || 1;
-    z.state = 'idle'; z.machineBirth = true; z.moving = false; z.aiming = false;
-    z.mesh.scale.set(base * 0.05, base * 0.025, base * 0.05);
-    z.mesh.rotation.y = -Math.PI / 2;
-    machineBirths.push({ z, t: 0, base, start, target });
+    const z = spawnOne(randomMachineClass(), S5_SPAWN_MACHINE.x, S5_SPAWN_MACHINE.z, 'factory', false);
+    machineBirths.push(beginMachineExit(z, stationSpawnMachine,
+        { x: S5_SPAWN_MACHINE.x, z: S5_SPAWN_MACHINE.z, yaw: -Math.PI / 2 }, target, CFG.campaign.stage5.spawnMachine.birthSec));
     machineSpawned++;
-    spawnGroundPuff(start.x, start.z, PAL.tech, 12, 1.2);
-    spawnBloodBurst(start.x, 9, start.z, -1, 0, 12, 1.1, 2.7, PAL.tech);
-    playSFX(sfxRobotSpawn, 0.7, start);
-    addCamShake(2.8);
+    playSFX(sfxRobotSpawn, 0.7, S5_SPAWN_MACHINE);
+    addCamShake(1.4);
 }
 
 function startMachineCycle() {
@@ -242,33 +237,8 @@ function startMachineCycle() {
 }
 
 function updateMachineBirths(dt) {
-    const sec = CFG.campaign.stage5.spawnMachine.birthSec;
-    for (let i = machineBirths.length - 1; i >= 0; i--) {
-        const b = machineBirths[i];
-        if (robots.indexOf(b.z) < 0 || b.z.hp <= 0) {
-            b.z.mesh.scale.setScalar(b.base); b.z.machineBirth = false;
-            machineBirths.splice(i, 1); continue;
-        }
-        b.t += dt;
-        const k = Math.min(1, b.t / sec);
-        const printK = Math.min(1, k / 0.62);
-        const printEase = printK * printK * (3 - 2 * printK);
-        const ejectK = Math.max(0, Math.min(1, (k - 0.36) / 0.64));
-        const ejectEase = 1 - (1 - ejectK) * (1 - ejectK);
-        b.z.mesh.position.x = b.start.x + (b.target.x - b.start.x) * ejectEase;
-        b.z.mesh.position.z = b.start.z + (b.target.z - b.start.z) * ejectEase;
-        b.z.mesh.position.y = Math.sin(ejectK * Math.PI) * 4.2;
-        b.z.mesh.scale.set(b.base * (0.05 + printEase * 0.95),
-            b.base * (0.025 + printEase * 0.975), b.base * (0.05 + printEase * 0.95));
-        b.z.mesh.rotation.y = -Math.PI / 2 + (1 - ejectEase) * Math.sin(b.t * 9) * 0.18;
-        if (k >= 1) {
-            b.z.mesh.position.set(b.target.x, 0, b.target.z);
-            b.z.mesh.scale.setScalar(b.base); b.z.machineBirth = false;
-            b.z.state = 'chasing'; b.z.moving = false; b.z.aiming = false;
-            spawnGroundPuff(b.target.x, b.target.z, PAL.techDim, 8, 0.7);
-            machineBirths.splice(i, 1);
-        }
-    }
+    for (let i = machineBirths.length - 1; i >= 0; i--)
+        if (stepMachineExit(machineBirths[i], dt) !== 'run') machineBirths.splice(i, 1);
 }
 
 function updateSpawnMachineCombat(dt) {
@@ -298,11 +268,8 @@ function updateSpawnMachineCombat(dt) {
     }
     updateMachineBirths(dt);
     updateStationSpawnMachine(dt, depotAwake && machineAlive, machineHitT);
-    if (stationSpawnMachine?.hatchFrame) {
-        const surge = machineCycle && machineCycle.t < M.chargeSec
-            ? Math.sin(Math.min(1, machineCycle.t / M.chargeSec) * Math.PI / 2) : 0;
-        stationSpawnMachine.hatchFrame.scale.setScalar(1 + surge * 0.13);
-    }
+    if (stationSpawnMachine) stationSpawnMachine.surge = machineCycle && machineCycle.t < M.chargeSec
+        ? Math.sin(Math.min(1, machineCycle.t / M.chargeSec) * Math.PI / 2) : 0;
 }
 
 function beginRepair() {

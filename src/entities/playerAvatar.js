@@ -27,7 +27,7 @@ import { PAL, EMISSIVE_MAX } from '../world/palette.js';
 import { batchRig } from '../utils/rigBatch.js';
 import { hull, lathe, prism } from '../utils/meshKit.js';
 import { GibranModel, WEAPON_AT } from './gibranModel.js';
-import { footAt, makeGait, setStride, solveLeg } from '../utils/gait.js';
+import { ankleAt, footAt, makeGait, setStride, solveLeg } from '../utils/gait.js';
 
 export let avatarGroup = null;
 let electricT = 0, electricDuration = 0;
@@ -47,6 +47,8 @@ let backped = false, realign = false;   // histeresis backpedal + turn-in-place
 // ===== LANGKAH BERBASIS TAPAK (utils/gait.js) =====
 const LEG = { hipY: 6, hipX: 0.95, thigh: 2.7, shin: 2.5, ankle: 0.8, ball: 1.05, heel: 0.5 };
 const WAIST = 6;
+// kuda-kuda siap tembak: kaki kiri di depan, lutut lentur, ujung kaki sedikit membuka
+const STANCE = { L: { x: -1.3, z: 1.15 }, R: { x: 1.35, z: -1.25 }, dip: 0.34, toe: 0.24 };
 const gait = makeGait(LEG, {
     reach: 5.6, walkReach: 5, minDuty: 0.13, ahead: 0.1, toeOff: 0.82, lift: 1.6, trail: 9,
     s: [-3.2, -1.05, 1.6, 2.7], y: [2.4, 2.7, 1.7, 0.8], p: [1.3, 1.15, 0.3, -0.1],
@@ -73,7 +75,6 @@ let dodgeSideAlt = 1;     // penggilir sisi utk guling maju/mundur murni
 let dodgePrev = false;    // dodgeActive frame lalu (deteksi mulai/selesai)
 let landT = 0;            // sisa detik fase RECOVER pendaratan (setelah dodge)
 let marker = null, markerT = 0;
-let fireHeadCur = 0;   // anggukan kepala hentakan tembakan frame lalu (agar kembali TEPAT ke 0)
 // ===== IDLE AFK bertahap (2026-07-14) =====
 let afkT = 0, afkMode = 'none', afkPoseT = 0;        // detik menganggur; mode aktif; waktu dalam mode
 let lastAimX = 0, lastAimZ = 0;                       // deteksi gerak kursor (aim)
@@ -179,6 +180,7 @@ const ARMOR_EMIS_MAX = 0.9;     // batas emissive (palette EMISSIVE_MAX)
 let knifeR = null, knifeL = null;
 let swooshR = null, swooshL = null, swooshMatR = null, swooshMatL = null;
 let bladeMat = null, bladeFlash = 0;   // material BILAH (di-share dua pisau) + sisa kilat benturan (2026-07-27)
+const _grip = { x: 0, y: 0, z: 0 };
 const _qT = new THREE.Quaternion(), _tumbleAxis = new THREE.Vector3();   // salto dodge
 const _qR = new THREE.Quaternion(), _rollAxis = new THREE.Vector3();     // guling ke bahu (kematian)
 const _wp = new THREE.Vector3();                                         // titik dunia (lepas senjata)
@@ -213,6 +215,8 @@ const GUARD_L = { x: -1.7, y: 7.9, z: 1.3 };
 // TITIK GENGGAM pisau belati di ruang LOKAL pivot bahu (2026-07-29): telapak
 // tangan ditempatkan persis di sini tiap frame (dihitung manual — lihat
 // knifeHandTarget), dan mesh pisaunya di-parent ke sub-grup di titik ini.
+// moncong pistol melenting lebih tinggi daripada senjata yang bersandar di bahu
+const FLIP = { pistol: 0.13, shotgun: 0.09, rifle: 0.012, launcher: 0.05 };
 const KNIFE_GRIP = { y: -0.55, z: 1.15 };
 
 const bump = (t, a, b) => { const u = (t - a) / (b - a); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); };
@@ -239,6 +243,36 @@ function fireCurve(u) {
 const fireDbg = { k: 0, pitch: 0, push: 0, torso: 0, twist: 0, dip: 0, shove: 0, climb: 0 };
 export const avatarFireDebug = () => ({ ...fireDbg });
 export const fireCurveAt = (u) => fireCurve(u);
+// ===== SISA TENAGA TEMBAKAN DI BADAN =====
+// Tiap letusan memberi dorongan ke pegas: bahu tertolak dan berputar ke sisi
+// senjata, pinggul mundur di atas kaki yang tetap menapak, lutut belakang
+// menahan, lalu semuanya kembali. Rentetan menumpuk sendiri tanpa jam terpisah.
+// `brace` = badan mencondong menyambut tolakan selama dan sesaat setelah menembak.
+const KICK_W = 15, KICK_Z = 0.52;
+const kick = { rock: 0, rockV: 0, turn: 0, turnV: 0, slide: 0, slideV: 0, brace: 0, last: -1, since: 9, q: 0 };
+export const avatarKickDebug = () => ({ ...kick });
+function resetKick() { for (const k in kick) kick[k] = 0; kick.last = -1; kick.since = 9; }
+function kickSpring(dt, on) {
+    const K = kick;
+    if (on && shotT >= 0 && (K.last < 0 || shotT < K.last)) {
+        const q = K.q = Math.min(1.1, (shotKick || 0) / 0.03);
+        K.rockV -= 4.6 * q * q + 0.5 * q; K.turnV += 3.4 * q * q + 0.35 * q; K.slideV += 26 * q * q;
+        K.since = 0;
+    }
+    K.last = shotT; K.since += dt;
+    const want = on && K.since < 0.45 ? 1 : 0;
+    K.brace += (want - K.brace) * (1 - Math.exp(-(want ? 20 : 5) * dt));
+    if (!want && K.brace < 1e-3) K.brace = 0;
+    for (const [p, v] of [['rock', 'rockV'], ['turn', 'turnV'], ['slide', 'slideV']]) {
+        if (K[p] === 0 && K[v] === 0) continue;
+        for (let n = Math.ceil(dt / 0.012), h = dt / n; n > 0; n--) {
+            K[v] -= (K[p] * KICK_W * KICK_W + 2 * KICK_Z * KICK_W * K[v]) * h; K[p] += K[v] * h;
+        }
+        if (Math.abs(K[p]) < 1e-3 && Math.abs(K[v]) < 0.02) K[p] = K[v] = 0;
+    }
+}
+// Senjata pompa: tangan depan menarik pompa setelah letusan lalu mendorongnya balik.
+const pumpStroke = () => kick.since < 0.52 ? smoothstep((kick.since - 0.14) / 0.13) * (1 - smoothstep((kick.since - 0.3) / 0.15)) : 0;
 // ===== GULINGAN TEMPUR =====
 // Turun rendah -> menolak dgn satu kaki dan menjulur -> bertumpu tangan lalu
 // menggelinding serong lewat bahu di LANTAI -> bangkit berlutut -> lari.
@@ -247,6 +281,7 @@ const LAND_DUR = 0.26;      // detik bangkit dari lutut setelah dodge selesai
 const ROLL_BANK = 0.6;      // serong lewat bahu (rad)
 const ROLL_HOP = 0.7;       // tolakan singkat sebelum tangan menyentuh lantai
 let dodgeBack = false, rollYaw = 0;
+let breath = 0;
 let elbowPump = 0;          // ayun siku ke depan-belakang saat lari
 const ROLL_HAND = {
     tuck: { x: -0.9, y: 7.3, z: 2.0 }, reach: { x: -1.35, y: 11.7, z: 2.3 },
@@ -369,13 +404,21 @@ const _f = { s: 0, y: 0, dz: 0, pitch: 0, down: false }, _lg = { hipX: 0, hipZ: 
 // lalu balikkan condong badan supaya tapak tetap di lantai saat badan rebah.
 function legTo(i, x, y, z, pitch, dy, lf, ls) {
     const hip = i ? hipR : hipL, cf = Math.cos(lf), sf = Math.sin(lf), cs = Math.cos(ls), ss = Math.sin(ls);
-    y -= dy;
+    y -= dy; x += pushX; z += pushZ;
     const y1 = y * cf + z * sf, z1 = z * cf - y * sf;
     const x2 = x * cs + y1 * ss, y2 = y1 * cs - x * ss;
     solveLeg(LEG, x2 - hip.position.x, y2 - hip.position.y, z1 - hip.position.z, _lg);
     const o = i * 5;
     legNow[o] = _lg.hipX; legNow[o + 1] = _lg.hipZ; legNow[o + 2] = _lg.knee;
     legNow[o + 3] = clampA(pitch - lf - _lg.hipX - _lg.knee); legNow[o + 4] = -_lg.hipZ - ls;
+}
+let pushX = 0, pushZ = 0;   // badan terdorong senjata, tapak tetap di tempatnya (ruang kaki)
+const toeOut = [0, 0];
+function writeToes(dt, want) {
+    const k = Math.min(1, dt * 9);
+    toeOut[0] += (-want - toeOut[0]) * k; toeOut[1] += (want - toeOut[1]) * k;
+    if (want === 0 && Math.abs(toeOut[1]) < 1e-3) toeOut[0] = toeOut[1] = 0;
+    ankL.rotation.y = toeOut[0]; ankR.rotation.y = toeOut[1];
 }
 const clampA = (a) => Math.max(-0.7, Math.min(1.05, a));
 
@@ -408,7 +451,8 @@ function hipsHome() {
 // langkah berikutnya melarut dari pose itu.
 function restAnkles(dt) {
     const k = Math.max(0, 1 - dt * 10);
-    for (const a of [ankL, ankR]) { a.rotation.x *= k; a.rotation.z *= k; }
+    for (const a of [ankL, ankR]) { a.rotation.x *= k; a.rotation.y *= k; a.rotation.z *= k; }
+    toeOut[0] = toeOut[1] = 0; pushX = pushZ = 0; resetKick();
     legKind = ''; velX = velZ = leanX = leanZ = 0; bodyDy = 0;
 }
 // Condong mengikuti laju dan DORONGAN: laju tersaring tertinggal dari laju asli,
@@ -663,7 +707,7 @@ export function initPlayerAvatar(sc) {
         const m = new THREE.MeshBasicMaterial({
             color: 0xd8ecf4, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
         });
-        const mesh = new THREE.Mesh(new THREE.RingGeometry(1.0, 3.3, 16, 1, 0, 1.0), m);
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(0.6, 1, 16, 1, 0, 1.0), m);
         mesh.rotation.x = -Math.PI / 2;
         const grp = new THREE.Group();
         grp.position.set(sh.x, 7.7, sh.z);
@@ -864,23 +908,21 @@ function showMeleeGear(on) {
     if (!on) { if (swooshR) swooshR.visible = false; if (swooshL) swooshL.visible = false; }
 }
 
-// ===== KOREOGRAFI SATU TEBASAN PISAU (2026-07-29) =====
-// `u` = kemajuan tebasan pisau ITU (bukan kemajuan animasi melee): u < 0 = masih
-// ANCANG (ditarik ke sisi tangannya), 0..1 = TEBASAN, u > 1 = IKUT-TERUS.
-// `s` = arah sapuan (+1 = dari sisi kanan menyapu ke kiri, -1 = kebalikannya) —
-// dicerminkan oleh `meleeSide` sehingga dua serangan berturut-turut tak identik.
-// `down` = tebasan MENURUN (pisau depan) / MENAIK (pisau belakang); pasangan
-// menurun+menaik dari dua tangan itulah yang membentuk SILANGAN X.
-// Kurva tebasan = easeIn KUADRAT: pelan mengancang lalu MELEDAK, sehingga bilah
-// menyapu titik tengah sekitar 70% tebasan = tepat di momen hit (45% ayunan).
+// ===== SATU TEBASAN PISAU =====
+// `u` = kemajuan tebasan pisau itu: u < 0 ancang, 0..1 menebas, > 1 ikut-terus.
+// `s` = arah sapuan, dicerminkan `meleeSide`; `down` = tebasan menurun (pisau
+// depan) atau menaik (pisau belakang), pasangan yang membentuk silangan X.
+// `reach` = jarak genggaman dari bahu: siku terlipat saat ancang, lengan menjulur
+// di titik kena, lalu ditarik lagi. `wrist` = bilah tertinggal lalu melecut.
+const REACH = { tuck: 1.45, full: 3.15, end: 2.2 };
 function knifeArc(u, s, down) {
-    const p0 = down ? -0.60 : 0.46, p1 = down ? 0.40 : -0.34;   // pitch awal -> akhir
-    const Y0 = 1.42, Y1 = -1.48, R0 = 0.5, R1 = -0.58;          // yaw & roll awal -> akhir
-    if (u <= 0) {   // ANCANG: menyentak ke sisi tangannya sendiri (siap meledak)
-        const a = clamp01(1 + u * 2.2);
-        return { yaw: Y0 * s * a, pitch: p0 * a, roll: R0 * s * a, sw: 0 };
+    const p0 = down ? -0.60 : 0.46, p1 = down ? 0.40 : -0.34;
+    const Y0 = 1.42, Y1 = -1.48, R0 = 0.5, R1 = -0.58;
+    if (u <= 0) {
+        const a = smoothstep(1 + u * 1.9);
+        return { yaw: Y0 * s * a, pitch: p0 * a, roll: R0 * s * a, sw: 0, reach: 1.27 + (REACH.tuck - 1.27) * a, wrist: 0.55 * s * a };
     }
-    if (u >= 1) {   // IKUT-TERUS: melewati batas lalu memantul balik teredam
+    if (u >= 1) {
         const t = u - 1, d = Math.exp(-5.5 * t);
         const ov = 0.26 * d * Math.cos(t * 14);
         return {
@@ -888,6 +930,7 @@ function knifeArc(u, s, down) {
             pitch: p1 * (1 - 0.25 * (1 - d)),
             roll: R1 * s * (1 - 0.2 * (1 - d)),
             sw: Math.max(0, 0.5 * (1 - t / 0.5)),
+            reach: REACH.end + 0.45 * d, wrist: -0.4 * s * d,
         };
     }
     const e = u * u;
@@ -896,18 +939,56 @@ function knifeArc(u, s, down) {
         pitch: p0 + (p1 - p0) * e,
         roll: (R0 + (R1 - R0) * e) * s,
         sw: e * 0.5,
+        reach: REACH.tuck + (REACH.full - REACH.tuck) * smoothstep(u / 0.72) - (REACH.full - REACH.end - 0.45) * smoothstep((u - 0.78) / 0.22),
+        wrist: (0.55 - 0.95 * smoothstep((u - 0.35) / 0.5)) * s,
     };
 }
 
-// Titik genggam pisau (KNIFE_GRIP di ruang pivot) diputar pitch (X) lalu yaw (Y)
-// — urutan euler pivot 'YXZ', roll diabaikan (ofsetnya kecil) — lalu digeser ke
-// bahu: inilah target telapak tangan supaya tangan MENEMPEL di gagang.
-function knifeHandTarget(sh, pitch, yaw) {
-    const gy0 = KNIFE_GRIP.y, gz0 = KNIFE_GRIP.z;
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const y1 = gy0 * cp - gz0 * sp, z1 = gy0 * sp + gz0 * cp;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    return { x: sh.x + z1 * sy, y: sh.y + y1, z: sh.z + z1 * cy };
+// Titik genggam di ruang pivot diputar pitch (X) lalu yaw (Y), sesuai euler 'YXZ'.
+function knifeHandTarget(sh, arc) {
+    const cp = Math.cos(arc.pitch), sp = Math.sin(arc.pitch);
+    const y1 = KNIFE_GRIP.y * cp - arc.reach * sp, z1 = KNIFE_GRIP.y * sp + arc.reach * cp;
+    return { x: sh.x + z1 * Math.sin(arc.yaw), y: sh.y + y1, z: sh.z + z1 * Math.cos(arc.yaw) };
+}
+
+// ===== TUBUH SAAT MENEBAS =====
+// Tenaga naik dari lantai: beban ke kaki belakang, tumitnya menolak, kaki depan
+// melangkah dan menapak tepat sebelum bilah kena, panggul memutar lebih dulu,
+// bahu menyusul, baru lengan. Senjata api menggantung di talinya selama itu.
+const mel = { k: 0, hip: 0, chest: 0, lunge: 0, dip: 0, lean: 0, roll: 0, step: 0, lift: 0, toe: 0, heel: 0, sling: 0, draw: 0 };
+const SLING = { x: 1.75, y: 6.15, z: 0.15, rx: 1.2, rz: -0.18 };
+function meleeCurves(k, M) {
+    const C = mel, back = smoothstep((k - 0.72) / 0.28), hold = 1 - back;
+    const load = smoothstep(k / 0.17) * (1 - smoothstep((k - 0.19) / 0.17));
+    const hip = smoothstep((k - 0.17) / 0.26), chest = smoothstep((k - 0.25) / 0.25);
+    const ring = k > 0.5 ? Math.exp(-9 * (k - 0.5)) * Math.sin((k - 0.5) * 34) : 0;
+    C.k = k;
+    C.hip = M * (0.3 * load - 0.46 * hip * hold);
+    C.chest = M * (0.34 * load - 0.44 * chest * hold - 0.1 * ring);
+    C.lunge = -0.6 * load + 2.7 * hip * hold;
+    C.dip = 0.4 * load + 0.85 * hip * hold + 0.25 * bump(k, 0.4, 0.62);
+    C.lean = -0.1 * load + 0.36 * chest * hold + 0.05 * ring;
+    C.roll = M * (0.1 * load - 0.13 * chest * hold);
+    const go = smoothstep((k - 0.13) / 0.29);
+    C.step = go * (1 - smoothstep((k - 0.76) / 0.22));
+    C.lift = 0.95 * bump(k, 0.12, 0.43) + 0.55 * bump(k, 0.76, 0.99);
+    C.toe = -0.32 * bump(k, 0.24, 0.5);
+    C.heel = 0.14 * load + 0.72 * hip * hold;
+    C.sling = smoothstep(k / 0.13) * (1 - smoothstep((k - 0.8) / 0.18));
+    C.draw = smoothstep(k / 0.11) * (1 - smoothstep((k - 0.86) / 0.14));
+    return C;
+}
+// Kedua tapak tetap di tempatnya di lantai walau panggul maju dan memutar.
+function meleeLegs(M) {
+    const C = mel, c = Math.cos(C.hip), s = Math.sin(C.hip), lead = M > 0 ? 0 : 1;
+    for (let i = 0; i < 2; i++) {
+        const S = i ? STANCE.R : STANCE.L, front = i === lead;
+        let z = S.z, y = LEG.ankle, pitch = 0;
+        if (front) { z += (3.7 - S.z) * C.step; y += C.lift; pitch = C.toe; }
+        else { pitch = C.heel; ankleAt(LEG, pitch, _f); y = _f.y; z += _f.dz; }
+        z -= C.lunge;
+        legTo(i, S.x * c - z * s, y, S.x * s + z * c, pitch, -C.dip, 0, 0);
+    }
 }
 
 // KILAT BILAH (2026-07-27; sejak 2026-07-29 = KEDUA bilah pisau, material `steel`
@@ -933,6 +1014,7 @@ export function playAvatarDeath(dirx, dirz) {
         ? { lx: handL.position.x, ly: handL.position.y, lz: handL.position.z,
             rx: handR.position.x, ry: handR.position.y, rz: handR.position.z }
         : null;
+    beginDeathPose();
 }
 // Fase animasi kematian — dibaca sutradara core/deathCine.js untuk memicu
 // isyarat (debu/darah/guncangan/bunyi) TEPAT saat badan menghantam lantai.
@@ -940,7 +1022,7 @@ export const avatarDeathPhase = () => deathPhase;
 // Debug/uji: sudut roboh & guling tak terbaca dari quaternion di harness stub,
 // jadi nilai terakhir yang dihitung poseDeath diekspos di sini.
 export const avatarDeathDebug = () => ({
-    t: deathT, phase: deathPhase, fall: dbgFall, roll: dbgRoll, sink: dbgSink,
+    t: deathT, phase: deathPhase, fall: dbgFall, roll: dbgRoll, sink: dbgSink, bend: dbgBend, mode: deathMode,
     gunFlying: !!gunFly, gunLanded: !!(gunFly && gunFly.landed),
 });
 // Debug/uji GULINGAN: pose rig tak terbaca dari quaternion di harness stub, dan
@@ -970,7 +1052,7 @@ export const avatarDodgeDebug = () => ({
 });
 // Durasi tiap fase (konstanta visual) — dipakai uji supaya tak menebak stempel waktu.
 export const avatarDeathTiming = () => ({
-    impact: D_IMPACT, buckle: D_BUCKLE, fall: D_FALL, settle: D_SETTLE, total: D_TOTAL, lieY: LIE_Y,
+    impact: D_IMPACT, buckle: D_BUCKLE, fall: D_FALL, settle: D_SETTLE, total: D_TOTAL,
 });
 
 // ===== FAST-ROPE / RAPPEL (2026-07-17, cutscene intro): pose meluncur turun
@@ -1023,43 +1105,53 @@ function poseRappel(dt) {
     }
 }
 
-// ===== KEMATIAN DRAMATIS (2026-07-26; menggantikan roboh-90°-lalu-diam) =====
-// EMPAT FASE, dijalankan dari jam `deathT` (detik animasi = dt ber-slow-motion,
-// jadi seluruh keruntuhan ikut melambat bersama dunia):
-//   impact (D_IMPACT) — badan DIHENTAK: punggung melengkung ke BELAKANG melawan
-//     arah jatuh, kepala tersentak, kedua lengan terlempar ke atas, jinjit
-//     terangkat sedikit, badan terputar; SENJATA TERLEPAS terbang (releaseGun).
-//   buckle (D_BUCKLE) — lutut MENYERAH: pinggul turun ~2 unit, kaki menekuk
-//     asimetris (satu lutut jatuh lebih dulu), torso melipat ke depan, kepala
-//     tertunduk, satu tangan MENGGAPAI lantai mencoba menahan.
-//   fall (D_FALL)   — GRAVITASI: sudut roboh dipercepat (easeIn) sampai 90° +
-//     overshoot, badan diangkat ke ketinggian berbaring (LIE_Y) supaya jasad
-//     REBAH DI ATAS lantai (bukan separuh tenggelam seperti versi lama), mulai
-//     terguling ke satu bahu. Akhir fase = HANTAMAN (isyarat FX di deathCine).
-//   settle (D_SETTLE) — PANTULAN teredam: sudut/tinggi/lutut/lengan bergetar
-//     dgn amplitudo meluruh (e^-5.5u), kepala terkulai ke samping, satu embusan
-//     napas terakhir di dada; lalu 'still' = pose akhir persis, diam total.
-// Semua amplitudo = konstanta VISUAL (bukan CFG) sesuai aturan proyek.
-const D_IMPACT = 0.13, D_BUCKLE = 0.34, D_FALL = 0.26, D_SETTLE = 0.52;
+// ===== TUBUH YANG KEHILANGAN TENAGA =====
+// impact  dorongan peluru: punggung melengkung, kepala tertinggal, lengan terlempar
+// buckle  lutut menyerah: jatuh berlutut (terdorong dari belakang) atau terduduk
+//         (tertembak dari depan)
+// fall    badan ambruk makin cepat, tangan sempat mencari lantai
+// settle  dada membentur lantai lalu memantul, anggota badan jatuh menyusul
+// Tinggi badan tidak pernah dikarang: titik terendahnya selalu di lantai
+// (`lowestPoint`), jadi lutut, dada, dan ransel benar-benar menyentuh lantai.
+const D_IMPACT = 0.16, D_BUCKLE = 0.42, D_FALL = 0.34, D_SETTLE = 0.8;
 const D_TOTAL = D_IMPACT + D_BUCKLE + D_FALL + D_SETTLE;
-const LIE_Y = 1.25;          // tinggi garis-tengah badan saat berbaring rata
-// Root avatar ADA DI KAKI (pivot lama), jadi "pinggul ambruk" hanya bisa
-// dinyatakan dgn menurunkan root — dan itu ikut menenggelamkan sepatu. BUCKLE_Y
-// dijaga sedangkal pose jongkok AFK (-1.7) supaya kaki tidak terbenam di lantai;
-// kesan lutut menyerah datang dari tekukan lutut + torso melipat, bukan dari
-// dalamnya penurunan.
-const BUCKLE_Y = -2.0;
 const HALF_PI = Math.PI / 2;
 const lerp = (a, b, t) => a + (b - a) * t;
-// Target telapak (ruang upperG) per tahap — dijaga <= ~3.7 unit dari bahu supaya
-// segmen lengan tidak melar (placeArm merenggangkan silinder bila di luar jangkauan).
-const DH_THROWN = { lx: -3.5, ly: 11.4, lz: -1.1, rx: 3.4, ry: 11.2, rz: -0.9 };   // terlempar ke atas
-const DH_BRACE = { lx: -2.9, ly: 7.2, lz: -0.4, rx: 2.6, ry: 6.4, rz: 1.9 };       // menggapai lantai
-const DH_LIMP = { lx: -2.3, ly: 5.5, lz: 0.2, rx: 2.4, ry: 5.6, rz: 0.7 };         // terkulai di sisi badan
-const mixHands = (a, b, t) => ({
-    lx: lerp(a.lx, b.lx, t), ly: lerp(a.ly, b.ly, t), lz: lerp(a.lz, b.lz, t),
-    rx: lerp(a.rx, b.rx, t), ry: lerp(a.ry, b.ry, t), rz: lerp(a.rz, b.rz, t),
-});
+// [condong, guling, pinggang, dagu, toleh, maju,
+//  kaki depan: pinggul lutut telapak buka, kaki belakang: idem,
+//  tangan kiri x y z, tangan kanan x y z]
+const DIE = {
+    fore: [
+        [0.05, 0, -0.42, -0.5, 0, 0.5, -0.3, 0.6, -0.2, 0, 0.12, 0.45, -0.3, 0, -3.3, 10.3, 0.5, 3.2, 9.9, 0.9],
+        [0.14, 0, 0.44, 0.6, 0.15, 2.1, -0.28, 1.8, 0.5, 0.06, 0.08, 1.52, 0.55, 0.08, -2.3, 6.9, 2.5, 0.5, 7.2, 1.75],
+        [1.67, 0.1, -0.08, -0.4, 0.5, 5.2, 0.02, 0.85, 0.7, 0.1, 0.1, 0.55, 0.8, 0.1, -2.7, 10.7, 1.4, 2.6, 8.9, 1.6],
+        [HALF_PI, 0.2, 0.02, -0.16, 1.0, 5.5, 0.03, 0.3, 0.95, 0.2, 0.06, 0.1, 0.95, 0.1, -2.9, 11.2, 1.2, 2.9, 6.4, 1.0],
+    ],
+    back: [
+        [-0.08, 0, -0.36, 0.42, 0, 0.6, -0.5, 0.75, -0.2, 0, 0.18, 0.35, -0.3, 0, -2.0, 9.7, 3.0, 2.3, 9.2, 2.9],
+        [-0.42, 0.05, 0.4, 0.5, 0.1, 2.9, -1.35, 2.3, -0.2, 0.05, -1.1, 2.1, -0.3, 0.1, -3.1, 6.8, -0.9, 0.4, 7.7, 1.8],
+        [-1.66, 0.3, 0.1, -0.35, 0.3, 5.0, -1.0, 1.1, 0.2, 0.06, -0.62, 0.9, 0.2, 0.1, -3.5, 10.5, 0.7, 3.3, 9.9, 0.9],
+        [-HALF_PI, 0.66, 0.16, -0.2, 0.6, 5.3, -0.62, 1.15, 0.35, 0.14, -0.1, 0.2, 0.5, 0.16, -3.3, 9.6, -1.2, 3.1, 6.9, -1.0],
+    ],
+};
+const die = new Float64Array(20), die0 = new Float64Array(20);
+let deathMode = 'fore', deathYaw = 0, deathYaw0 = 0, dbgBend = 0;
+// Peluru dari belakang merobohkan ke depan, dari depan merobohkan ke belakang;
+// badan berputar secukupnya supaya jatuhnya searah dorongan.
+function beginDeathPose() {
+    const push = Math.atan2(deathDirX, deathDirZ), fore = Math.abs(wrapPI(push - legYaw)) < HALF_PI;
+    const face = fore ? push : push + Math.PI, off = wrapPI(face - legYaw);
+    deathMode = fore ? 'fore' : 'back';
+    deathYaw0 = legYaw; deathYaw = legYaw + off - Math.max(-0.4, Math.min(0.4, off));
+    die0.fill(0);
+    die0[2] = upperG ? upperG.rotation.x : 0; die0[3] = headG ? headG.rotation.x : 0;
+    if (hipL) { readLegs(legNow); legFrom.set(legNow); }
+    if (deathHand0) {
+        const h = deathHand0;
+        die0.set(deathSpin > 0 ? [h.lx, h.ly, h.lz, h.rx, h.ry, h.rz] : [-h.rx, h.ry, h.rz, -h.lx, h.ly, h.lz], 14);
+    }
+    resetKick(); pushX = pushZ = 0;
+}
 
 // Lepaskan senjata dari tangan: gunGrp DIPINDAH ke scene (mesh & material yang
 // SAMA — tanpa alokasi/material baru, jadi tak ada recompile shader) lalu jatuh
@@ -1075,8 +1167,8 @@ function releaseGun(feetY) {
     const sx = deathDirZ, sz = -deathDirX;  // vektor samping arah jatuh
     const side = (Math.random() - 0.5) * 2;
     gunFly = {
-        vx: deathDirX * 15 + sx * side * 11, vy: 29, vz: deathDirZ * 15 + sz * side * 11,
-        wx: 6 + Math.random() * 4, wy: 3 + Math.random() * 3, wz: 5 + Math.random() * 4,
+        vx: deathDirX * 13 + sx * side * 10, vy: 15, vz: deathDirZ * 13 + sz * side * 10,
+        wx: 4 + Math.random() * 3, wy: 2 + Math.random() * 3, wz: 3 + Math.random() * 3,
         restY: feetY + 0.45, bounced: false, landed: false,
     };
 }
@@ -1117,81 +1209,47 @@ function poseDeath(dt, feetY) {
     else { ph = 'still'; u = 1; }
     deathPhase = ph;
 
-    // --- Kurva pose per fase
-    let fall, sink, spin, roll, torsoX, headP, headY, hipLx, hipRx, kneeLx, kneeRx;
-    let hand = DH_LIMP, handMix = 1, jig = 0;
-    if (ph === 'impact') {
-        // s = 0 -> 1 (ease-out) dan BERTAHAN di puncak sampai akhir fase: nilai
-        // akhirnya PERSIS sama dgn nilai awal fase buckle, jadi lengkungan
-        // punggung "menahan" sekejap alih-alih meletik balik ke pose netral.
-        const s = Math.sin(u * HALF_PI);
-        fall = -0.30 * s;                           // MELENGKUNG ke belakang, melawan arah jatuh
-        sink = 0.4 * s;                             // terangkat jinjit
-        spin = 0.42 * s * deathSpin;
-        roll = 0;
-        torsoX = -0.62 * s; headP = -0.62 * s; headY = 0;
-        hipLx = -0.14 * s; hipRx = 0.10 * s; kneeLx = 0.10; kneeRx = 0.06;
-        hand = DH_THROWN; handMix = smoothstep(u * 1.6);   // dari pose grip (deathHand0)
-    } else if (ph === 'buckle') {
-        const e = smoothstep(u);
-        // Dari lengkungan ke belakang (-0.30, akhir fase hentak) MELEWATI tegak
-        // lalu tersungkur ke depan — e² = tahan dulu, baru menukik (jatuh berlutut).
-        fall = lerp(-0.30, 0.42, e * e);
-        sink = lerp(0.4, BUCKLE_Y, e);              // pinggul AMBRUK
-        spin = deathSpin * lerp(0.42, 0.18, e);
-        roll = 0;
-        torsoX = lerp(-0.62, 0.52, e); headP = lerp(-0.62, 0.55, e); headY = 0.22 * e * deathSpin;
-        hipLx = -0.14 - 0.55 * e; hipRx = 0.10 + 0.42 * e;
-        kneeLx = 0.10 + 1.55 * e; kneeRx = 0.06 + 1.02 * e;   // satu lutut menyerah lebih dulu
-        hand = mixHands(DH_THROWN, DH_BRACE, e); handMix = 1;
-    } else if (ph === 'fall') {
-        const a = u * u;                            // easeIn: makin cepat (gravitasi)
-        fall = lerp(0.42, HALF_PI + 0.14, a);
-        sink = lerp(BUCKLE_Y, LIE_Y, a);            // naik ke ketinggian berbaring
-        spin = deathSpin * 0.18;
-        roll = 0.30 * a;
-        torsoX = lerp(0.52, 0.14, a); headP = lerp(0.55, 0.10, a); headY = deathSpin * lerp(0.22, 0.52, a);
-        hipLx = -0.69 + 0.35 * a; hipRx = 0.52 - 0.28 * a;
-        kneeLx = 1.65 - 0.85 * a; kneeRx = 1.08 - 0.62 * a;
-        hand = mixHands(DH_BRACE, DH_LIMP, a); handMix = 1;
-    } else {
-        const d = ph === 'still' ? 0 : Math.exp(-5.5 * u);   // amplitudo pantulan meluruh
-        fall = HALF_PI + 0.14 * d * Math.cos(u * 17);
-        sink = LIE_Y + 0.32 * d * Math.max(0, Math.sin(u * 13));
-        spin = deathSpin * 0.18;
-        roll = 0.30 + 0.12 * (1 - d);               // merebah lebih dalam ke bahu
-        torsoX = 0.06 + 0.08 * d + 0.10 * d * Math.sin(u * 11);   // embusan napas terakhir
-        headP = lerp(0.26, 0.10, d); headY = deathSpin * (0.52 + 0.10 * (1 - d));
-        hipLx = -0.34; hipRx = 0.24;
-        jig = 0.16 * d * Math.sin(u * 21);          // getaran anggota badan
-        kneeLx = 0.80 - 0.18 * (1 - d) + jig; kneeRx = 0.46 - 0.16 * (1 - d) - jig;
+    const K = DIE[deathMode];
+    if (ph === 'impact') { const e = Math.sin(u * HALF_PI); for (let i = 0; i < 20; i++) die[i] = lerp(die0[i], K[0][i], e); }
+    else if (ph === 'buckle') { const e = smoothstep(u); for (let i = 0; i < 20; i++) die[i] = lerp(K[0][i], K[1][i], i === 0 ? e * e : e); }
+    else if (ph === 'fall') { const e = Math.pow(u, 2.1), q = smoothstep(u); for (let i = 0; i < 20; i++) die[i] = lerp(K[1][i], K[2][i], i < 6 ? e : q); }
+    else {
+        const d = ph === 'still' ? 0 : Math.exp(-6 * u), flop = ph === 'still' ? 0 : 1 - smoothstep(u / 0.62);
+        for (let i = 0; i < 20; i++) die[i] = lerp(K[3][i], K[2][i], i < 4 ? d * Math.cos(u * 18) : flop);
     }
+    const hit = ph === 'settle' ? Math.exp(-6 * u) * (1 - u) : 0;
+    const hop = 0.5 * hit * Math.abs(Math.sin(u * 11)), jig = 0.14 * hit * Math.sin(u * 27);
 
-    // --- Root: yaw kaki + puntiran hentakan, lalu ROBOH (sumbu ⟂ arah jatuh),
-    //     lalu GULING ke bahu (sumbu = arah jatuh). Pivot di kaki seperti dulu.
-    dbgFall = fall; dbgRoll = roll; dbgSink = sink;
-    avatarGroup.position.set(camera.position.x, feetY + sink, camera.position.z);
-    avatarGroup.rotation.set(0, legYaw + spin, 0);
-    _tumbleAxis.set(deathDirZ, 0, -deathDirX);
-    _qT.setFromAxisAngle(_tumbleAxis, fall);
-    avatarGroup.quaternion.premultiply(_qT);
-    if (roll) {
-        _rollAxis.set(deathDirX, 0, deathDirZ);
-        _qR.setFromAxisAngle(_rollAxis, roll * deathSpin);
-        avatarGroup.quaternion.premultiply(_qR);
+    const [pitch, turn, bend, chin, look, adv] = die, lead = deathSpin > 0 ? 0 : 1;
+    // --- Kaki: sudut sendi langsung, dilarutkan dari pose saat ajal
+    const fresh = Math.max(0, 1 - t / 0.12);
+    for (let i = 0; i < 2; i++) {
+        const o = i * 5, q = i === lead ? 6 : 10, out = i ? 1 : -1;
+        legNow[o] = die[q]; legNow[o + 1] = out * die[q + 3]; legNow[o + 2] = Math.max(0, die[q + 1] + (i === lead ? jig : -jig)); legNow[o + 3] = die[q + 2]; legNow[o + 4] = 0;
+        for (let j = 0; j < 5; j++) legNow[o + j] += (legFrom[o + j] - legNow[o + j]) * fresh;
     }
+    legMixT = 0; writeLegs(0);
+    ankL.rotation.y = ankR.rotation.y = 0; toeOut[0] = toeOut[1] = 0;
 
-    // --- Badan atas / kepala / kaki (langsung, bukan lerp: kurva di atas sudah
-    //     mulus). Puntiran pinggang & toleh kepala SISA dari pose hidup di-whip
-    //     ke nol selama hentakan (kalau di-nol-kan seketika, torso "meletik").
+    // --- Badan: hadap, lalu condong di sumbu pinggul, lalu guling di sumbu tulang punggung
+    const yaw = deathYaw0 + wrapPI(deathYaw - deathYaw0) * smoothstep(t / (D_IMPACT + D_BUCKLE));
+    legYaw = yaw;
+    const roll = turn * deathSpin, cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(pitch), st = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+    const axis = (v, x, y, z) => { const y1 = y * ct - z * st, z1 = y * st + z * ct; v[0] = x * cy + z1 * sy; v[1] = y1; v[2] = z1 * cy - x * sy; };
+    axis(_bx, cr, 0, -sr); axis(_by, 0, 1, 0); axis(_bz, sr, 0, cr);
+    avatarGroup.rotation.set(0, yaw, 0);
+    avatarGroup.rotateX(pitch); if (roll) avatarGroup.rotateY(roll);
     const twDecay = Math.max(0, 1 - t / (D_IMPACT + D_BUCKLE * 0.6));
-    upperG.rotation.set(torsoX, twistCur * twDecay, 0);
-    upperG.position.y = 0;
-    headG.rotation.y = headY + headYawCur * twDecay;
-    lerpHeadPitch(headP, 1);
-    hipL.rotation.x = hipLx; hipR.rotation.x = hipRx;
-    kneeL.rotation.x = kneeLx; kneeR.rotation.x = kneeRx;
-    hipL.rotation.z = 0; hipR.rotation.z = 0;
+    bendWaist(bend); upperG.rotation.y = twistCur * twDecay; upperG.rotation.z = 0;
+    headG.rotation.y = look * deathSpin + headYawCur * twDecay;
+    lerpHeadPitch(chin, 1);
+    const way = deathMode === 'fore' ? 1 : -1, rise = hop - lowestPoint(bend, chin, false);
+    avatarGroup.position.set(
+        camera.position.x + sy * adv * way - _by[0] * LEG.hipY,
+        feetY + rise,
+        camera.position.z + cy * adv * way - _by[2] * LEG.hipY);
+    dbgFall = pitch * way; dbgRoll = roll; dbgBend = bend;
+    dbgSink = rise + _by[1] * LEG.hipY - LEG.hipY;
 
     // --- Prop: senjata yang dipegang DILEPAS terbang, sisanya + pisau disembunyikan
     if (props && propKey !== '__dead') {
@@ -1204,14 +1262,20 @@ function poseDeath(dt, feetY) {
     }
     updateGunFly(dt);
 
-    // --- Telapak -> lengan tertarik (fase hentak berangkat dari pose grip asli)
-    let lx = hand.lx, ly = hand.ly, lz = hand.lz, rx = hand.rx, ry = hand.ry, rz = hand.rz;
-    if (handMix < 1 && deathHand0) {
-        lx = lerp(deathHand0.lx, lx, handMix); ly = lerp(deathHand0.ly, ly, handMix); lz = lerp(deathHand0.lz, lz, handMix);
-        rx = lerp(deathHand0.rx, rx, handMix); ry = lerp(deathHand0.ry, ry, handMix); rz = lerp(deathHand0.rz, rz, handMix);
-    }
-    placeArm('R', rx, ry + jig, rz);
-    placeArm('L', lx, ly - jig, lz);
+    // --- Tangan: dicermin bersama arah roboh dan tidak boleh menembus lantai
+    const put = (side, x, y, z) => {
+        const c = Math.cos(bend), s = Math.sin(bend);
+        const y1 = WAIST + (y - WAIST) * c - z * s, z1 = (y - WAIST) * s + z * c;
+        const h = rise + _bx[1] * x + _by[1] * y1 + _bz[1] * z1;
+        if (h < 0.4) {
+            const g = 0.4 - h, uy = _by[1] * g, uz = _bz[1] * g;
+            x += _bx[1] * g; y += uy * c + uz * s; z += uz * c - uy * s;
+        }
+        placeArm(side, x, y, z);
+    };
+    const hand = (i) => deathSpin < 0 ? [-die[31 - i], die[32 - i], die[33 - i]] : [die[i], die[i + 1], die[i + 2]];
+    const L = hand(14), R = hand(17);
+    put('L', L[0], L[1] - jig, L[2]); put('R', R[0], R[1] + jig, R[2]);
 }
 
 // Dipanggil resetGame: batalkan pose mati + paksa evaluasi ulang prop senjata.
@@ -1238,7 +1302,8 @@ export function resetAvatarDeath() {
     // Pitch/roll torso HARUS di-nol-kan di sini: jalur hidup hanya menulis
     // upperG.rotation.y, jadi sisa lipatan pose runtuh (atau pose rappel) akan
     // menempel selamanya di badan yang sudah bangkit.
-    if (upperG) { upperG.rotation.x = 0; upperG.rotation.z = 0; upperG.position.y = 0; }
+    if (upperG) { bendWaist(0); upperG.rotation.z = 0; }
+    if (hipL) { hipsHome(); legKind = ''; legMixT = 0; legNow.fill(0); writeLegs(0); ankL.rotation.y = ankR.rotation.y = 0; }
     // Senjata yang tergeletak di lantai dikembalikan KE TANGAN (induk upperG).
     if (gunFly && gunGrpRef && upperG) upperG.add(gunGrpRef);
     gunFly = null;
@@ -1526,7 +1591,7 @@ export function updatePlayerAvatar(dt) {
     // ===== MATI (dramatisasi 2026-07-26): keruntuhan 4 fase + senjata terlepas
     // terbang — early-return sebelum rantai-hadap/aim (avatar TETAP tampil,
     // tanpa ledakan/gib). Detail kurva ada di poseDeath. =====
-    if (deathT >= 0) { restAnkles(dt); poseDeath(dt, feetY); return; }
+    if (deathT >= 0) { poseDeath(dt, feetY); return; }
 
     // ===== RADIO CUTSCENE Stage 4: pose komunikasi mengambil alih aim/gait/AFK
     // selama dialog penutup, tetapi posisi root + armor tetap diperbarui di atas.
@@ -1732,13 +1797,38 @@ export function updatePlayerAvatar(dt) {
     headYawCur = approachAngle(headYawCur, hdTarget, dt * 24);
     headG.rotation.y = headYawCur;
 
+    // ===== TOLAKAN SENJATA =====
+    // Satu kurva (`fireCurve`) untuk senjata, satu pegas (`kickSpring`) untuk badan.
+    // Amplitudo dari CFG.weapons.recoil.* × `cameraKick`. gunGrp dan avatarGunTip
+    // tidak ikut bergerak: titik lahir peluru tetap terkalibrasi.
+    const RC = CFG.weapons.recoil || {};
+    const fireK = shotT >= 0 && shotDur > 0 ? fireCurve(shotT / shotDur) : 0;
+    const canFireAnim = !dodgeActive && !inMelee && deathT < 0;
+    const fA = canFireAnim ? fireK * (shotKick || 0) : 0, fC = canFireAnim ? (recoilStack || 0) * (shotKick || 0) : 0;
+    const gunPush = -fA * (RC.gunPush || 26);
+    fireDbg.k = fireK; fireDbg.climb = fC;
+    fireDbg.pitch = -(fA * (RC.gunPitch || 6.5) + fC * (RC.climbPitch || 4));
+    fireDbg.push = gunPush;
+    fireDbg.torso = -fA * (RC.torso || 3.2);
+    fireDbg.twist = fA * (RC.twist || 2.4) * (shotSide || 1);
+    fireDbg.dip = -fA * (RC.bodyDip || 12);
+    fireDbg.shove = fA * (RC.shove || 40)
+        * (shotKick >= (RC.heavyKick || 0.02) ? 1 : (RC.shoveLightMul || 0.45));
+    kickSpring(dt, canFireAnim);
+    const slide = canFireAnim ? fireDbg.shove + kick.slide : 0;
+
     // ===== LARI: semua kanal dihitung di sini karena senjata dan telapak tangan
     // ikut berdenyut bersama badan. Arah tembak tetap dari `camera`.
     // Saat menembak (`FIRE`) denyut senjata dan bahu diredam: laras ditahan.
     const FIRE = clamp01(gunRecoil * 2.2);   // 1 = baru saja melepas tembakan
-    const kind = dodgeActive ? 'roll' : moving ? 'run' : realign ? 'step' : 'idle';
+    const kind = dodgeActive ? 'roll' : moving ? 'run' : inMelee ? 'melee' : realign ? 'step' : 'idle';
     const sinY = Math.sin(legYaw), cosY = Math.cos(legYaw);
     const leanF = leanX * sinY + leanZ * cosY, leanS = -(leanX * cosY - leanZ * sinY);
+    const armed = !vehiclePoseActive && !medkitMode ? 1 : 0;
+    const aimRel = aimYaw - legYaw;
+    pushX = slide * Math.sin(aimRel); pushZ = slide * Math.cos(aimRel);
+    if (inMelee) meleeCurves(1 - Math.max(0, meleeT) / MELEE_TIME, meleeSide || 1);
+    let toe = 0;
     let runK = 0, bodyBob = 0, torsoPitch = 0, torsoCounter = 0;
     let gunDX = 0, gunDY = 0, gunPitch = 0, gunRoll = 0;
     headBase = 0; headLift = 0;
@@ -1752,7 +1842,7 @@ export function updatePlayerAvatar(dt) {
         setStride(gait, sp, cad / TAU, runK, fComp);
         const sw = Math.sin(phase), wt = Math.cos(phase), osc = 0.5 + 0.5 * Math.cos(2 * phase);
         const amp = 0.16 + 0.36 * runK, steady = 1 - 0.7 * FIRE;
-        bodyBob = -(0.08 + 0.14 * runK) - amp * osc;
+        bodyBob = -(0.08 + 0.14 * runK) - amp * osc + fireDbg.dip;
         torsoPitch = (0.02 + 0.05 * runK) * Math.max(0, fComp) * (1 - 0.55 * FIRE);
         // panggul ikut kaki yang maju dan turun di sisi kaki yang melayang
         const py = 0.24 * runK * sw * fComp, drop = 0.1 * runK * wt;
@@ -1776,20 +1866,34 @@ export function updatePlayerAvatar(dt) {
         gunDX = (0.07 + 0.13 * runK) * sw * steady;
         gunPitch = -(0.02 + 0.07 * runK) * Math.cos(2 * phase) * steady;
         gunRoll = -0.07 * runK * sw * steady;
+        torsoPitch += 0.07 * kick.brace * Math.max(0, Math.cos(aimRel));
         headBase = -(leanF + torsoPitch) * 0.6;              // pandangan tetap datar
         headLift = amp * osc * 0.5;
+    } else if (kind === 'melee') {
+        bodyBob = -mel.dip; torsoPitch = mel.lean;
+        meleeLegs(meleeSide || 1);
+        footDbg.L.down = footDbg.R.down = true;
     } else if (kind !== 'roll') {
-        // Berhenti: sisa laju mendorong lutut menekuk dan badan rebah melawan arah
+        // Berhenti: sisa laju mendorong lutut menekuk dan badan rebah melawan arah.
+        // Diam: kuda-kuda siap tembak yang bernapas dan merendah saat menembak.
         const brake = Math.max(0, Math.hypot(vx - velX, vz - velZ) / 90 - 0.03);
-        bodyBob = -0.6 * Math.min(1, brake);
+        breath = (breath + dt * 1.9) % TAU;
+        const calm = 1 - kick.brace, air = Math.sin(breath) * calm;
+        bodyBob = -0.6 * Math.min(1, brake) - STANCE.dip * armed * (1 + 0.55 * kick.brace) - 0.035 * (1 - air) + fireDbg.dip;
+        torsoPitch = armed * (0.055 + 0.075 * kick.brace) + 0.008 * air;
+        gunDY = 0.03 * air;
         if (kind === 'step') phase = (phase + dt * 9) % TAU;
-        const still = kind === 'idle' && bodyBob === 0 && leanF === 0 && leanS === 0;
+        toe = STANCE.toe * armed;
         for (let i = 0; i < 2; i++) {
-            const lift = kind === 'step' ? Math.max(0, Math.sin(phase + (i ? Math.PI : 0))) : 0;
-            if (still) legNow.fill(0, i * 5, i * 5 + 5);
-            else legTo(i, i ? LEG.hipX : -LEG.hipX, LEG.ankle + lift * 0.75, lift * 0.3, lift * 0.25, bodyBob, leanF, leanS);
+            const lift = kind === 'step' ? Math.max(0, Math.sin(phase + (i ? Math.PI : 0))) : 0, S = i ? STANCE.R : STANCE.L;
+            legTo(i, armed ? S.x : (i ? 1 : -1) * LEG.hipX, LEG.ankle + lift * 0.75, S.z * armed + lift * 0.3, lift * 0.25, bodyBob, leanF, leanS);
         }
         footDbg.L.down = footDbg.R.down = true;
+    }
+    if (canFireAnim) {
+        torsoPitch += kick.rock * Math.cos(aimRel) + fireDbg.torso;
+        torsoCounter += kick.turn + fireDbg.twist;
+        headBase -= torsoPitch * 0.55 - fireK * (shotKick || 0) * (RC.headNod || 1.8);   // mata tetap di bidikan
     }
     gaitDbg.phase = phase; gaitDbg.runK = runK; gaitDbg.bob = bodyBob;
     gaitDbg.counter = torsoCounter; gaitDbg.gunY = gunDY; gaitDbg.gunX = gunDX; gaitDbg.lean = leanF; gaitDbg.side = leanS;
@@ -1797,13 +1901,13 @@ export function updatePlayerAvatar(dt) {
     // Prop terlihat = medkit saat medkitMode, selain itu senjata aktif — dengan
     // VARIAN LEVEL 3 (2026-07-12): senjata yang di-upgrade sampai Lv3 di shop
     // memakai bentuk 'X3' (Desert Eagle / combat shotgun / Gatling / roket bahu).
-    // Selama sabetan melee (meleeT > 0): senjata disembunyikan, DUA PISAU tampil.
+    // Selama sabetan melee (meleeT > 0): senjata menggantung di tali, DUA PISAU tampil.
     const base = medkitMode ? 'medkit' : currentWeapon;
     const key = !medkitMode && props && props[base + '3']
         && (player.weaponLvl && player.weaponLvl[base] != null ? player.weaponLvl[base] : 0) >= 3 ? base + '3' : base;
     const showKey = inMelee ? '__melee' : key;
     if (props && showKey !== propKey) {
-        for (const k in props) props[k].visible = !inMelee && k === key;
+        for (const k in props) props[k].visible = k === key;
         showMeleeGear(inMelee);   // dua pisau belati keluar HANYA selama sabetan
         // Moncong per prop: default = ofset kalibrasi lama (JANGAN geser);
         // launcher3 = ujung tabung roket di bahu (kilat & spawn roket pindah ke sana).
@@ -1811,70 +1915,35 @@ export function updatePlayerAvatar(dt) {
         avatarGunTip.position.set(tp.x, tp.y, tp.z);
         propKey = showKey;
     }
-    // RECOIL visual (2026-07-12): ujung senjata MENGHENTAK NAIK sesaat tiap
-    // tembakan — prop di-pitch di PANGKALNYA (gunGrp & avatarGunTip TIDAK ikut
-    // berputar: titik spawn peluru + kilat muzzle tetap terkalibrasi; bentuk
-    // senjata tak berubah, hanya rotasi transien). Besarnya per senjata dari
-    // CFG.weapons.<w>.cameraKick (shotgun/launcher menghentak lebih); gunRecoil
-    // = 1 saat menembak lalu meluruh (weapons.updateWeaponState). cos/sin pitch
-    // disimpan utk memutar TITIK GENGGAM di bawah — tangan ikut hentakan.
-    // DENYUT LARI ikut lewat kanal yang SAMA (prop, bukan gunGrp): pitch
-    // ditambahkan ke sudut recoil sehingga anchor genggam di bawah otomatis
-    // ikut berputar, dan geseran (gunDX/gunDY) ditulis ke posisi prop lalu
-    // dijumlahkan ke target tangan. gunGrp & avatarGunTip TIDAK bergerak —
-    // titik spawn peluru + kilat muzzle tetap terkalibrasi (invarian).
-    // ===== HENTAKAN TEMBAKAN (ROMBAK 2026-07-28) =====
-    // Dulu: `props.rotation.x = -gunRecoil × cameraKick × 6` — moncong naik lalu
-    // turun linier, selesai. Sekarang SATU kurva teredam `fireCurve` (bertanda)
-    // memberi makan SEMUA kanal di bawah, dan sebuah AKUMULATOR `recoilStack`
-    // menaikkan laras makin tinggi selama rentetan (muzzle climb) lalu reda.
-    // Kanal: (1) laras MENGHENTAK NAIK + memantul turun, (2) senjata MUNDUR di
-    // sumbu laras, (3) moncong terlempar ke samping ±acak per tembakan,
-    // (4) torso ditolak KE BELAKANG, (5) bahu terpuntir, (6) kepala mengangguk,
-    // (7) badan MEREDAM turun + lutut menekuk, (8) senjata BERAT MENDORONG
-    // seluruh badan mundur selangkah. Semua amplitudo = CFG.weapons.recoil.*
-    // × `cameraKick` senjata → pistol mencuit, shotgun/launcher menghentak.
-    const RC = CFG.weapons.recoil || {};
-    const fireK = shotT >= 0 && shotDur > 0 ? fireCurve(shotT / shotDur) : 0;
-    const fireAmp = fireK * (shotKick || 0);
-    const climb = (recoilStack || 0) * (shotKick || 0);
-    const canFireAnim = !dodgeActive && !inMelee && deathT < 0;
-    const fA = canFireAnim ? fireAmp : 0, fC = canFireAnim ? climb : 0;
-    const gunPush = -fA * (RC.gunPush || 26);                 // mundur di sumbu laras
-    fireDbg.k = fireK; fireDbg.climb = fC;
-    fireDbg.pitch = -(fA * (RC.gunPitch || 6.5) + fC * (RC.climbPitch || 4));
-    fireDbg.push = gunPush;
-    fireDbg.torso = -fA * (RC.torso || 3.2);
-    fireDbg.twist = fA * (RC.twist || 2.4) * (shotSide || 1);
-    fireDbg.dip = -fA * (RC.bodyDip || 12);
-    // DORONGAN MUNDUR (dinaikkan 2026-07-28, permintaan user: hentakan badan ke
-    // BELAKANG kurang terasa sementara gerak lain berlebihan): senjata berat
-    // memakai kekuatan penuh, senjata ringan `shoveLightMul` — keduanya config.
-    fireDbg.shove = fA * (RC.shove || 40)
-        * (shotKick >= (RC.heavyKick || 0.02) ? 1 : (RC.shoveLightMul || 0.45));
-
+    // Hentakan dan denyut lari ditulis ke PROP, bukan ke gunGrp, lalu titik
+    // genggamnya diputar dengan sudut yang sama supaya telapak tetap menempel.
     let recC = 1, recS = 0;
     if (props && props[key]) {
-        const a = fireDbg.pitch + gunPitch;
+        const a = fireDbg.pitch + gunPitch - fireK * (canFireAnim ? FLIP[base] || 0 : 0);
         props[key].rotation.x = a;
         props[key].rotation.y = fA * (RC.gunYaw || 2.4) * (shotSide || 1);   // moncong terlempar ke samping
         props[key].rotation.z = gunRoll;
         props[key].position.set(gunDX, gunDY, gunPush);
         recC = Math.cos(a); recS = Math.sin(a);
     }
+    // badan condong, laras tetap mendatar: seluruh grup senjata dibalikkan condongnya
+    const level = inMelee || dodgeActive ? 0 : -torsoPitch * 0.9;
+    if (gunGrpRef && level) gunGrpRef.rotation.x = level;
+    const lvC = Math.cos(level), lvS = Math.sin(level);
+    const hold = (P, dz) => {
+        const y = gunDY + P.y * recC - (P.z - dz) * recS, z = gunPush + P.y * recS + (P.z - dz) * recC;
+        _grip.x = GUN_OFF.x + gunDX + P.x; _grip.y = GUN_OFF.y + y * lvC - z * lvS; _grip.z = GUN_OFF.z + y * lvS + z * lvC;
+        return _grip;
+    };
 
     // ----- Target tangan (ruang avatarGroup) -> lengan tertarik. Titik genggam
     // DIPUTAR dgn pitch recoil yang sama (rotasi X di pangkal gunGrp) sehingga
     // telapak tetap MENEMPEL di grip/forend yang terangkat — tangan depan naik
     // paling terasa (dekat moncong), tangan pelatuk nyaris diam (dekat pangkal). -----
     const G = GRIPS[key] || GRIPS.rifle;
-    let rTx = GUN_OFF.x + gunDX + G.R.x,
-        rTy = GUN_OFF.y + gunDY + G.R.y * recC - G.R.z * recS,
-        rTz = GUN_OFF.z + gunPush + G.R.y * recS + G.R.z * recC;
-    let lTx = GUN_OFF.x + gunDX + G.L.x,
-        lTy = GUN_OFF.y + gunDY + G.L.y * recC - G.L.z * recS,
-        lTz = GUN_OFF.z + gunPush + G.L.y * recS + G.L.z * recC;
-    let meleeDip = 0;   // merendah kuda-kuda saat menebas (dipakai blok kaki di bawah)
+    let { x: rTx, y: rTy, z: rTz } = hold(G.R, 0);
+    const pump = canFireAnim && base === 'shotgun' ? pumpStroke() * 0.95 : 0;
+    let { x: lTx, y: lTy, z: lTz } = hold(G.L, pump);
     if (dodgeActive) {
         // Senapan didekap ke dada, tangan kanan tetap di gagangnya; tangan kiri
         // meraih lantai, merapat, lalu menopang saat bangkit.
@@ -1890,80 +1959,36 @@ export function updatePlayerAvatar(dt) {
         mv(ROLL_HAND.floor, C.plant);
         landHand.x = lTx; landHand.y = lTy; landHand.z = lTz;
     } else if (inMelee) {
-        // ===== TEBASAN DUA PISAU BELATI — OVERHAUL 2026-07-29 (permintaan user:
-        // "mengibaskan pedang itu aneh untuk tentara zaman modern"). Menggantikan
-        // sabetan pedang tunggal (2026-07-12, dipertajam 2026-07-27). =====
-        // MEKANIK SERANGAN TIDAK BERUBAH SAMA SEKALI — damage, jangkauan, durasi
-        // (MELEE_TIME), biaya stamina, dan kerucut area semuanya milik weapons.js
-        // dan tidak disentuh; yang diganti HANYA koreografinya. Ambang fase
-        // (A0/A1/A2) pun DIPERTAHANKAN supaya momen hit (45% ayunan) tetap jatuh
-        // tepat saat bilah menyapu sasaran.
-        //   * SILANG X: pisau tangan DEPAN menebas MENURUN keluar→dalam, pisau
-        //     tangan satunya MENYUSUL (offset KNIFE_LAG) menebas MENAIK ke arah
-        //     berlawanan — dari kamera top-down terbaca huruf X, bukan satu
-        //     busur pedang.
-        //   * `meleeSide` mencerminkan SELURUH koreografi (arah sapuan + tangan
-        //     mana yang memimpin), jadi dua serangan berturut-turut tetap tak
-        //     identik — kontrak lama 2026-07-27 dipertahankan.
-        //   * Badan tetap MENERJANG + merendah + pinggang memuntir dgn kurva yang
-        //     sama seperti dulu (bobot serangannya tidak dikurangi).
-        const M = meleeSide || 1;                            // cermin koreografi
-        const k = 1 - Math.max(0, meleeT) / MELEE_TIME;      // 0..1 sepanjang ayunan
-        const A0 = 0.18, A1 = 0.52, A2 = 0.74;
-        const KNIFE_LAG = 0.12;                              // jeda pisau kedua (pembentuk X)
-        // --- Dinamika BADAN (kurva lama, tak diubah) ---
-        let twist, lunge;
-        if (k < A0) {
-            const t = k / A0, e = 1 - (1 - t) * (1 - t);     // easeOut: sentakan ancang
-            twist = 0.3 * e; lunge = -0.4 * e;               // condong mundur tipis
-        } else if (k < A1) {
-            const t = (k - A0) / (A1 - A0), e = t * t * t;   // easeIn kubik: akselerasi keras
-            twist = 0.3 - 0.75 * e;                          // pinggang ikut memuntir
-            lunge = -0.4 + 2.8 * e;                          // MENERJANG maju
-            meleeDip = 0.9 * e;
-        } else if (k < A2) {
-            const t = (k - A1) / (A2 - A1), d = Math.exp(-4.2 * t);
-            twist = -0.45 + 0.08 * d;
-            lunge = 2.4 - 0.35 * (1 - d);
-            meleeDip = 0.9 - 0.12 * (1 - d);
-        } else {
-            const t = (k - A2) / (1 - A2), e = t * t * (3 - 2 * t);   // smoothstep pulih
-            twist = -0.37 * (1 - e);
-            lunge = 2.05 * (1 - e);
-            meleeDip = 0.78 * (1 - e);
-        }
-        twist *= M;
-        // --- Dua tebasan pisau. Tangan PEMIMPIN = kanan saat M=+1, kiri saat
-        // M=-1; ia menebas MENURUN mulai A0, pasangannya MENAIK mulai A0+lag.
-        // `s` (arah sapuan) berlawanan antar tangan DAN ikut bercermin dgn M.
-        const dur = A1 - A0;
-        const leadR = M > 0;
-        const uR = ((k - A0) - (leadR ? 0 : KNIFE_LAG)) / dur;
-        const uL = ((k - A0) - (leadR ? KNIFE_LAG : 0)) / dur;
-        const aR = knifeArc(uR, M, leadR);      // s = +M
-        const aL = knifeArc(uL, -M, !leadR);    // s = -M (menyapu berlawanan)
-        knifeR.rotation.set(aR.pitch, aR.yaw, aR.roll);
-        knifeL.rotation.set(aL.pitch, aL.yaw, aL.roll);
-        // Dinamika BADAN: puntiran pinggang + terjangan maju (sumbu hadap lokal)
-        // + merendah — visual murni, posisi logika player tak tersentuh.
-        avatarGroup.rotateY(twist);
-        avatarGroup.translateZ(lunge);
-        avatarGroup.position.y = feetY - meleeDip * 0.55;
-        // Jejak swoosh: satu per pisau, membuntuti bilahnya masing-masing
-        // (sektor mulai di sudut bilah, membentang ke sisi yang baru dilewati).
+        // ===== TEBASAN DUA PISAU BELATI =====
+        // Pisau tangan depan menebas menurun, pasangannya menyusul menaik ke arah
+        // berlawanan (silang X). `meleeSide` mencerminkan seluruh koreografi.
+        // Damage, jangkauan, durasi, dan saat kena (45% ayunan) milik weapons.js.
+        const M = meleeSide || 1, k = mel.k, A0 = 0.18, LAG = 0.12, dur = 0.34, leadR = M > 0;
+        const aR = knifeArc(((k - A0) - (leadR ? 0 : LAG)) / dur, M, leadR);
+        const aL = knifeArc(((k - A0) - (leadR ? LAG : 0)) / dur, -M, !leadR);
+        const wield = (piv, arc) => {
+            piv.rotation.set(arc.pitch, arc.yaw, arc.roll);
+            piv.children[0].position.z = arc.reach; piv.children[0].rotation.y = arc.wrist;
+            piv.children[0].scale.setScalar(Math.max(0.02, mel.draw));
+        };
+        wield(knifeR, aR); wield(knifeL, aL);
         const lay = (grp, m, arc, s) => {
             grp.visible = arc.sw > 0.02;
             if (!grp.visible) return;
             m.opacity = arc.sw;
             grp.rotation.y = arc.yaw - s * Math.PI / 2;
+            grp.scale.setScalar(arc.reach + 2.35);
         };
         lay(swooshR, swooshMatR, aR, M);
         lay(swooshL, swooshMatL, aL, -M);
-        // Telapak MENEMPEL di gagang masing-masing pisau.
-        const hR = knifeHandTarget(SHOULDER.R, aR.pitch, aR.yaw);
-        const hL = knifeHandTarget(SHOULDER.L, aL.pitch, aL.yaw);
-        rTx = hR.x; rTy = hR.y; rTz = hR.z;
-        lTx = hL.x; lTy = hL.y; lTz = hL.z;
+        const hR = knifeHandTarget(SHOULDER.R, aR), hL = knifeHandTarget(SHOULDER.L, aL), d = mel.draw;
+        rTx += (hR.x - rTx) * d; rTy += (hR.y - rTy) * d; rTz += (hR.z - rTz) * d;
+        lTx += (hL.x - lTx) * d; lTy += (hL.y - lTy) * d; lTz += (hL.z - lTz) * d;
+        if (gunGrpRef) {
+            const g = mel.sling, sway = Math.sin(k * 11) * g;
+            gunGrpRef.position.set(GUN_OFF.x + (SLING.x - GUN_OFF.x) * g, GUN_OFF.y + (SLING.y - GUN_OFF.y) * g, GUN_OFF.z + (SLING.z - GUN_OFF.z) * g);
+            gunGrpRef.rotation.set((SLING.rx + 0.16 * sway) * g, 0, (SLING.rz * M + 0.1 * sway) * g);
+        }
     }
     if (!inMelee) {
         if (swooshR && swooshR.visible) swooshR.visible = false;
@@ -1986,11 +2011,22 @@ export function updatePlayerAvatar(dt) {
     if (kind === 'roll') poseRoll(dt, feetY);
     else {
         const rising = landT > 0;
-        legMode(kind, rising ? LAND_DUR : kind === 'run' ? 0.1 : 0.22);
+        const swing = inMelee ? (kind === 'melee' ? 1 : 0.55) : 0;
+        legMode(kind, rising ? LAND_DUR : kind === 'melee' ? 0.05 : kind === 'run' ? 0.1 : 0.2);
+        writeToes(dt, toe);
         const w = writeLegs(dt);
         landT = Math.max(0, landT - dt);
         bendWaist(torsoPitch + (torsoFrom - torsoPitch) * w);
         upperG.position.y -= -bodyBob * 0.18;                // torso tertekan di titik terberat
+        if (swing) {
+            if (kind !== 'melee') bendWaist(torsoPitch + mel.lean * 0.7);
+            torsoCounter += mel.chest; rollAdd += mel.roll;
+            avatarGroup.rotation.y = legYaw + mel.hip * swing;
+            avatarGroup.position.x += sinY * mel.lunge * (kind === 'melee' ? 1 : 0.35);
+            avatarGroup.position.z += cosY * mel.lunge * (kind === 'melee' ? 1 : 0.35);
+            headG.rotation.y = headYawCur - Math.max(-HEAD_TWIST, Math.min(HEAD_TWIST, (mel.hip * swing + mel.chest) * 0.85));
+            headBase = -torsoPitch * 0.6;
+        }
         upperG.rotation.y = twistCur + torsoCounter;
         upperG.rotation.z += rollAdd;
         bodyDy = bodyBob;
@@ -1999,46 +2035,10 @@ export function updatePlayerAvatar(dt) {
             bodyDy += (-lowestPoint(0, 0, true) - bodyDy) * w;
         } else bodyDy += (bodyDyFrom - bodyDy) * w;
         avatarGroup.position.y += bodyDy;
+        avatarGroup.position.x -= Math.sin(aimYaw) * slide; avatarGroup.position.z -= Math.cos(aimYaw) * slide;
         if (leanF) avatarGroup.rotateX(leanF);
         if (leanS) avatarGroup.rotateZ(leanS);
-        if (headBase || headG.rotation.x !== 0 || headG.position.y !== 0) lerpHeadPitch(headBase, Math.min(1, dt * 12));
-        headG.position.y += headLift;
-    }
-
-    // Kuda-kuda MELEE (menimpa pose kaki): kaki kiri melangkah menekuk ke depan,
-    // kaki kanan menolak di belakang — mengikuti envelope merendah sabetan.
-    if (inMelee && !dodgeActive && meleeDip > 0.01) {
-        const k = Math.min(1, meleeDip / 0.35), to = (g, v) => { g.rotation.x += (v - g.rotation.x) * k; };
-        to(hipL, -0.5 * meleeDip); to(kneeL, 0.7 * meleeDip); to(ankL, -0.2 * meleeDip);
-        to(hipR, 0.35 * meleeDip); to(kneeR, 0.95 * meleeDip); to(ankR, -0.6 * meleeDip);
-        hipL.rotation.z *= 0.8; hipR.rotation.z *= 0.8;
-    }
-
-    // ===== OVERLAY HENTAKAN SELURUH BADAN (2026-07-28) =====
-    // Ditulis PALING AKHIR & bersifat ADITIF supaya menumpang pose apa pun yang
-    // sudah dihitung (idle / gait / pemulihan gulingan) tanpa merusaknya. Ini
-    // bagian yang membuat tembakan terasa "berat": bukan cuma senjata yang
-    // bergerak — torso ditolak ke belakang, bahu terpuntir, kepala mengangguk,
-    // lutut meredam, dan senjata BERAT benar-benar MENDORONG badan mundur
-    // selangkah. Semua kanal memakai SATU kurva (`fireDbg`, dihitung di atas),
-    // jadi tak ada bagian tubuh yang bergerak di ritme sendiri.
-    // `fireHeadCur` menjaga anggukan kepala kembali TEPAT ke nol saat hentakan
-    // habis (lerpHeadPitch itu stateful — ia juga mengoreksi posisi leher).
-    if (fireDbg.k !== 0 || fireHeadCur !== 0) {
-        upperG.rotation.x += fireDbg.torso;     // torso tertolak ke BELAKANG
-        upperG.rotation.y += fireDbg.twist;     // bahu terpuntir ke sisi hentakan
-        avatarGroup.position.y += fireDbg.dip;  // badan MEREDAM (lutut memendek)
-        if (fireDbg.shove) {                    // senjata berat mendorong badan mundur
-            avatarGroup.position.x -= Math.sin(aimYaw) * fireDbg.shove;
-            avatarGroup.position.z -= Math.cos(aimYaw) * fireDbg.shove;
-        }
-        const flex = fireDbg.dip * (RC.kneeFlex || 0.9);   // dip negatif -> lutut menekuk
-        hipL.rotation.x += flex * 0.35; hipR.rotation.x += flex * 0.35;
-        kneeL.rotation.x -= flex * 0.8; kneeR.rotation.x -= flex * 0.8;
-        ankL.rotation.x += flex * 0.45; ankR.rotation.x += flex * 0.45;
-        const nod = fireDbg.k * (shotKick || 0) * (RC.headNod || 1.8);
-        fireHeadCur = nod;
-        lerpHeadPitch(headBase + nod, 1);
+        if (headBase || headG.rotation.x !== 0 || headG.position.y !== 0) lerpHeadPitch(headBase, Math.min(1, dt * 14));
         headG.position.y += headLift;
     }
 

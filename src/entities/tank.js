@@ -93,6 +93,7 @@ import { addHitStop } from '../core/timeScale.js';   // slow-mo sekuens mati (su
 import { updateUI } from '../core/hud.js';
 import { flashDamage, showHitDir } from '../core/dom.js';
 import { startPlayerDeath } from '../core/game.js';
+import { buildTracks, rollTracks, TRACK_Z } from './tankTracks.js';
 import { batchRig } from '../utils/rigBatch.js';
 
 const _wp = new THREE.Vector3();   // scratch getWorldPosition
@@ -213,7 +214,7 @@ function hideZap() { if (ZAP) ZAP.grp.visible = false; }
 // KONTRAK MEKANIK TAK BERUBAH (JANGAN diubah saat menyentuh visual): FRONT =
 // -X (ke player); HULL diam, TURRET (anak) berputar (turret.rotation.y) &
 // cannon = +Z lokal; muzzle anchor (koordinat LAMA dipertahankan) = titik
-// spawn proyektil; `wheels[]` diputar spinTracks (rotation.x); `paintMats[]`/
+// spawn proyektil; `belts` = rantai + roda (tankTracks.js); `paintMats[]`/
 // `paintBase` utk kilat tertembak + bangkai hangus. Nilai muzzle sekadar
 // kosmetik (proyektil terbang ke player) — hit-test/damage tak bergantung. =====
 export function buildTankMesh() {
@@ -228,10 +229,10 @@ export function buildTankMesh() {
     const panelB = new THREE.MeshLambertMaterial({ color: 0x3d444c });   // panel senada serpihan robot
     const steel = new THREE.MeshLambertMaterial({ color: 0x71757d });    // logam terang (hub/cincin)
     const gun = new THREE.MeshLambertMaterial({ color: 0x1f2226 });      // gunmetal (laras/MG/nozel)
-    const track = new THREE.MeshLambertMaterial({ color: 0x34363a });    // rantai komposit gelap
-    const rubber = new THREE.MeshLambertMaterial({ color: 0x161618 });   // roda jalan
+    const track = new THREE.MeshLambertMaterial({ color: 0x242527 });       // bantalan rantai + ban karet
+    const trackIron = new THREE.MeshLambertMaterial({ color: 0x7d7870 });   // besi rantai yang aus
     dress([armor, armorDk, panelA, panelB, steel, gun], 'panel', [0.42, 0.4, 0.55, 0.85]);
-    dress([track, rubber], 'rubber', [0.34, 0.2, 0.3, 0.9]);
+    dress([track], 'rubber', [0.34, 0.2, 0.3, 0.9]);
     const glass = new THREE.MeshLambertMaterial({ color: 0x120404, emissive: 0x661010 }); // lensa/strip sensor merah (senada mata robot)
     paintMats.push(armor, armorDk, panelA, panelB);
 
@@ -249,36 +250,21 @@ export function buildTankMesh() {
     const lat = (r1, r2, h, seg) => { const g = new THREE.CylinderGeometry(r1, r2, h, seg); g.rotateX(Math.PI / 2); return g; };
 
     // ===================== LAMBUNG BAWAH (bak) =====================
-    mk(new THREE.BoxGeometry(52, 8, 26), armorDk, 1, 8, 0, group);
+    mk(new THREE.BoxGeometry(50, 8.5, 17.4), armorDk, 1, 7.6, 0, group);
 
-    // ===================== TRACK + RODA (kiri z-, kanan z+) =====================
-    // Geo ban dibaked poros ke sumbu-X lokal (rotateZ) supaya di dalam wrapper
-    // ber-rotasi Y 90° porosnya jadi Z dunia DAN spinTracks(rotation.x) =
-    // menggelinding — KONTRAK LAMA, jangan diubah.
-    const tireGeo = new THREE.CylinderGeometry(6, 6, 5.4, 16); tireGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(2, 2, 5.8, 10); hubGeo.rotateZ(Math.PI / 2);
-    const tracks = [], wheels = [];
+    // ===================== RANTAI + RODA (entities/tankTracks.js) =====================
+    const dark = new THREE.MeshLambertMaterial({ color: 0x141517 });
+    dress([dark], 'panel', [0.2, 0.3, 0.6, 0.9]);
+    dress([trackIron], 'panel', [0.55, 0.7, 0.9, 0.8]);
+    const belts = buildTracks(group, { pad: track, iron: trackIron, dark });
+    const wheels = belts.wheels;
     for (const side of [-1, 1]) {
-        const zc = side * 13.5;
-        tracks.push(mk(new THREE.BoxGeometry(56, 10, 9), track, 1, 5.5, zc, group));   // lintasan bawah
-        // SKIRT ARMOR FACET 2045 (pengganti return-run polos): slab miring
-        // menggantung menutupi separuh atas roda — roda tetap terlihat berputar.
-        const skirt = mk(new THREE.BoxGeometry(54, 8, 1.6), panelA, 1, 13, zc + side * 4.6, group);
-        skirt.rotation.x = side * 0.14;
-        mk(new THREE.BoxGeometry(50, 3.5, 8.6), track, 1, 15.5, zc, group, 0, 0, 0, true);   // return run (di balik skirt)
-        // sprocket depan (-X) & idler belakang (+X)
-        mk(lat(6.6, 6.6, 6, 12), track, -27.5, 6.5, zc, group);
-        mk(lat(6.6, 6.6, 6, 12), track, 29.5, 6.5, zc, group);
-        mk(lat(3, 3, 6.4, 8), steel, -27.5, 6.5, zc, group, 0, 0, 0, true);
-        mk(lat(3, 3, 6.4, 8), steel, 29.5, 6.5, zc, group, 0, 0, 0, true);
-        // roda jalan saling tumpang (7 buah) — berputar (wheels[])
-        for (let wx = -21; wx <= 23; wx += 6.2) {
-            const ww = new THREE.Group();
-            ww.position.set(wx, 6, zc); ww.rotation.y = Math.PI / 2; group.add(ww);
-            const wheel = new THREE.Group(); ww.add(wheel);
-            mk(tireGeo, rubber, 0, 0, 0, wheel, 0, 0, 0, true);
-            mk(hubGeo, steel, 0, 0, 0, wheel, 0, 0, 0, true);
-            wheels.push(wheel);
+        const zc = side * TRACK_Z;
+        // rok baja per petak, digantung tinggi supaya roda dan rantai terlihat
+        for (let i = 0; i < 5; i++) {
+            const skirt = mk(new THREE.BoxGeometry(9.7, 6.2, 1.1), i % 2 ? panelB : panelA, -19.6 + i * 10.3, 14.1, zc + side * 4.9, group);
+            skirt.rotation.x = side * 0.12;
+            for (const bx of [-3.6, 3.6]) mk(new THREE.BoxGeometry(0.8, 0.8, 0.5), steel, -19.6 + i * 10.3 + bx, 16, zc + side * 5.7, group, 0, 0, 0, true);
         }
         // mudguard wedge depan & belakang (menirus, bukan pelat datar)
         mk(new THREE.BoxGeometry(15, 1.2, 10.4), panelB, -24, 19.6, zc, group, 0, 0, -0.16);
@@ -296,7 +282,7 @@ export function buildTankMesh() {
 
     // ----- GLACIS depan (-X): wedge tajam + STRIP SENSOR merah + lampu slit -----
     mk(new THREE.BoxGeometry(10, 11, 33), armor, -25, 15.5, 0, group, 0, 0, 0.42);      // glacis miring tajam
-    mk(new THREE.BoxGeometry(4, 12, 30), armorDk, -26.8, 9.5, 0, group, 0, 0, 0.1);     // pelat bawah nyaris tegak
+    mk(new THREE.BoxGeometry(4, 12, 17.4), armorDk, -26.8, 9.5, 0, group, 0, 0, 0.1);     // pelat bawah nyaris tegak
     mk(new THREE.BoxGeometry(8, 1.2, 30), panelA, -21.5, 21.2, 0, group, 0, 0, 0.1, true); // pelat hidung atas
     // STRIP SENSOR menyala merah melintang glacis (pengganti visor sopir WWII)
     mk(new THREE.BoxGeometry(0.9, 1.4, 24), glass, -28.4, 18.6, 0, group, 0, 0, 0.42, true);
@@ -389,7 +375,7 @@ export function buildTankMesh() {
 
     batchRig(group, { cull: false });
     return {
-        group, turret, tracks, wheels, mgMuzzle, cannonMuzzle, mortarMuzzle,
+        group, turret, belts, wheels, mgMuzzle, cannonMuzzle, mortarMuzzle,
         cannonFlash, mortarGlow, paintMats,
         // Material strip/lensa SENSOR merah (di-share seluruh bodi) — killTank
         // memadamkannya: "mata" tank ikut mati bersama tanknya (2026-07-29).
@@ -443,7 +429,7 @@ export function spawnTank({ homeX, homeZ, wallX, faceX, arena, avoid }) {
         // saat player BARU menginjak lapangan alun-alun — selama holdT > 0 tank
         // MENAHAN semua serangan (cd/burst beku, mortir 'away' pun menunggu).
         holdT: 0,
-        trackPhase: 0, chargeK: 0, onWallSmash: null
+        chargeK: 0, onWallSmash: null
     };
 }
 
@@ -503,6 +489,7 @@ export function updateTank(tank, dt) {
     // Pemeliharaan loop suara gerak/turret — SEBELUM early-return 'cine' supaya
     // tick dari drive cutscene (cineTracksDust) ikut terpelihara (2026-07-19).
     updateTankAudio(tank, dt);
+    rollTracks(p.belts, p.group);   // rantai mengikuti gerak nyata, termasuk saat cutscene
 
     // FASE 'cine' (2026-07-17): transform tank dikemudikan CUTSCENE scene
     // (stage4) — seluruh logika mandiri (shock/serangan/turret) dilewati.
@@ -528,8 +515,6 @@ export function updateTank(tank, dt) {
         const ease = 1 - Math.pow(1 - k, 2);   // easeOut: melambat mendekati home
         const startX = tank.homeX + 160;
         p.group.position.x = startX + (tank.homeX - startX) * ease;
-        tank.trackPhase += dt * 8;
-        spinTracks(p, tank.trackPhase);
         tankMovingTick(tank);   // suara tank-moving selama menggelinding masuk
         addCamShake(0.7);
         if (Math.random() < 0.6) spawnGroundPuff(p.group.position.x + 22, p.group.position.z + (Math.random() - 0.5) * 20, 0x6b6252, 5 + Math.random() * 4, 3);
@@ -582,7 +567,6 @@ export function updateTank(tank, dt) {
         const wantHull = Math.atan2(dir.z, -dir.x);   // moncong hull = -X lokal
         tank.hullYaw = turnAngle(tank.hullYaw, wantHull, (T.hullTurnRadPerSec || 1.6) * dt);
         p.group.rotation.y = tank.hullYaw;
-        tank.trackPhase += dt * 6; spinTracks(p, tank.trackPhase);   // track memutar di tempat
         tankMovingTick(tank);   // pivot badan = track bergerak (bukan turret) -> suara moving
         if (tank.hullYaw === wantHull) {   // turnAngle men-snap tepat saat tiba
             tank.chargeDirX = -Math.cos(tank.hullYaw);   // arah moncong (dikunci — dodge-able)
@@ -633,7 +617,6 @@ export function updateTank(tank, dt) {
         // (rotation.y = 0, moncong barat — seperti saat duel dimulai).
         tank.hullYaw = turnAngle(tank.hullYaw, 0, (T.hullTurnRadPerSec || 1.6) * dt);
         p.group.rotation.y = tank.hullYaw;
-        tank.trackPhase += dt * 6; spinTracks(p, tank.trackPhase);
         tankMovingTick(tank);   // pivot meluruskan diri = track bergerak
         if (tank.hullYaw === 0) {
             tank.phase = 'battle';
@@ -761,8 +744,6 @@ function chargeMove(tank, dt) {
             p.group.position.z = tank.avoid.z + az / ad * tank.avoid.r;
         }
     }
-    tank.trackPhase += dt * 10;
-    spinTracks(p, tank.trackPhase);
     addCamShake(0.6);
     if (Math.random() < 0.5) spawnGroundPuff(
         p.group.position.x - tank.chargeDirX * 26,
@@ -873,10 +854,6 @@ function turnAngle(a, b, maxDelta) {
     if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
     if (Math.abs(d) <= maxDelta) return b;
     return a + Math.sign(d) * maxDelta;
-}
-
-function spinTracks(p, ph) {
-    for (let i = 0; i < p.wheels.length; i++) p.wheels[i].rotation.x = ph;   // roda gigi berputar
 }
 
 // Tank MENABRAK dinding ujung timur: serpihan beton + debu + guncangan; stage4

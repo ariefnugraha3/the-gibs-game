@@ -2,6 +2,7 @@
 // persis), game over, dan reset/restart. Logika detail hidup di modul
 // entities/*; logika khas mode hidup di scene aktif.
 
+import { updateMachineWrecks } from '../entities/spawnMachine.js';
 import { CFG } from './config.js';
 import { recordAchievementDeath, startAchievementSession, invalidateAchievementRun } from './achievements.js';
 import { godMode } from './state.js';
@@ -136,6 +137,7 @@ export function updateGame(dt, step, T, dtReal = dt) {
     if (isGameOver) return;        // Monas runtuh (damageMonas) tetap mengakhiri game seketika
     updateEnemyBullets(dt, step);  // peluru robot ranged -> hit player (bisa memicu sekuens kematian)
     if (isGameOver) return;        // peluru ber-monasDmg bisa meruntuhkan Monas
+    updateMachineWrecks(dt);       // bangkai mesin robot: ledakan susulan, api, asap
     updateGore(dt);                // mayat terjatuh/memudar + gib balistik + genangan darah
 
     if (!dying && activeScene.checkWin) activeScene.checkWin();   // campaign stage akhir

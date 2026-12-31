@@ -66,6 +66,10 @@ export const CLASS_LOOK = {
 const EYE_RED = 0xff2020;
 
 export const CLAW_TIME = 0.4;   // durasi animasi sabetan (mekanik jeda cakar dari CFG)
+// Cakaran dilepas sebelum ancang-ancang habis, jadi cakarnya TIBA tepat saat damage
+// dihitung (jeda ancang-ancang dan damage tetap milik CFG / updateRobots).
+export const STRIKE_LEAD = 0.13;
+const STRIKE_SEC = 0.2;
 export const RECOIL_T = 0.25;   // durasi hentakan tembakan robot A/B (visual; dipakai fireRobotBullet + rig)
 // Pose diam senapan di tangan (dipakai saat build + dikembalikan usai juggle idle A)
 const GUN_IDLE_Y = -3.9, GUN_IDLE_RX = Math.PI / 2;
@@ -359,6 +363,8 @@ function robotLegTo(r, i, x, y, z, pitch, w) {
     to(hip, 'x', _rl.hipX); to(hip, 'z', _rl.hipZ); to(knee, 'x', _rl.knee);
     to(ank, 'x', a); to(ank, 'z', -_rl.hipZ - n.rotation.z);
 }
+const sm3 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const mix = (a, b, k) => a + (b - a) * k;
 const HEAD_BASE_Y = 10.3;   // headG.position.y saat dibangun (dipulihkan tiap frame)
 
 // Animasi jalan/lompat prosedural pada pivot rig robot manusia.
@@ -511,13 +517,17 @@ export function animateRobotRig(z, dt) {
         const lock = A * clamp(1 - (z.fireCd || 0) / 0.3, 0, 1);
         // berlari dengan laras siaga di depan pinggang, bukan terseret ke lantai
         const g = z._gaitW || 0, swing = s * (0.05 + 0.15 * g) * (1 - 0.85 * lock), hang = -0.12 - 0.5 * g;
-        const AIM = -1.52;                                        // lengan mengacung horizontal
+        const AIM = -1.62;                                        // lengan mengacung horizontal
         // RECOIL: hentakan TAJAM lalu pantulan teredam (dulu satu bump sinus
         // yang naik-turun kalem). u = 0 tepat saat meletus -> 1 saat pulih.
         const u = z.recoilT > 0 ? 1 - z.recoilT / RECOIL_T : 1;
         const env = z.recoilT > 0 ? Math.exp(-5.5 * u) : 0;       // selubung peluruhan
         const kick = 0.46 * env * Math.cos(u * 15);               // ayunan laras teredam
         const fired = z.recoilSide === -1 ? -1 : 1;               // laras yang meletus (A: bergantian)
+        // pangkal lengan terdorong masuk ke bahu bersama letusan
+        if (r._armZ === undefined) r._armZ = r.armR.position.z;
+        r.armR.position.z = r._armZ - 0.42 * env * (fired > 0 ? 1 : 0.15);
+        r.armL.position.z = r._armZ - 0.42 * env * (z.kind === 'A' && fired < 0 ? 1 : 0.15);
         // Kanan: selalu bersenapan (B & A) — naik saat membidik + recoil miliknya
         r.armR.rotation.x = (hang - swing) * (1 - A) + AIM * A - (fired > 0 ? kick : kick * 0.25);
         r.armR.rotation.z = 0;
@@ -535,85 +545,57 @@ export function animateRobotRig(z, dt) {
             const ei = 1 + 1.1 * lock + 2.4 * env;
             r.eyeMat.emissiveIntensity = ei < 1.001 ? 1 : ei;
         }
-        // KUDA-KUDA menembak: kaki terpentang & lutut menekuk saat berdiri
-        // membidik (kaki dilurus-damping oleh blok "berdiri" di atas, jadi
-        // penulisan di sini yang menang). Tidak diterapkan saat berjalan.
-        if (z.moving === false && A > 0.05) {
-            r.thighR.rotation.x = -0.30 * A; r.shinR.rotation.x = 0.34 * A;   // kaki belakang menopang
-            r.thighL.rotation.x = 0.22 * A; r.shinL.rotation.x = 0.16 * A;    // kaki depan menjejak
-        }
         // Simpan selubung recoil utk blok penyerapan badan di bawah (setelah
         // rantai cakar, yang untuk robot ranged selalu masuk cabang damping).
         z._recEnv = env; z._recSide = fired;
     }
 
-    // ===== SERANGAN CAKAR 3 FASE (overhaul 2026-07-13; menimpa pose jalan) =====
-    // ANCANG-ANCANG (z.windT dari CFG.robot.clawWindupSec, ditick updateRobots):
-    // lengan penyerang TERCOCOK tinggi ke belakang-luar sambil GEMETAR menahan
-    // tenaga, badan memuntir ke sisi lengan + merunduk kuda-kuda, kepala menunduk
-    // mengincar — telegraf jelas 0.5 dtk sebelum damage (player sempat dodge).
-    // SABET (z.clawT): cubic ease-in MELEDAK — lengan menyabet diagonal
-    // menyilang badan, torso menghentak untwist + LUNGE maju (inner.position.z),
-    // lengan lain mengayun kontra. RECOVERY: smoothstep kembali ke pose jalan.
-    // Konvensi rotasi bahu: MINUS = terangkat ke depan/atas (-1.15 pose dasar,
-    // -2.9 tercocok di atas kepala), PLUS = melewati gantung ke belakang.
-    const atkArm = z.clawSide > 0 ? r.armR : r.armL;
-    const offArm = z.clawSide > 0 ? r.armL : r.armR;
-    const sSide = z.clawSide > 0 ? 1 : -1;    // sisi puntiran torso
-    const zOut = z.clawSide > 0 ? -1 : 1;     // arah "keluar" rotation.z lengan itu
-    const atkElb = z.clawSide > 0 ? r.elbowR : r.elbowL, offElb = z.clawSide > 0 ? r.elbowL : r.elbowR;
-    // kuda-kuda: letak tapak belakang / depan, angkat tapak depan, tumit belakang
-    let sb = 0, sf = 0, up = 0, heel = 0;
-    if (z.windT > 0) {
-        const k = 1 - z.windT / (z.windDur || 0.5);
-        const e = 1 - Math.pow(1 - Math.min(1, k * 1.35), 3);   // easeOut: cepat tercocok lalu MENAHAN
-        const tremor = Math.sin(z.phase * 30) * 0.05 * e;       // gemetar menahan tenaga di puncak
-        const g = z._wind || (z._wind = { a: atkArm.rotation.x, o: offArm.rotation.x, z: atkArm.rotation.z });
-        atkArm.rotation.x = g.a + (-2.9 + tremor - g.a) * e;    // tercocok di atas-belakang
-        atkArm.rotation.z = g.z + (zOut * 0.85 - g.z) * e;      // mengembang keluar
-        offArm.rotation.x = g.o + (-0.4 - g.o) * e;             // lengan lain turun (kontra)
-        if (atkElb) { atkElb.rotation.x += (-1.0 * e - atkElb.rotation.x) * Math.min(1, dt * 16); offElb.rotation.x += (-0.9 - offElb.rotation.x) * Math.min(1, dt * 12); }
-        r.inner.rotation.y = sSide * 0.42 * e;                  // torso memuntir ke sisi lengan
-        r.inner.rotation.x = -0.14 * e;                         // condong sedikit ke belakang
-        r.inner.position.y += (-0.55 * e - r.inner.position.y) * Math.min(1, dt * 10); // kuda-kuda merunduk
-        r.head.rotation.x = 0.2 * e;                            // kepala menunduk mengincar
-        sb = -1.9 * e; sf = 1.7 * e; heel = 0.45 * e;
-        // MATA MENYALA makin terang menjelang sabetan = telegraf yang terbaca
-        // dari jauh (bukan cuma pose lengan).
-        if (r.eyeMat) r.eyeMat.emissiveIntensity = 1 + 2.2 * e;
-    } else if (z.clawT > 0) {
-        z.clawT -= dt; z._wind = null;
-        // siku melecut lurus saat menyabet, lalu melipat lagi
-        if (atkElb) { const q = 1 - Math.max(0, z.clawT) / CLAW_TIME, k = q < 0.38 ? Math.pow(q / 0.38, 2) : 1 - (q - 0.38) / 0.62; atkElb.rotation.x = q < 0.38 ? -1 + 0.92 * k : -0.55 + 0.47 * k; }
-        const k = 1 - Math.max(0, z.clawT) / CLAW_TIME;
-        if (k < 0.38) {
-            const s = Math.pow(k / 0.38, 3);                    // cubic ease-in: sabetan MELEDAK
-            atkArm.rotation.x = -2.9 + 3.2 * s;                 // overhead -> menembus depan-bawah (+0.3)
-            atkArm.rotation.z = zOut * (0.85 - 1.4 * s);        // menyilang ke sisi seberang (diagonal)
-            offArm.rotation.x = -0.4 + 0.75 * s;                // kontra: mengayun ke belakang
-            r.inner.rotation.y = sSide * (0.42 - 0.87 * s);     // untwist menghentak melewati tengah
-            r.inner.rotation.x = -0.14 + 0.46 * s;              // menghentak condong ke depan
-            r.inner.position.z = 2.6 * s;                       // TERJANGAN maju (dulu 1.7 — kurang komit)
-            r.inner.position.y += (-0.8 - r.inner.position.y) * Math.min(1, dt * 14);
-            r.head.rotation.x = 0.2 - 0.1 * s;
-            // kaki belakang menolak dari ujung telapak, kaki depan melangkah menahan terjangan
-            sb = -1.9; sf = 1.7 + 2.5 * s; up = 0.8 * Math.sin(Math.PI * s); heel = 0.45 + 0.4 * s;
-            if (r.eyeMat) r.eyeMat.emissiveIntensity = 3.2 - 2.2 * s;   // padam lagi setelah menyabet
-        } else {
-            const s = (k - 0.38) / 0.62, ss = s * s * (3 - 2 * s);   // smoothstep settle
-            // GETARAN PASCA-HANTAM: badan bergetar teredam sesaat setelah cakar
-            // mendarat — massa logamnya terasa (dulu langsung mulus pulih).
-            const j = Math.exp(-7 * s) * Math.sin(s * 26) * 0.12;
-            atkArm.rotation.x = 0.3 + (-1.15 - 0.3) * ss + j;
-            atkArm.rotation.z = zOut * -0.55 * (1 - ss);
-            offArm.rotation.x = 0.35 + (-1.15 - 0.35) * ss - j;
-            r.inner.rotation.y = sSide * -0.45 * (1 - ss);
-            r.inner.rotation.x = 0.32 * (1 - ss) + j * 0.5;
-            r.inner.position.z = 2.6 * (1 - ss);
-            r.head.rotation.x = 0.1 * (1 - ss) + j;
-            sb = -1.9 * (1 - ss); sf = 4.2 * (1 - ss); up = 0.5 * Math.sin(Math.PI * ss); heel = 0.85 * (1 - ss);
-            if (r.eyeMat) r.eyeMat.emissiveIntensity = 1 + (1 - ss);
-        }
+    // ===== SERANGAN CAKAR =====
+    // Ancang-ancang: berat pindah ke kaki belakang, badan memuntir, cakar ditarik
+    // ke belakang kepala, lengan satunya membidik. Lalu tenaganya merambat dari
+    // lantai: kaki depan melangkah, pinggul maju, badan membuka puntiran, bahu
+    // mengayun, dan siku melecut paling akhir. Setelah kena, badan logamnya
+    // bergetar dan berat ditarik kembali ke tengah.
+    // Rotasi bahu: MINUS = terangkat ke depan/atas, PLUS = ke belakang.
+    if (z.windT > 0 || z.clawT > 0) {
+        if (z.windT <= 0) z.clawT -= dt;
+        const right = z.clawSide > 0, side = right ? 1 : -1;
+        const arm = right ? r.armR : r.armL, off = right ? r.armL : r.armR;
+        const elb = right ? r.elbowR : r.elbowL, offElb = right ? r.elbowL : r.elbowR;
+        const n = r.inner;
+        const g = z._wind || (z._wind = {
+            a: arm.rotation.x, az: arm.rotation.z, o: off.rotation.x, oz: off.rotation.z, e: elb ? elb.rotation.x : 0, oe: offElb ? offElb.rotation.x : 0,
+            y: n.rotation.y, x: n.rotation.x, z: n.position.z, d: n.position.y, h: r.head.rotation.x,
+        });
+        const D = z.windDur || 0.5, go = D - STRIKE_LEAD;
+        const t = z.windT > 0 ? D - z.windT : D + CLAW_TIME - Math.max(0, z.clawT);
+        const c = clamp(t / go, 0, 1), load = 1 - Math.pow(1 - Math.min(1, c * 1.7), 3);
+        const p = clamp((t - go) / STRIKE_SEC, 0, 1);
+        const after = Math.max(0, t - go - STRIKE_SEC), rest = sm3((after - 0.04) / (CLAW_TIME + STRIKE_LEAD - STRIKE_SEC - 0.04));
+        const shake = Math.exp(-9 * after) * Math.sin(after * 46) * (after > 0 ? 0.13 : 0);
+        const tense = Math.sin(t * 74) * 0.035 * load * (1 - p) + 0.12 * c * c * (1 - p);
+        const step = sm3(p / 0.6), hip = sm3(p / 0.72), body = sm3((p - 0.1) / 0.66), swing = Math.pow(clamp((p - 0.18) / 0.82, 0, 1), 1.2), whip = sm3((p - 0.36) / 0.42);
+        const pose = (from, cocked, end, home, k) => mix(mix(mix(from, cocked, load), end, k), home, rest);
+        const outA = right ? 1 : -1;
+        arm.rotation.x = pose(g.a, -2.5 - tense, 0.16, -1.15, swing) + shake;
+        arm.rotation.z = pose(g.az, outA * 0.8, -outA * 0.62, 0, swing);
+        off.rotation.x = pose(g.o, -1.25, 0.62, -1.15, body) - shake;
+        off.rotation.z = pose(g.oz, -outA * 0.1, -outA * 0.42, 0, body);
+        if (elb) elb.rotation.x = pose(g.e, -1.75, -0.12, -0.55, whip) - 0.4 * rest * (1 - rest);
+        if (offElb) offElb.rotation.x = pose(g.oe, -0.5, -1.55, -0.55, body);
+        n.rotation.y = pose(g.y, side * 0.56, -side * 0.5, 0, body);
+        n.rotation.x = pose(g.x, -0.12, 0.38, 0, body) + shake * 0.5;
+        n.position.z = pose(g.z, -0.75, 2.6, 0, hip);
+        n.position.y = pose(g.d, -0.6, -0.95, -0.15, hip) - 0.3 * Math.sin(Math.PI * clamp((p - 0.55) / 0.45, 0, 1));
+        r.head.rotation.x = pose(g.h, 0.22, -0.16, 0, body) + shake;
+        // MATA menyala makin terang menjelang sabetan, padam setelah kena
+        if (r.eyeMat) r.eyeMat.emissiveIntensity = 1 + 2.3 * load * (1 - whip) + 0.8 * whip * (1 - rest);
+        const back = right ? 1 : 0, heel = mix(0.35 * load, 0.95, hip) * (1 - rest);
+        const w = Math.min(1, Math.max(dt * 26, load));   // penuh begitu badan merendah, supaya tapak tak tertinggal menembus lantai
+        ankleAt(ROBOT_LEG, heel, _rf);
+        robotLegTo(r, back, (back ? 1 : -1) * 1.2, _rf.y, -1.75 * load * (1 - rest) + _rf.dz, heel, w);
+        robotLegTo(r, 1 - back, (back ? -1 : 1) * 1.2, ROBOT_LEG.ankle + 0.75 * Math.sin(Math.PI * clamp(p / 0.6, 0, 1)) + 0.45 * Math.sin(Math.PI * rest),
+            mix(1.1 * load, 4.1, step) * (1 - rest), -0.22 * Math.sin(Math.PI * clamp((p - 0.25) / 0.4, 0, 1)), w);
     } else {
         z._wind = null;
         // Di luar serangan: luruskan sisa puntiran/lunge/tunduk dengan halus
@@ -634,30 +616,26 @@ export function animateRobotRig(z, dt) {
         }
     }
 
-    if (z.windT > 0 || z.clawT > 0) {           // kedua tapak tetap di lantai selama menyerang
-        const w = Math.min(1, dt * 24), back = sSide > 0 ? 1 : 0;
-        ankleAt(ROBOT_LEG, heel, _rf);
-        robotLegTo(r, back, (back ? 1 : -1) * 1.15, _rf.y, sb + _rf.dz, heel, w);
-        robotLegTo(r, 1 - back, (back ? -1 : 1) * 1.15, ROBOT_LEG.ankle + up, sf, 0, w);
-    }
-
-    // ===== PENYERAPAN HENTAKAN BADAN penembak (2026-07-27) =====
-    // DI SINI, bukan di blok menembak: rantai cakar di atas selalu masuk cabang
-    // damping untuk robot ranged (windT/clawT-nya tak pernah > 0) dan akan
-    // menghapus nilai apa pun yang ditulis lebih dulu. Torso TERDORONG MUNDUR,
-    // MEMUNTIR menjauhi laras yang meletus, dan kepala tersentak — massa badan
-    // ikut menerima tolakan, bukan cuma lengannya.
+    // ===== BADAN PENEMBAK =====
+    // Setelah rantai cakar, yang untuk robot penembak selalu meluruhkan pose badan.
+    // Badan merendah di atas dua tapak yang menapak, condong ke laras, lalu tiap
+    // letusan mendorong bahu, torso, dan pinggul ke belakang sementara lutut menahan.
     if (z.ranged) {
-        const env = z._recEnv || 0;
+        const A = z.aimT || 0, env = z._recEnv || 0, sd = z._recSide || 1, n = r.inner, twin = z.kind === 'A';
+        const lean = 0.11 * A;
         if (env > 0.001) {
-            const sd = z._recSide || 1;
-            r.inner.position.z = -1.15 * env;          // lokal +z = arah hadap -> mundur
-            r.inner.rotation.x = -0.13 * env;          // dada terangkat menahan tolakan
-            r.inner.rotation.y = 0.16 * env * sd;      // memuntir menjauhi laras yang meletus
-            r.head.rotation.x = -0.10 * env;           // kepala tersentak ke atas
+            n.position.z = -1.05 * env;
+            n.rotation.x = lean - 0.2 * env;
+            n.rotation.y = (twin ? 0.24 : 0.17) * env * sd;
+            r.head.rotation.x = -lean * 0.7 + 0.09 * env;
+        } else if (A > 0.05) { n.rotation.x = lean; r.head.rotation.x = -lean * 0.7; }
+        if (z.moving === false && A > 0.02) {
+            const w = Math.min(1, A * 3) * (1 - (z._gaitW || 0)), x = twin ? 1.7 : 1.3, zb = twin ? -1.1 : -1.9, zf = twin ? 0.9 : 1.5;
+            n.position.y = -(twin ? 0.62 : 0.48) * A - 0.28 * env;
+            ankleAt(ROBOT_LEG, 0.12 * A, _rf);
+            robotLegTo(r, 1, mix(1, x, A), _rf.y, zb * A + _rf.dz, 0.12 * A, w);
+            robotLegTo(r, 0, -mix(1, x, A), ROBOT_LEG.ankle, zf * A, 0, w);
         }
-        // Condong ke laras saat mengunci bidik (agresif, bukan berdiri tegak).
-        if (z.aimT > 0.05 && env <= 0.001) r.inner.rotation.x = 0.07 * z.aimT;
     }
 }
 
@@ -1234,6 +1212,7 @@ export function updateRobots(dt, step) {
             //   skip      = jauh & diam (campaign) -> lewati animasi & hit test
             //   chaseDist = jarak 2D ke player BILA cabang kejar berjalan frame ini
             const res = activeScene.robotAI(z, dt, step) || {};
+            if (z.birthRun) z.moving = true;   // sedang berlari keluar dari mesinnya
             // melihat player untuk pertama kali: sinyal pendek
             if (z.state === 'chasing' && z.heard === 'idle') playSFX(sfxRobotAlert, 0.7, z.mesh.position, 1.12 / Math.sqrt(z.scl || 1));
             z.heard = z.state;

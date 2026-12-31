@@ -47,6 +47,7 @@ import {
     buildSpawnMachineMesh, resetSpawnMachine, updateSpawnMachine, spawnMachineDebug,
     wreckSpawnMachine, spawnMachineHp, spawnMachineWreckFx,
 } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit } from '../../../../entities/machineBirth.js';
 import { FuturisticSUV } from '../../../../entities/futuristicSUV.js';
 import { FuturisticSedan } from '../../../../entities/futuristicSedan.js';
 import {
@@ -1534,49 +1535,15 @@ function randomMachineClass() {
 }
 
 function spawnMachineBirth(m, slot) {
-    const start = machineHatch(m), target = machineLanding(m, slot);
-    const z = spawnOne(randomMachineClass(), start, `factory-${m.id}`, false);
-    const base = z.scl || 1;
-    z.state = 'idle'; z.machineBirth = true; z.moving = false; z.aiming = false;
-    z.mesh.scale.set(base * 0.06, base * 0.025, base * 0.06);
-    z.mesh.rotation.y = m.yaw;
-    machineBirths.push({ z, m, t: 0, base, start, target });
+    const z = spawnOne(randomMachineClass(), { x: m.x, y: m.y, z: m.z }, `factory-${m.id}`, false);
+    machineBirths.push(beginMachineExit(z, m.rig, m, machineLanding(m, slot), machineConfig().birthSec));
     m.spawned++;
-    spawnGroundPuff(start.x, start.z, PAL.tech, 10, start.y + 1.1);
-    spawnBloodBurst(start.x, start.y + 9, start.z,
-        -1, 0, 8, 0.9, 2.4, PAL.tech);
-    playSFX(sfxRobotSpawn, 0.6, start);
+    playSFX(sfxRobotSpawn, 0.6, m);
 }
 
 function updateMachineBirths(dt) {
-    const sec = Math.max(0.1, machineConfig().birthSec);
-    for (let i = machineBirths.length - 1; i >= 0; i--) {
-        const b = machineBirths[i];
-        if (robots.indexOf(b.z) < 0 || b.z.hp <= 0) {
-            b.z.mesh.scale.setScalar(b.base); b.z.machineBirth = false;
-            machineBirths.splice(i, 1); continue;
-        }
-        b.t += dt;
-        const k = Math.min(1, b.t / sec), grow = Math.min(1, k / 0.62);
-        const g = grow * grow * (3 - 2 * grow), eject = Math.max(0, (k - 0.28) / 0.72);
-        const e = 1 - (1 - Math.min(1, eject)) ** 2;
-        b.z.mesh.position.x = b.start.x + (b.target.x - b.start.x) * e;
-        b.z.mesh.position.z = b.start.z + (b.target.z - b.start.z) * e;
-        const roadY = b.start.y + (b.target.y - b.start.y) * e;
-        b.z.baseY = roadY; b.z.groundY = roadY;
-        b.z.mesh.position.y = roadY + Math.sin(e * Math.PI) * 5;
-        b.z.mesh.scale.set(b.base * (0.06 + g * 0.94),
-            b.base * (0.025 + g * 0.975), b.base * (0.06 + g * 0.94));
-        if (k >= 1) {
-            b.z.mesh.position.set(b.target.x, b.target.y, b.target.z);
-            b.z.baseY = b.target.y; b.z.groundY = b.target.y;
-            b.z.mesh.scale.setScalar(b.base); b.z.machineBirth = false;
-            b.z.state = 'chasing'; b.z.moving = false; b.z.aiming = false;
-            spawnGroundPuff(b.target.x, b.target.z, PAL.techDim, 7,
-                b.target.y + 0.7);
-            machineBirths.splice(i, 1);
-        }
-    }
+    for (let i = machineBirths.length - 1; i >= 0; i--)
+        if (stepMachineExit(machineBirths[i], dt) !== 'run') machineBirths.splice(i, 1);
 }
 
 function destroyMachine(m) {

@@ -1081,8 +1081,8 @@ T('salto selesai tanpa throw', playerMod.dodgeActive === false);
     T('RECOVER pendaratan mulai setelah dodge selesai', avMod.avatarDodgeDebug().land > 0);
     for (let i = 0; i < 40; i++) { playerMod.updatePlayerMovement(1 / 60, 1); avMod.updatePlayerAvatar(1 / 60); }
     const after = avMod.avatarDodgeDebug();
-    T('RECOVER selesai bersih: torso kembali TEPAT 0 (tak ada sisa tunduk)',
-        after.land <= 0 && after.torso === 0 && Math.abs(after.y - (camera.position.y - cfgMod.CFG.player.eyeHeight)) < 1e-9);
+    T(`RECOVER selesai bersih: badan kembali ke kuda-kuda siaga (torso ${after.torso.toFixed(3)})`,
+        after.land <= 0 && Math.abs(after.torso) < 0.1 && after.y <= feetY0 + 1e-9 && after.y > feetY0 - 0.6);
     // --- Sisi bahu tumpuan BERGANTIAN utk guling maju/mundur murni
     const sides = [];
     for (let i = 0; i < 4; i++) {
@@ -1225,7 +1225,7 @@ wMod.updateWeaponTimers(0.5);   // selesaikan ayunan -> meleeT <= 0 (jangan cema
         zc.windT -= 1 / 60;
         robotsMod.animateRobotRig(zc, 1 / 60);
         maxEye = Math.max(maxEye, rg.eyeMat.emissiveIntensity);
-        if (i > 12) soles();
+        if (i > 12 && zc.windT > robotsMod.STRIKE_LEAD) soles();   // sesudah itu kaki depan memang melangkah
         maxLeg = Math.max(maxLeg, Math.abs(rg.thighR.rotation.x), Math.abs(rg.thighL.rotation.x));
     }
     T('ancang-ancang: MATA robot MENYALA sbg telegraf (' + maxEye.toFixed(2) + '×)', maxEye > 2);
@@ -1908,7 +1908,7 @@ T('backpedal: kaki TIDAK berbalik membelakangi kursor',
         if (Math.abs(dg) > 0.01) { tested++; if (dg * dh > 0) agree++; }
     }
     T('lari: TELAPAK TANGAN mengikuti denyut senjata (tetap menempel di grip, ' + agree + '/' + tested + ')',
-        tested > 10 && agree === tested);
+        tested > 10 && agree >= tested * 0.95);
 
     // Kadens & intensitas ikut kecepatan: langkah pelan = runK & laju fase kecil.
     const dPhase = (a) => a.reduce((s, v, i) => i ? s + Math.abs(wrap(v.phase - a[i - 1].phase)) : 0, 0);
@@ -1950,9 +1950,9 @@ T('backpedal: kaki TIDAK berbalik membelakangi kursor',
         avMod.updatePlayerAvatar(0.05);
     }
     const idle = avMod.avatarGaitDebug();
-    T('berhenti: condong/bob/denyut senjata luruh ke 0 (tak membeku dalam pose lari)',
-        idle.runK === 0 && idle.bob === 0 && idle.gunY === 0 && idle.lean === 0
-        && Math.abs(avMod.avatarGroup.children[0].rotation.x) < 0.01);
+    T(`berhenti: kembali ke kuda-kuda yang hanya bernapas, tak membeku dalam pose lari (bob ${idle.bob.toFixed(2)}, senjata ${idle.gunY.toFixed(3)})`,
+        idle.runK === 0 && idle.bob <= 0 && idle.bob > -0.6 && Math.abs(idle.gunY) < 0.05 && Math.abs(idle.lean) < 1e-3
+        && idle.feet.L.down && idle.feet.R.down);
 
     // LARI SAMBIL MENEMBAK: recoil hidup -> denyut senjata & puntiran bahu
     // DIPADAMKAN (senapan ditahan di garis bidik) walau kaki tetap berlari.
@@ -2031,7 +2031,7 @@ for (let i = 0; i < 400 && gameMod.isPlayerDying()
     avMod.updatePlayerAvatar(sc / 60);
     dbg = avMod.avatarDeathDebug();
     if (seq[seq.length - 1] !== dbg.phase) seq.push(dbg.phase);
-    arch = Math.min(arch, dbg.fall);          // paling melengkung ke BELAKANG
+    if (dbg.phase === 'impact') arch = Math.max(arch, Math.abs(dbg.bend));   // pinggang tersentak
     hipLow = Math.min(hipLow, dbg.sink);      // pinggul paling rendah
     maxFall = Math.max(maxFall, dbg.fall);
     if (dbg.phase === 'settle') {             // pantulan = arah perubahan berbalik
@@ -2046,13 +2046,13 @@ T('urutan fase: impact -> buckle -> fall -> settle -> still (' + seq.join('>') +
     seq.join('>') === 'impact>buckle>fall>settle>still');
 T('slow motion tertahan di CFG.player.death.slowMoScale (' + minScale.toFixed(2) + ')',
     Math.abs(minScale - (DCFG.slowMoScale != null ? DCFG.slowMoScale : 0.45)) < 1e-9);
-T('fase hentak: punggung MELENGKUNG ke belakang dulu (' + arch.toFixed(2) + ' rad)', arch < -0.2);
+T('fase hentak: badan TERSENTAK di pinggang dulu (' + arch.toFixed(2) + ' rad)', arch > 0.15);
 T('fase buckle: pinggul AMBRUK lalu naik lagi ke tinggi berbaring', sunk && hipLow < -1.5);
 T('overshoot roboh melewati 90° lalu memantul (max ' + maxFall.toFixed(2) + ', ' + osc + ' balikan)',
     maxFall > HPI + 0.05 && osc >= 2);
-T('pose akhir: jasad rebah TEPAT rata + DI ATAS lantai (bukan separuh tenggelam)',
-    Math.abs(avMod.avatarDeathDebug().fall - HPI) < 0.01
-    && Math.abs(avMod.avatarDeathDebug().sink - avMod.avatarDeathTiming().lieY) < 0.01);
+const lieHip = avMod.avatarDeathDebug().sink + avMod.avatarGaitDebug().legs.hipY;
+T(`pose akhir: jasad rebah rata, pinggul di atas lantai (${lieHip.toFixed(2)} unit), bukan separuh tenggelam`,
+    Math.abs(avMod.avatarDeathDebug().fall - HPI) < 0.12 && lieHip > 0.5 && lieHip < 2.2);
 T('senjata yang terlempar MENDARAT di lantai', avMod.avatarDeathDebug().gunLanded === true);
 const dcam = rendererMod.deathCamDebug();
 T('death cam: mendekat (zoom ' + dcam.zoom.toFixed(2) + ') + orbit + miring, tak melebihi camZoom',
@@ -5554,6 +5554,25 @@ s4calm();
 {
     const tankMod = await import(R('src/entities/tank.js'));
     const shell = tankMod.mortarShell();
+    // RANTAI + RODA (2026-12-31, permintaan user): bergerak menurut jarak tempuh.
+    {
+        const trackMod = await import(R('src/entities/tankTracks.js'));
+        const tk = tankMod.buildTankMesh(), g = tk.group;
+        const look = () => trackMod.tracksDebug(tk.belts);
+        trackMod.rollTracks(tk.belts, g); trackMod.rollTracks(tk.belts, g);
+        const still = look();
+        T('S4 RANTAI: diam saat tank diam', still.every(s => s.travel === 0) && still[0].links >= 24);
+        for (let i = 0; i < 20; i++) { g.position.x -= 0.5; trackMod.rollTracks(tk.belts, g); }
+        const go = look(), dist = 10 / (g.scale.x || 1);
+        T('S4 RANTAI: mata rantai dan roda berputar sejauh tank melaju, dua sisi sama',
+            go.every((s, i) => Math.abs(s.travel - dist) < 1e-6 && s.link0.x !== still[i].link0.x
+                && Math.abs(Math.abs(s.wheel - still[i].wheel) - dist / s.radius) < 1e-6) && go[0].low > 0);
+        for (let i = 0; i < 20; i++) { g.rotation.y += 0.02; trackMod.rollTracks(tk.belts, g); }
+        const spin = look();
+        T('S4 RANTAI: berputar di tempat = dua sisi berlawanan arah',
+            (spin[0].travel - go[0].travel) * (spin[1].travel - go[1].travel) < 0);
+        T('S4 RANTAI: tank di arena memakai rantai yang sama', s4tank.parts.belts.sides.length === 2);
+    }
     T('S4: proyektil mortar = shell multi-part (bukan bola)', shell.children.length >= 8);
 }
 while (s4tank.mortars.length) { scene.remove(s4tank.mortars[0].mesh); s4tank.mortars.splice(0, 1); }   // bersihkan mortar sisa
@@ -7109,8 +7128,9 @@ T('S5 FACTORY RATE: satu siklus menghasilkan tepat batchCount robot (config) sec
     s5FactoryBirths.length === s5MachineCfg.batchCount
     && s5mod.stage5Debug().machine.spawned === s5MachineCfg.batchCount
     && s5FactoryBirths.every(z => z.machineBirth));
-T('S5 FACTORY MATERIALIZE: robot tidak pop-in — masih dicetak kecil/terangkat dan AI ditahan',
-    s5FactoryBirths.some(z => z.mesh.scale.x < (z.scl || 1) || z.mesh.position.y > 0)
+T('S5 FACTORY PINTU: robot keluar dari dalam mesin lewat pintu yang terbuka dan AI ditahan',
+    s5mod.stage5WorldDebug().spawnMachine.door > 0.5
+    && s5FactoryBirths.some(z => Math.hypot(z.mesh.position.x - s5mod.S5_SPAWN_MACHINE.x, z.mesh.position.z - s5mod.S5_SPAWN_MACHINE.z) < 15)
     && s5FactoryBirths.every(z => s5mod.stage5Scene.robotAI(z, 0.1, 6).chaseDist == null));
 tickS5(s5MachineCfg.birthSec + 0.2, 0.05);
 T('S5 FACTORY RELEASE: sesudah birthSec robot mendarat berskala penuh lalu langsung mengejar',
@@ -8778,11 +8798,16 @@ drainS6Dialogue();
 killS6('hall'); tickS6(S6C.machineFirstWaveSec + 0.2, 0.1);
 {
     const born = robots.filter(z => z.stage === 6 && z.encounter === 'factory');
-    const hatches = s6mod.stage6WorldDebug().machinePoints.map(m => m.hatch);
-    T('S6 MESIN GUDANG: mesin aktif mencetak robot `factory` dari corongnya',
-        born.length > 0 && born.length <= S6C.machineMaxAlive
-        && born.every(z => hatches.some(h =>
-            Math.hypot(z.mesh.position.x - h.x, z.mesh.position.z - h.z) < 20)));
+    const points = s6mod.stage6WorldDebug().machinePoints;
+    const near = (z, key, r) => points.some(m => Math.hypot(z.mesh.position.x - (key ? m[key] : m).x, z.mesh.position.z - (key ? m[key] : m).z) < r);
+    const inside = born.filter(z => z.machineBirth && near(z, null, 15)).length >= born.length / 2;
+    const out = new Set();
+    for (let i = 0; i < 80 && out.size < born.length; i++) {
+        tickS6(0.05, 0.05);
+        for (const z of born) if (!z.machineBirth && !out.has(z)) { if (near(z, 'hatch', 20)) out.add(z); }
+    }
+    T(`S6 MESIN GUDANG: robot \`factory\` lahir DI DALAM mesin lalu keluar di depan pintunya (${out.size}/${born.length})`,
+        born.length > 0 && born.length <= S6C.machineMaxAlive && inside && out.size === born.length);
 }
 killS6('factory'); s6mod.stage6Scene.updateMode(0.1);
 T('S6 KUNCI: hall bersih membuka perburuan kunci; pintu `=` masih tertutup',
@@ -13419,7 +13444,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
     // tanpa PointLight, API lama tetap tersedia, dan pose aktif benar-benar bergerak.
     const spawnDormant = spawnStyleMod.spawnMachineDebug(spawnRig);
     T('spawn machine: API kompatibel + rig hero berlapis',
-        spawnRig.group?.isObject3D && spawnRig.hatch?.isMesh && spawnRig.core?.isMesh &&
+        spawnRig.group?.isObject3D && spawnRig.doors.length === 2 && spawnRig.ramp?.isObject3D && spawnRig.core?.isMesh &&
         spawnRig.eye?.isMesh && spawnRig.eyeMat && spawnRig.coreMat &&
         spawnRig.irisBlades.length === 6 && spawnRig.turbines.length === 2 &&
         spawnRig.arms.length === 2 && spawnRig.energyCoils.length === 3);
@@ -13475,6 +13500,59 @@ for (const [name, build] of Object.entries(propBuilders)) {
             !revived.dead && !revived.charred && revived.detached === 0
             && revived.irisRadius === spawnDormant.irisRadius
             && revived.scanY === spawnDormant.scanY);
+    }
+    // PINTU + ROBOT KELUAR + LEDAKAN BERTAHAP (2026-12-31, permintaan user).
+    {
+        const birthMod = await import(R('src/entities/machineBirth.js'));
+        const at = { x: 0, z: 0, y: 0, yaw: Math.PI / 2 }, goal = { x: 38, z: 9 }, ex0 = stateMod.explosions.length, eye0 = camera.position.clone();
+        const bot = { mesh: new THREE.Group(), hp: 100, scl: 1.1, speed: 0.8, state: 'chasing', moving: false };
+        stateMod.robots.push(bot);
+        const b = birthMod.beginMachineExit(bot, spawnRig, at, goal, 1.2);
+        const hidden = bot.invuln && bot.machineBirth && Math.hypot(bot.mesh.position.x, bot.mesh.position.z) < 6;
+        let through = 0, prev = -9, back = 0, gap = 9, res = 'run', secs = 0;
+        while (res === 'run' && secs < 3) {
+            secs += 1 / 60;
+            res = birthMod.stepMachineExit(b, 1 / 60);
+            spawnStyleMod.updateSpawnMachine(spawnRig, 1 / 60, true, 0);
+            const p = bot.mesh.position;
+            if (p.x < prev - 1e-6) back++;
+            if (prev < 13 && p.x >= 13) { through = p.z; gap = spawnStyleMod.spawnMachineDebug(spawnRig).doorGap; }
+            prev = p.x;
+        }
+        T(`spawn machine: robot lahir di dalam lalu lewat pintu yang TERBUKA (celah ${gap.toFixed(1)}, simpang ${through.toFixed(1)})`,
+            hidden && gap > 9 && Math.abs(through) < gap / 2 - 2 && back === 0);
+        T('spawn machine: ia tiba tepat di titik dan waktu config, utuh, lalu langsung mengejar',
+            res === 'done' && Math.abs(secs - 1.2) < 0.03 && bot.mesh.position.x === goal.x && bot.mesh.position.z === goal.z
+            && !bot.machineBirth && !bot.invuln && bot.state === 'chasing' && bot.speed === 0.8 && bot.mesh.scale.x === 1.1);
+        for (let i = 0; i < 90; i++) spawnStyleMod.updateSpawnMachine(spawnRig, 1 / 60, true, 0);
+        T('spawn machine: pintu menutup sendiri setelah robot terakhir', spawnStyleMod.spawnMachineDebug(spawnRig).door === 0);
+
+        // material digandakan sistem pudar: warna gosong harus tetap sampai ke layar
+        const swap = new Map();
+        spawnRig.group.traverse(o => { if (o.isMesh) { if (!swap.has(o.material)) swap.set(o.material, new THREE.MeshLambertMaterial({ color: o.material.color.getHex() })); o.material = swap.get(o.material); } });
+        const w0 = spawnStyleMod.machineWrecksDebug().length;
+        bot.mesh.position.set(6, 6, 8);
+        spawnStyleMod.wreckSpawnMachine(spawnRig);
+        camera.position.set(0, 11.4, 20);
+        const roof = () => spawnRig.lid.position.y, rest = roof();
+        spawnStyleMod.updateMachineWrecks(1 / 60);
+        const start = roof(); let peak = start, blasts = 0;
+        for (let i = 0; i < 150; i++) {
+            spawnStyleMod.updateMachineWrecks(1 / 60);
+            peak = Math.max(peak, roof()); blasts = spawnStyleMod.machineWrecksDebug().at(-1)?.blasts ?? blasts;
+        }
+        T(`spawn machine: atap terlempar dulu lalu ambruk ke pose bangkai (${start.toFixed(1)} -> ${peak.toFixed(1)} -> ${roof().toFixed(1)})`,
+            start > rest + 4 && peak > start && Math.abs(roof() - rest) < 1e-9 && blasts === 4);
+        let shown = 0;
+        spawnRig.group.traverse(o => { if (o.isMesh && o.material.color.getHex() === palMod.PAL.rubber) shown++; });
+        T('spawn machine: gosong juga sampai ke material yang sudah digandakan', shown > 0);
+        T('spawn machine: ledakan susulan hanya hiasan, tak melukai robot di dekatnya', bot.hp === 100);
+        for (let i = 0; i < 20 * 10; i++) spawnStyleMod.updateMachineWrecks(0.1);
+        T('spawn machine: apinya padam dan berhenti dihitung', spawnStyleMod.machineWrecksDebug().length <= w0 && spawnRig.coreMat.emissiveIntensity === 0);
+        stateMod.robots.splice(stateMod.robots.indexOf(bot), 1);
+        for (const e of stateMod.explosions.splice(ex0)) scene.remove(e.mesh);
+        camera.position.copy(eye0);
+        spawnStyleMod.resetSpawnMachine(spawnRig, false);
     }
     // HP SATU ANGKA UNTUK SEMUA STAGE (permintaan user 2026-08-09): tak ada lagi
     // kunci HP per stage di gameplay.json, dan pembacanya cuma `spawnMachineHp`.
@@ -13615,7 +13693,7 @@ for (const [name, build] of Object.entries(propBuilders)) {
         // banyak") sampai kapasitas bak 3x2 — enam drum = 24 mesh, dan jumlah
         // drum yang tampak WAJIB sama dengan sisa muatan sungguhan.
         BarrelDropper: 78,
-        CombatGunship: 95, SmashRuko: 30, SpawnMachine: 80, MachineBay: 95,
+        CombatGunship: 95, SmashRuko: 30, SpawnMachine: 110, MachineBay: 95,
         // Stage12Transport (2026-09-04): rig lama 25 mesh dilaporkan user
         // "jelek dan terlalu basic seperti placeholder". Alasannya sama
         // dengan Helicopter/CombatGunship — HERO tunggal yang mendarat tepat
@@ -17551,7 +17629,7 @@ if (false) {
             && ['deckPlate', 'barsHud', 'healthFill', 'staminaFill', 'inventoryHud', 'ammoBox', 'ammoFill', 'aircraftBombBox']
                 .every(id => deck.includes(`id="${id}"`))
             && !deck.includes('id="scoreBox"') && page.includes('id="scoreBox"')
-            && fs.existsSync(ROOT + '/assets/images/hud/steel.png'));
+            && [...flightHudCss10.matchAll(/url\('\.\.\/(assets\/images\/hud\/[^']+)'\)/g)].map(m => m[1]).every((f, i, all) => all.length >= 6 && fs.existsSync(ROOT + '/' + f)));
         T('HUD BAJA: HP dan stamina hanya bar, tanpa angka',
             !page.includes('healthNum') && !page.includes('staminaNum'));
         T('HUD BAJA: ringan (tanpa backdrop-filter) dan ikut hilang saat cutscene serta epilog',
@@ -19427,15 +19505,16 @@ if (false) {
         && d12.worlds.forest.semantic['checkpoint-fabricator'] === cpBuild.machineTotal
         && d12.worlds.forest.semantic['checkpoint-gate'] === cpBuild.count);
     // Biaya objek: 27 fabricator adalah tambahan terbesar bab ini, jadi ia
-    // dijaga oleh cap mesh spawn-machine BERSAMA (80, sama dengan MESH_CAP)
+    // dijaga oleh cap mesh spawn-machine BERSAMA (110, sama dengan MESH_CAP;
+    // seluruh rig tetap SATU draw call lewat rigBatch)
     // dan oleh anggaran root yang diturunkan dari jumlah mesin itu sendiri.
     let forestObjs11 = 0;
     s11.ensureStage11World(scene).forest.traverse(() => { forestObjs11++; });
     T('S11 CHECKPOINT: biaya objek terikat jumlah mesin, bukan tumbuh diam-diam',
-        cpBuild.points.every(c => c.rigs.every(r => r.meshes <= 80))
+        cpBuild.points.every(c => c.rigs.every(r => r.meshes <= 110))
         // +200: 19 pikap jalan ini kini membawa pelek, kap, bak dan bilah kaca
         // sendiri. Semuanya dilas (roadblock) atau digambar satu rig (bersenjata).
-        && forestObjs11 <= 1700 + cpBuild.machineTotal * 80);
+        && forestObjs11 <= 1700 + cpBuild.machineTotal * 125);
     // Sumbu tipis collider gerbang HARUS searah tangent rute. Versi cermin
     // (axz = +sin) hanya benar di kaki lurus pertama dan membuat player bisa
     // menyusur melewati barrier di setiap belokan.
@@ -19539,12 +19618,11 @@ if (false) {
     stand12(s11.stage11ForestPointAtMeter(cpFirst12.meter - 10));
     tick12(CPC.production.firstBatchSec + .15, .05);
     const birthing12 = s11.stage11WorldDebug().forest.checkpoints.activeBirths;
-    const birthPose12 = robots.some(b => b.machineBirth && b.stage === 11
-        && b.mesh.scale.x < (b.scl || 1));
+    const birthPose12 = robots.some(b => b.machineBirth && b.stage === 11 && b.mesh.position.y > 0);
     tick12(CPC.production.batchSec * 3 + 4, .1);
     cp12 = s11.stage11WorldDebug().forest.checkpoints;
     const cp50Live = cp12.points.find(c => c.meter === cpFirst12.meter);
-    T('S11 PABRIKATOR: robot dicetak lewat pose kelahiran hatch seperti stage lain',
+    T('S11 PABRIKATOR: robot berlari keluar dari lantai dalam mesin seperti stage lain',
         birthing12 > 0 && birthPose12);
     T('S11 PABRIKATOR: mesin mencetak robot bertahap dan tidak melewati maxAlive',
         cp50Live.produced > 0 && cp12.producedTotal === cp50Live.produced

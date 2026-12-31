@@ -331,7 +331,7 @@ export function createTankBossIntro(deps) {
         if (cine || cutsceneDone) return false;
         cine = {
             phase: 'open', t: 0, dur: 0, from: null, to: null, shell: null, sFrom: null,
-            track: 0, caption: null, snap: true, hitY: 0, landed: false, smashed: false,
+            caption: null, snap: true, hitY: 0, landed: false, smashed: false,
             player: { x: camera.position.x, z: camera.position.z },   // tempat player berdiri (shot 1 & shot penutup)
         };
         releaseInputs();
@@ -412,9 +412,7 @@ export function createTankBossIntro(deps) {
     // Roda berputar + debu + guncangan selama tank bergerak dlm cutscene.
     // `heavy` (fase reveal) = debu jauh lebih rapat + guncangan berat.
     function cineTracksDust(dt, heavy) {
-        cine.track += dt * (heavy ? 13 : 8);
         tankMovingTick(tank);   // suara tank-moving ikut menyala selama drive sinematik (2026-07-19)
-        for (const w of tank.parts.wheels) w.rotation.x = cine.track;
         const n = heavy ? 3 : 1;
         for (let i = 0; i < n; i++) {
             if (Math.random() < 0.5) spawnGroundPuff(

@@ -256,7 +256,8 @@ export function borrowBloodSprite() {
 // `sfx` (2026-07-19, opsional): klip ledakan pengganti default grenade-explode —
 // roket Lv3 = rocket-explode, proyektil tank = tank-explosive-attack, tank mati
 // = tank-explode (diteruskan queueBoom atau pemanggil langsung).
-export function explodeAt(pos, radius, dmg, sfx) {
+// `size` hanya ukuran VISUAL; radius 0 = ledakan hiasan yang tak melukai siapa pun.
+export function explodeAt(pos, radius, dmg, sfx, size = 1) {
     const expMesh = new THREE.Mesh(
         GEO.explosion,
         new THREE.MeshBasicMaterial({ color: 0xff4500, transparent: true, opacity: 0.85 })
@@ -268,11 +269,11 @@ export function explodeAt(pos, radius, dmg, sfx) {
     const gy = sceneGroundY(pos.x, pos.z, pos.y);
     const flash = explosionLights[nextExplosionLight++ % explosionLights.length];
     flash.position.set(pos.x, gy + 14, pos.z);
-    flash.intensity = 7;
+    flash.intensity = 7 * size;
     const rich = particlesReady();
     expMesh.visible = !rich;
-    if (rich) fxExplosion(pos.x, Math.max(pos.y, gy + 3), pos.z, 1, gy);
-    explosions.push({ mesh: expMesh, light: flash, life: 1, scale: 40 });   // life 0..1
+    if (rich) fxExplosion(pos.x, Math.max(pos.y, gy + 3), pos.z, size, gy);
+    explosions.push({ mesh: expMesh, light: flash, lit: 7 * size, life: 1, scale: 40 * size });   // life 0..1
     // Inti putih menyilaukan (ditangkap bloom) + gelombang kejut cincin di tanah
     const core = new THREE.Mesh(GEO.explosion, new THREE.MeshBasicMaterial({
         color: 0xfff2c0, transparent: true, opacity: 0.95, toneMapped: false
@@ -280,7 +281,7 @@ export function explodeAt(pos, radius, dmg, sfx) {
     core.position.copy(pos);
     core.visible = !rich;
     scene.add(core);
-    explosions.push({ mesh: core, life: 1, scale: 20 });
+    explosions.push({ mesh: core, life: 1, scale: 20 * size });
     const shock = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({
         color: 0xffa040, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
@@ -289,7 +290,7 @@ export function explodeAt(pos, radius, dmg, sfx) {
     shock.rotation.x = -Math.PI / 2;
     shock.position.set(pos.x, gy + 0.8, pos.z);
     scene.add(shock);
-    explosions.push({ mesh: shock, life: 1, scale: 95 });
+    explosions.push({ mesh: shock, life: 1, scale: 95 * size });
     playSFX(sfx || sfxExplode, 0.7, pos);
 
     const R = radius != null ? radius : CFG.grenade.killRadius + 3.5;
@@ -412,7 +413,7 @@ export function updateExplosions(dt) {
         const s = e.scale * (1 - e.life * 0.5);
         e.mesh.scale.setScalar(Math.max(0.1, s));
         e.mesh.material.opacity = Math.max(0, e.life * 0.85);
-        if (e.light) e.light.intensity = Math.max(0, e.life) * 7;
+        if (e.light) e.light.intensity = Math.max(0, e.life) * (e.lit || 7);
         if (e.life <= 0) {
             e.mesh.material.dispose();
             scene.remove(e.mesh);

@@ -320,7 +320,7 @@ export function updateStageOccluders(key, dt) {
     sweepEntity(s, px, py, pz, G, need, stamp);
     testDynamic(s, px, py, pz, G, need);
     for (const z of robots) {
-        if (!z.mesh) continue;
+        if (!z.mesh || z.machineBirth) continue;   // yang masih di dalam mesin memang tertutup
         const rx = z.mesh.position.x, rz = z.mesh.position.z;
         if (Math.abs(rx - px) > range || Math.abs(rz - pz) > range) continue;
         // Robot besar butuh penutup lebih tinggi: ambangnya ikut skalanya.

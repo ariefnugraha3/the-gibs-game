@@ -40,7 +40,7 @@ import { stage7Scene } from '../stage7/index.js';
 import {
     phase, setPhase, complete, setComplete, cine, setCine, cineCam, cleanupCine,
     queueDialogue, dialogueIdle, dialogueCurrentLine, dialogueCharCount,
-    spawnEncounter, clearStageRobots, resetDialogue, setDialogueHook,
+    spawnEncounter, spawnFromMachine, stepMachineExits, clearStageRobots, resetDialogue, setDialogueHook,
     machineBulletHit, machineBulletHits, machineWreckFx,
 } from './runtime.js';
 import {
@@ -188,6 +188,7 @@ function destroyMachine(m) {
 
 function updateMachines(dt) {
     const C = C6();
+    stepMachineExits(dt);
     machineBulletHits(hqMachines(), C.machineHitRadius);
     // `hp` baru berarti setelah rangkanya diturunkan (beginLockdown mengisinya).
     for (const m of hqMachines()) if (m.alive && m.hp <= 0) destroyMachine(m);
@@ -202,7 +203,7 @@ function updateMachines(dt) {
     const n = Math.max(1, (C.machineWaveCount | 0) || 2);
     for (const m of hqMachines()) {
         if (!m.alive || !m.active) continue;
-        for (let k = 0; k < n; k++) spawnEncounter([m.hatch], 'purge', { C: 1 }, true);
+        spawnFromMachine(m, 'purge', { C: 1 }, n);
     }
 }
 
@@ -421,7 +422,7 @@ export const hqScene = {
         hqResolve(g.mesh.position, 2, 0);
     },
     robotAI(z, dt, step) {
-        if ((z.encounter === 'office' && !officeAwake) || asciiOn()) {
+        if (z.machineBirth || (z.encounter === 'office' && !officeAwake) || asciiOn()) {
             z.state = 'idle'; z.moving = false; z.aiming = false; return {};
         }
         return campaignRobotAI(z, dt, step, {

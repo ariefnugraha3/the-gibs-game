@@ -758,7 +758,6 @@ export function resetWorldVisual() {
     if (stationSpawnMachine) {
         stationSpawnMachine.group.visible = true;
         resetSpawnMachine(stationSpawnMachine, false);
-        stationSpawnMachine.hatchFrame.scale.setScalar(1);
     }
     resetStageOccluders(S5_OCC);
 }

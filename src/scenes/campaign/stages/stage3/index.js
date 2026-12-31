@@ -70,6 +70,7 @@ import {
     buildSpawnMachineMesh, resetSpawnMachine, updateSpawnMachine,
     wreckSpawnMachine, spawnMachineHp, spawnMachineWreckFx,
 } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit, EXIT_SEC } from '../../../../entities/machineBirth.js';
 import { PAL } from '../../../../world/palette.js';
 import {
     showStageMsg, showPickup, showStageRadioDialogue, hideStageRadioDialogue,
@@ -339,7 +340,7 @@ let s3ExitSign = null, s3ExitLight = null, s3ExitDoor = null, s3ExitOpen = false
 let s3Queue = [];    // [{cell, cls}] menunggu giliran spawn
 let s3QueueT = 0;    // hitung mundur ke pelepasan berikutnya
 let s3Rising = [];   // [{z, t, base}] robot yang sedang animasi tumbuh
-export const s3SpawnDbg = () => ({ queued: s3Queue.length, rising: s3Rising.length });
+export const s3SpawnDbg = () => ({ queued: s3Queue.length, rising: s3Rising.length + s3Exits.length });
 export const s3OcclusionDebug = () => occlusionDebug(S3_OCC);
 export const s3Debug = () => ({
     occluders: occlusionDebug(S3_OCC),
@@ -864,6 +865,8 @@ function randClass3() {
     return r < wC ? 'C' : r < wC + wB ? 'B' : 'A';
 }
 function s3SpawnChaser(cell, cls) {
+    const m = s3Machines.find(q => q.spawn === cell);
+    if (m) return s3SpawnFromMachine(m, cls);
     const p = s3Cell(cell.c, cell.r);
     _v3.set(p.x + rand(-5, 5), 0, p.z + rand(-5, 5));
     resolve(_v3, 4, 0);
@@ -880,6 +883,16 @@ function s3SpawnChaser(cell, cls) {
     spawnBloodBurst(_v3.x, 7, _v3.z, 0, 0, 5, 0.7, 6.283, PAL.tech);
 }
 
+// Robot pabrik lari keluar lewat pintu mesinnya, lalu langsung mengejar.
+let s3Exits = [];
+function s3SpawnFromMachine(m, cls) {
+    const side = rand(-6, 6), fx = Math.sin(m.baseYaw), fz = Math.cos(m.baseYaw);
+    _v3.set(m.cx + fx * 27 + fz * side, 0, m.cz + fz * 27 - fx * side);
+    spawnCampaignRobot(m.cx, m.cz, 3, cls);
+    s3Exits.push(beginMachineExit(robots[robots.length - 1], m.rig,
+        { x: m.cx, z: m.cz, y: 0, yaw: m.baseYaw }, { x: _v3.x, z: _v3.z }, EXIT_SEC));
+}
+
 const RISE_MIN = 0.12;   // skala awal saat robot mulai "tercetak"
 
 // Lepas antrean spawn (satu robot tiap spawnGapSec) + majukan animasi tumbuh.
@@ -894,6 +907,8 @@ function s3TickSpawns(dt) {
             s3QueueT += S.spawnGapSec;
         }
     }
+    for (let i = s3Exits.length - 1; i >= 0; i--)
+        if (stepMachineExit(s3Exits[i], dt) !== 'run') s3Exits.splice(i, 1);
     for (let i = s3Rising.length - 1; i >= 0; i--) {
         const r = s3Rising[i];
         // Robot keburu mati saat masih tumbuh: kembalikan skala penuh supaya
@@ -1238,7 +1253,7 @@ export const stage3Scene = {
         // RESET destructibles
         s3Phase = 'door';
         s3SpawnT = 0;
-        s3Queue = []; s3QueueT = 0; s3Rising = [];   // antrean & animasi spawn bersih
+        s3Queue = []; s3QueueT = 0; s3Rising = []; s3Exits = [];   // antrean & animasi spawn bersih
         // PINTU BLAST: tertutup lagi, rambu MERAH (tak lagi punya HP — dibuka
         // oleh 5 terminal hack, bukan ditembak).
         s3DoorOpen = false; s3DoorK = 0;
@@ -1444,6 +1459,7 @@ export const stage3Scene = {
     },
 
     robotAI(z, dt, step) {
+        if (z.machineBirth) { z.state = 'idle'; z.moving = false; z.aiming = false; return {}; }
         return campaignRobotAI(z, dt, step, {
             walkable: stage3Walk, resolve, nav: s3Nav,
             los: (x1, z1, x2, z2) => s3LOS(x1, z1, x2, z2)

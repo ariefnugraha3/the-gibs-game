@@ -41,7 +41,7 @@ import { setActiveStageLights } from '../../../../world/lighting.js';
 import { setActiveCampaignWorldRoots } from '../../utility/campaignWorldRegistry.js';
 import {
     phase, setPhase, cine, setCine, cineCam, cleanupCine, enterSub,
-    queueDialogue, dialogueIdle, dialogueCurrentLine, clearDialogueQueue, countEncounter, spawnEncounter,
+    queueDialogue, dialogueIdle, dialogueCurrentLine, clearDialogueQueue, countEncounter, spawnEncounter, spawnFromMachine, stepMachineExits,
     machineBulletHits, machineWreckFx,
 } from './runtime.js';
 import {
@@ -256,6 +256,7 @@ function destroyMachine(m) {
 
 function updateMachines(dt) {
     const C = C6();
+    stepMachineExits(dt);
     const list = stage6Machines();
     machineBulletHits(list, C.machineHitRadius);
     for (const m of list) if (m.alive && m.hp <= 0) destroyMachine(m);
@@ -270,7 +271,7 @@ function updateMachines(dt) {
     const n = Math.max(1, (C.machineWaveCount | 0) || 2);
     for (const m of list) {
         if (!m.alive || !m.active) continue;
-        for (let k = 0; k < n; k++) spawnEncounter([m.hatch], 'factory', { C: 1 }, true);
+        spawnFromMachine(m, 'factory', { C: 1 }, n);
     }
 }
 
@@ -414,7 +415,7 @@ export const arrivalScene = {
         resolve(g.mesh.position, 2, 0);
     },
     robotAI(z, dt, step) {
-        if (z.encounter === 'hall' && !hallAwake) {
+        if (z.machineBirth || z.encounter === 'hall' && !hallAwake) {
             z.state = 'idle'; z.moving = false; z.aiming = false; return {};
         }
         return campaignRobotAI(z, dt, step, {

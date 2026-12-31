@@ -54,39 +54,7 @@
          Pelatnya satu SVG diam di lapisan sendiri; angka dan bar hidup di atasnya.
          Stage 10 (profil pesawat) menyembunyikan pelat dan memakai dua sudut bawah. -->
     <div id="hudDeck">
-        <svg id="deckPlate" viewBox="-20 -20 1080 128" aria-hidden="true">
-            <defs>
-                <linearGradient id="dkS" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#c3c9cc"/><stop offset=".12" stop-color="#9ca4a8"/><stop offset=".5" stop-color="#7a8287"/>
-                    <stop offset=".82" stop-color="#959da1"/><stop offset="1" stop-color="#5b6368"/>
-                </linearGradient>
-                <linearGradient id="dkC" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#eef1f2"/><stop offset=".1" stop-color="#b9c0c4"/><stop offset=".45" stop-color="#8d959a"/>
-                    <stop offset=".8" stop-color="#a5adb1"/><stop offset="1" stop-color="#697176"/>
-                </linearGradient>
-                <linearGradient id="dkE" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#c6ccd0"/><stop offset="1" stop-color="#4a5257"/>
-                </linearGradient>
-                <linearGradient id="dkL"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity=".6"/></linearGradient>
-                <pattern id="dkB" width="512" height="128" patternUnits="userSpaceOnUse"><image href="assets/images/hud/steel.png" width="512" height="128"/></pattern>
-                <g id="dkW"><circle r="6.4" fill="#22282b"/><circle r="5.3" fill="#b4bbbf"/><path d="M-5.3 0A5.3 5.3 0 0 1 5.3 0" fill="#dde1e3"/>
-                    <path d="M0-3 2.6-1.5V1.5L0 3-2.6 1.5V-1.5Z" fill="#14181a"/></g>
-            </defs>
-            <path d="M0 108 30 34H1010L1040 108Z" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="13" stroke-linejoin="round"/>
-            <path d="M354 108V26L374 4H666L686 26V108" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="13" stroke-linejoin="round"/>
-            <path d="M0 108 30 34H1010L1040 108Z" fill="#0d1011" stroke="#0d1011" stroke-width="4" stroke-linejoin="round"/>
-            <path id="dkP" d="M2 108 31 35H1009L1038 108Z" fill="url(#dkS)"/>
-            <path d="M2 108 31 35H1009L1038 108Z" fill="url(#dkB)"/>
-            <path d="M3 108 31.7 35.8H1008.3L1037 108" fill="none" stroke="url(#dkE)" stroke-width="1.7"/>
-            <path d="M13 108 37 42H1003L1027 108" fill="none" stroke="#1c2124" stroke-opacity=".8" stroke-width="1.3"/>
-            <path d="M14.4 108 38 43.3H1002L1025.6 108" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="1"/>
-            <path d="M334 35H354V108H334Z" fill="url(#dkL)"/><path d="M706 35H686V108H706Z" fill="url(#dkL)" transform="matrix(-1 0 0 1 1392 0)"/>
-            <path d="M354 108V26L374 4H666L686 26V108Z" fill="#0d1011" stroke="#0d1011" stroke-width="3" stroke-linejoin="round"/>
-            <path d="M355 108V26.5L374.5 5H665.5L685 26.5V108Z" fill="url(#dkC)"/>
-            <path d="M355 108V26.5L374.5 5H665.5L685 26.5V108Z" fill="url(#dkB)"/>
-            <path d="M355.9 108V26.8L374.9 5.9H665.100L684.100 26.8V108" fill="none" stroke="url(#dkE)" stroke-width="1.7"/>
-            <use href="#dkW" x="24" y="94"/><use href="#dkW" x="1016" y="94"/>
-        </svg>
+        <div id="deckPlate" aria-hidden="true"></div>
         <div id="barsHud">
             <div id="vitals">
                 <div class="barRow" id="armorRow" style="display:none">

@@ -47,6 +47,7 @@ import {
     buildSpawnMachineMesh, resetSpawnMachine, updateSpawnMachine,
     wreckSpawnMachine, spawnMachineHp, spawnMachineDebug, spawnMachineWreckFx,
 } from '../../../../entities/spawnMachine.js';
+import { beginMachineExit, stepMachineExit } from '../../../../entities/machineBirth.js';
 import { disposeRobot, killRobot } from '../../../../entities/robots.js';
 import { spawnCampaignRobot } from '../../utility/common.js';
 import {
@@ -292,10 +293,6 @@ function productionClass(seed) {
     const roll = hash(seed, 7) * total;
     return roll < c ? 'C' : (roll < c + b ? 'B' : 'A');
 }
-function hatchPoint(m) {
-    return { x: m.x + Math.sin(m.yaw) * (MACHINE_HALF + 2),
-        z: m.z + Math.cos(m.yaw) * (MACHINE_HALF + 2) };
-}
 function birthTarget(m, slot) {
     const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
     const lateral = BIRTH_SLOT_LATERAL[slot % BIRTH_SLOT_LATERAL.length];
@@ -311,43 +308,16 @@ function spawnBlockadeRobot(cp, cls, x, z, born) {
     return bot;
 }
 function machineBirth(cp, m) {
-    const start = hatchPoint(m), target = birthTarget(m, m.spawned);
+    const target = birthTarget(m, m.spawned);
     const cls = productionClass(cp.index * 31 + m.spawned);
-    const bot = spawnBlockadeRobot(cp, cls, start.x, start.z, true);
-    const base = bot.scl || 1;
-    bot.state = 'idle'; bot.machineBirth = true; bot.moving = false; bot.aiming = false;
-    bot.mesh.scale.set(base * 0.06, base * 0.025, base * 0.06);
-    bot.mesh.rotation.y = m.yaw;
-    births.push({ bot, t: 0, base, start, target });
+    const bot = spawnBlockadeRobot(cp, cls, m.x, m.z, true);
+    births.push(beginMachineExit(bot, m.rig, m, target, cfg().production.birthSec));
     m.spawned++; cp.produced++; producedTotal++;
-    spawnGroundPuff(start.x, start.z, PAL.tech, 9, 1.1);
-    spawnBloodBurst(start.x, 9, start.z, -1, 0, 7, 0.85, 2.3, PAL.tech);
-    playSFX(sfxRobotSpawn, .6, start);
+    playSFX(sfxRobotSpawn, .6, m);
 }
 function updateBirths(dt) {
-    const sec = Math.max(0.1, cfg().production.birthSec);
-    for (let i = births.length - 1; i >= 0; i--) {
-        const b = births[i];
-        if (robots.indexOf(b.bot) < 0 || b.bot.hp <= 0) {
-            b.bot.mesh.scale.setScalar(b.base); b.bot.machineBirth = false;
-            births.splice(i, 1); continue;
-        }
-        b.t += dt;
-        const k = Math.min(1, b.t / sec), grow = Math.min(1, k / 0.62);
-        const g = grow * grow * (3 - 2 * grow);
-        const e = 1 - (1 - Math.min(1, Math.max(0, (k - 0.28) / 0.72))) ** 2;
-        b.bot.mesh.position.x = b.start.x + (b.target.x - b.start.x) * e;
-        b.bot.mesh.position.z = b.start.z + (b.target.z - b.start.z) * e;
-        b.bot.mesh.position.y = Math.sin(e * Math.PI) * 5;
-        b.bot.mesh.scale.set(b.base * (0.06 + g * 0.94), b.base * (0.025 + g * 0.975),
-            b.base * (0.06 + g * 0.94));
-        if (k < 1) continue;
-        b.bot.mesh.position.set(b.target.x, 0, b.target.z);
-        b.bot.mesh.scale.setScalar(b.base); b.bot.machineBirth = false;
-        b.bot.state = 'chasing'; b.bot.moving = false; b.bot.aiming = false;
-        spawnGroundPuff(b.target.x, b.target.z, PAL.techDim, 6, 0.7);
-        births.splice(i, 1);
-    }
+    for (let i = births.length - 1; i >= 0; i--)
+        if (stepMachineExit(births[i], dt) !== 'run') births.splice(i, 1);
 }
 
 // --- arming / clearing -------------------------------------------------------
@@ -409,7 +379,7 @@ function standDownBlockade(cp) {
         standDowns++;
     }
     for (let i = births.length - 1; i >= 0; i--)
-        if (robots.indexOf(births[i].bot) < 0) births.splice(i, 1);
+        if (robots.indexOf(births[i].z) < 0) births.splice(i, 1);
 }
 
 function collapseBlockade(cp, inView) {
@@ -428,7 +398,7 @@ function collapseBlockade(cp, inView) {
         n++;
     }
     for (let i = births.length - 1; i >= 0; i--)
-        if (robots.indexOf(births[i].bot) < 0) births.splice(i, 1);
+        if (robots.indexOf(births[i].z) < 0) births.splice(i, 1);
     return n;
 }
 
