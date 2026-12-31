@@ -9,7 +9,8 @@
 //      pulih. Tubuh player memakai dt yang SAMA, jadi keruntuhannya ikut lambat.
 //   2. DEATH CAM     — kamera MENDEKAT ke jasad (camZoom), meng-ORBIT halus, dan
 //      MEMIRING (dutch angle) — didorong ke renderer lewat setDeathCam.
-//   3. LAYAR         — overlay #deathFx (pandangan menutup berdarah) + warna
+//   3. LAYAR         — overlay #deathFx (pandangan menutup), kaca lensa berdarah lalu
+//      retak + garis jantung yang mendatar (core/endScreen.js) + warna
 //      dunia LURUH jadi nyaris monokrom (filter CSS di kanvas) + letterbox.
 //   4. AUDIO         — musik SURUT perlahan (duckMusic, bukan potong mendadak),
 //      "whump" bernada rendah saat ajal, dan hantaman tubuh ke lantai.
@@ -26,6 +27,7 @@ import { CFG } from './config.js';
 // Live binding + pola "dorong nilai masuk" (renderer TIDAK mengimpor modul ini).
 import { setDeathCam, resetDeathCam, addCamShake, renderer } from './renderer.js';
 import { setDeathFx, setDeathGrade, setCineBars } from './dom.js';
+import { bleedGlass, crackGlass, startPulse, stepPulse, resetGlass } from './endScreen.js';
 import { avatarDeathPhase } from '../entities/playerAvatar.js';
 import { spawnBloodBurst, spawnGroundPuff } from '../entities/effects.js';
 import { spawnBloodDecal } from '../entities/gore.js';
@@ -79,6 +81,7 @@ export function startDeathCine(x, y, z, dx, dz) {
     if (barsOwned) setCineBars(true);
     // "Whump" bernada rendah = dunia seakan jatuh ke dalam sumur, lalu erangan terakhir.
     playSFX(sfxDeathHit); playSFX(sfxDeathVoice);
+    bleedGlass(); startPulse();   // darah memercik ke kaca lensa, garis jantung mulai berjalan
     // Semburan darah pertama + genangan di titik jatuh (searah roboh).
     spawnBloodBurst(x, y + 8, z, dirX, dirZ, 14, 1.1, 2.4, BLOOD());
     spawnBloodDecal(x, z, 5, POOL_TONE);
@@ -100,6 +103,8 @@ export function updateDeathCine(dtReal) {
     const close = 0.92 * smoothstep((t - CLOSE_DELAY) / CLOSE_SEC);
     setDeathFx(Math.max(punch, close));
     setDeathGrade(smoothstep(t / GRADE_SEC), renderer && renderer.domElement);
+
+    stepPulse(t / Math.max(1, CFG.player.deathDelaySec || 4));
 
     // --- Musik surut (volume elemen; slider Settings tak tersentuh)
     duckMusic(1 - smoothstep(t / DUCK_SEC));
@@ -133,6 +138,7 @@ function groundImpact() {
     spawnBloodDecal(px + dirX * 9.5, pz + dirZ * 9.5, 4.5, POOL_TONE);
     addCamShake(D.camShake != null ? D.camShake : 7);
     playSFX(sfxBodyFall);
+    crackGlass();   // kaca lensa pecah bersamaan dengan badan menghantam lantai
     poolT = 1.2;   // genangan meluas 1,2 dtk kemudian
 }
 
@@ -150,6 +156,7 @@ export function resetDeathCine() {
     endDeathCine();
     t = 0; poolT = -1; lastPhase = 'none';
     resetDeathCam();
+    resetGlass();
     setDeathFx(0);
     setDeathGrade(0, renderer && renderer.domElement);
 }

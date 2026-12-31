@@ -171,11 +171,12 @@ The root pivot is still the FEET, so "hips drop" can only be expressed by loweri
 
 - **Slow motion** is the only global time scale: `deathTimeScale()` ramps 1 → `CFG.player.death.slowMoScale` over 0.12 s, holds `slowMoHoldSec`, then eases back over 0.8 s. `main.animate` computes `dt = dtReal × deathTimeScale()`; the world AND the collapsing body share it, so the whole thing slows together. It returns exactly 1 when idle — normal frames are byte-identical to before.
 - **Death cam**: pushed into the renderer via `setDeathCam(zoomMul, orbitRad, tiltRad)` — renderer.js does NOT import deathCine (same "inject the value" pattern as `setQualityLightRef`, keeping renderer CFG-free). `followViewCam` rotates `CAM_OFF`'s azimuth by `orbit`, scales the whole offset by `zoom` (closer to the corpse, max `CFG.player.death.camZoom`), and applies a **dutch tilt** with `viewCam.rotateZ` after `lookAt`. All three are neutral at 1/0/0 = the old math exactly.
-- **Screen**: `#deathFx` (a radial blood-red vignette, z 8 — above `#damage`, below `#gameOver`) gets a per-frame opacity of `max(punch, close)` — a fast red PUNCH decaying at τ=0.10 s, then a slow closing-in to 0.92. No CSS transition, because JS owns the curve. The canvas itself is graded toward monochrome with a CSS `filter` (`setDeathGrade`: saturate 1→0.14, brightness →0.66) — the canvas only, so the GAME OVER text stays crisp. Letterbox bars slide in via `setCineBars`, but **only if a cutscene isn't already using them** (`barsOwned`).
+- **Lens (2026-12-31):** `bleedGlass()` splashes blood on `#deathGlass` at the fatal blow, `crackGlass()` cracks it in `groundImpact()`, and `stepPulse(k)` draws the heart line on `#deathPulse` (three slowing beats with a heart sound, then a flat line and tone). All live in `core/endScreen.js`; `resetGlass()` clears them.
+- **Screen**: `#deathFx` (a near-black radial vignette with a hint of dried blood, z 8 — above `#damage`, below `#gameOver`) gets a per-frame opacity of `max(punch, close)` — a fast PUNCH decaying at τ=0.10 s, then a slow closing-in to 0.92. No CSS transition, because JS owns the curve. The canvas itself is graded toward monochrome with a CSS `filter` (`setDeathGrade`: saturate 1→0.14, brightness →0.66) — the canvas only, so the GAME OVER text stays crisp. Letterbox bars slide in via `setCineBars`, but **only if a cutscene isn't already using them** (`barsOwned`).
 - **Audio**: `duckMusic(k)` (sfx.js) fades the battle track over 1.6 s so the music SINKS instead of being cut. It writes the element's `.volume` directly without touching the Settings slider; `playTrack`/`stopMusic` restore `musicVol`, so no duck ever leaks into the next run. A pitched-down (`playbackRate` 0.4) `sfxExplode` gives the "world drops out" whump at the moment of death.
 - **FX cues follow the BODY's phase, not a timestamp**: the director polls `avatarDeathPhase()` and fires `groundImpact()` on the transition into `settle` — dust puffs under the corpse, a wide low blood spray, pool decals at torso and head, `addCamShake(CFG.player.death.camShake)`, a pitched-down thud + a gear "crack". A wider pool spreads 1.2 s later.
 
-**Two-step teardown, deliberately:** `gameOver()` calls `endDeathCine()`, which stops the clock, releases slow motion and retracts the letterbox but **freezes the framing** (camera still close/tilted, world still desaturated, vignette still closed) — the corpse stays composed behind the panel. Resetting the camera here would make it visibly snap back through the only-80%-opaque GAME OVER overlay. `resetGame()` calls `resetDeathCine()`, which restores everything. `endDeathCine` is safe on the WIN path (it was never active).
+**Two-step teardown, deliberately:** `gameOver()` calls `endDeathCine()`, which stops the clock, releases slow motion and retracts the letterbox but **freezes the framing** (camera still close/tilted, world still desaturated, vignette still closed) — the corpse stays composed behind the panel. Resetting the camera here would make it visibly snap back through the open middle of the GAME OVER screen. `resetGame()` calls `resetDeathCine()`, which restores everything. `endDeathCine` is safe on the WIN path (it was never active).
 
 Tuning lives in `CFG.player.death` (`slowMoScale`, `slowMoHoldSec`, `camZoom`, `camShake`) plus the existing `CFG.player.deathDelaySec` (4 s — the sequence needs ~2.1 s, leaving a held beat before the screen). Pose amplitudes and phase lengths stay in code per the project's "visual-only values stay in code" rule.
 
@@ -212,6 +213,23 @@ the tank-boss cutscene.
 - **Readable type (user request):** labels on metal are at least 16 px at `--hud` 1, always Gasalt Black (weight 700) with a 0.9 px stroke; button text 24 px, key caps 18 px, dialogue at least 17 px and bold. Do not add smaller text.
 - **Objective plate:** `drawObjective()` runs from the main loop next to the radar, so the text is right from the first frame of a stage; an empty plate is hidden.
 - **Cost:** no backdrop-filter, no per-frame filter except the low-health pulse; `put()` in `hud.js` skips a text write when nothing changed.
+
+### End screens
+
+**GAME OVER, STAGE N COMPLETE and CAMPAIGN COMPLETE (2026-12-31, user request).** `gameOver()` fills the text and calls `showEndScreen({ won, title, stage, counters })`; `main.animate` runs `updateEndScreen(dtReal)`. Layout and motion are in `css/end.css`.
+
+| Part | What it does |
+| --- | --- |
+| `#goSign` | steel sign on two chains; drops in, settles, then sways slightly. The title scales with its length (`--n`), so long titles fit |
+| title letters | one span each, lit from behind. `lose` marks one `.dead` and a few `.weak` |
+| `#goLamps` | twelve lamps, `done` / `now`; empty outside the campaign |
+| `#goDeck` | `.mg` deck: glass wells and the two buttons. Time and loot boxes appear only on `win` |
+| `#goFx` | one canvas with at most 130 particles: rising embers (`win`), falling ash and hook sparks (`lose`) |
+
+- **Win:** the camera closes in on the player through `setDeathCam`; `hideEndScreen()` gives it back.
+- **Lose:** the left chain slips at 1.36 s. The sign turns about its right hook, and the chain moves by `--hook` (hook distance in px) times the sine of that angle, so the two stay joined.
+- **Sizes:** 5 wells in a row, 2 columns below 820 px, a compact row below 520 px high. `prefers-reduced-motion` shows the final state.
+- **Cost:** 60 fps at 1366×768 in stages 10 and 12, 58 fps in Stage 8; five pictures, each under 200 KB.
 
 ### Steel modals
 
@@ -291,7 +309,7 @@ The tank-death animation and the following `tankOutro.preCutsceneDelaySec` pause
 
 **Game-over prompt (2026-07-15; continuation action added 2026-08-02):** the `#gameOver` screen shows two buttons (`#goButtons`, wired lazily by `wireGameOverButtons()` in game.js). Normal defeat/final screens use **RESTART STAGE** (survival label: "RESTART") → `resetGame(true)` and **EXIT TO MAIN MENU** → `location.reload()`. `resetGame(atCurrentStage)` — when `true` AND campaign, restarts from the **START of the stage currently being played** (`campaignJumpToStage(loadCampaignStage()||1)`); when `false` (pause-menu "RESTART GAME") it keeps the old `restartScene()` policy. `gameOver(...,{onContinue,continueLabel})` changes only the primary action: `activateGameOverPrimary()` hides the overlay, clears the game-over flag and runs the continuation without resetting money/loadout/checkpoint. The shared Campaign transition uses this for every Stage 1–6 green finish → Field Shop handoff. Both the primary button and Space route through this same function.
 
-**Campaign finish summary (2026-08-02, user request):** every green Campaign finish overlay adds two instrument-style cells below kills/accuracy: `TOTAL TIME` (`MM:SS`, or `H:MM:SS`) and `LOOT BOXES DESTROYED`. `setScene()` starts a fresh counter only for an exact gameplay id `campaign-N`; Field Shop and modal hack/repair therefore preserve the current stage values, while entering/restarting the next stage resets both. Time advances from unscaled `dtReal` during gameplay, cutscenes, ICE BREACH and FIELD REPAIR, so hit-stop/death slow motion cannot distort it; actual pause menus, loading blockers and Field Shop time are excluded. Every successful `breakCrate()` increments once after removing the crate from its array, covering bullet, melee and blast without double counting. Red GAME OVER overlays hide `#goStageStats`.
+**Campaign finish summary (2026-08-02, user request):** every Campaign finish screen adds two wells before kills/accuracy: `TOTAL TIME` (`MM:SS`, or `H:MM:SS`) and `LOOT BOXES DESTROYED`. `setScene()` starts a fresh counter only for an exact gameplay id `campaign-N`; Field Shop and modal hack/repair therefore preserve the current stage values, while entering/restarting the next stage resets both. Time advances from unscaled `dtReal` during gameplay, cutscenes, ICE BREACH and FIELD REPAIR, so hit-stop/death slow motion cannot distort it; actual pause menus, loading blockers and Field Shop time are excluded. Every successful `breakCrate()` increments once after removing the crate from its array, covering bullet, melee and blast without double counting. GAME OVER screens hide `#goStageStats`.
 
 ## Input safety, pause menu, cheat console
 

@@ -1,0 +1,297 @@
+/* ============ LAYAR AKHIR: papan baja bergantung rantai + dek laporan.
+   Menang = papan lurus, hurufnya (dilubangi di baja) menyala hangat dari belakang,
+   lampu kemajuan stage menyala satu per satu. Kalah = rantai kiri selip, papan
+   miring, lampunya merah tersendat; di belakangnya kaca lensa retak berdarah.
+   Data & urutan waktu: core/endScreen.js. Gambar: tools/endArt.js. ============ */
+
+/* ---------- sekuens kematian ---------- */
+#deathFx {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(ellipse at 50% 50%, rgba(20, 5, 4, 0) 20%, rgba(20, 5, 4, 0.42) 46%, rgba(9, 3, 3, 0.84) 76%, rgba(2, 1, 1, 0.98) 100%);
+}
+#deathGlass { position: absolute; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
+#deathGlass i { position: absolute; inset: 0; opacity: 0; background-size: 100% 100%; }
+#deathGlass .blood { background-image: url('../assets/images/hud/blood.webp'); }
+#deathGlass .crack { background-image: url('../assets/images/hud/crack.webp'); background-size: cover; background-position: 50% 40%; }
+#deathGlass.blood .blood { opacity: 0.94; animation: lensHit 0.2s cubic-bezier(0.1, 0.8, 0.3, 1); }
+#deathGlass.crack .crack { opacity: 0.8; animation: lensHit 0.12s cubic-bezier(0.1, 0.8, 0.3, 1); }
+@keyframes lensHit { from { opacity: 0; transform: scale(1.12); } }
+#deathPulse {
+    position: absolute;
+    left: 0;
+    bottom: 15vh;
+    width: 100%;
+    height: 150px;
+    z-index: 9;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 90%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 12%, #000 90%, transparent);
+}
+#deathPulse.on { opacity: 1; }
+body.dying #stageRadioDialogue, body.dying #introDialogue, body.dying #stageMsg { opacity: 0 !important; }
+body.ended #cineTop, body.ended #cineBot { z-index: 9; }   /* pita hitam meluncur pergi di belakang papan */
+body.ended #hudDeck, body.ended #scoreBox, body.ended #radar, body.ended #waveText, body.ended #bossHud,
+body.ended #pickupFeed, body.ended #aimCursor, body.ended #hitDir, body.ended #medkitBar, body.ended #stageMsg,
+body.ended #stageRadioDialogue, body.ended #introDialogue, body.ended #cineCaption, body.ended #cutsceneSkip { visibility: hidden !important; }
+
+/* ---------- panggung ---------- */
+#gameOver {
+    --amber: #ffb547;
+    --hot: #ffe7b8;
+    --glow: 255, 158, 46;
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: none;
+    overflow: hidden;
+    color: var(--read);
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+    cursor: default;
+    animation: endIn 0.6s ease-out;
+    background:
+        radial-gradient(ellipse 60% 52% at 50% 0, rgba(255, 170, 66, 0.26), transparent),
+        radial-gradient(ellipse 74% 66% at 50% 48%, transparent 34%, rgba(7, 8, 9, 0.6) 78%, rgba(4, 5, 6, 0.9));
+}
+#gameOver[data-kind="lose"] {
+    --hot: #ff5c3c;
+    --glow: 255, 40, 14;
+    background:
+        radial-gradient(ellipse 54% 44% at 50% 0, rgba(190, 26, 8, 0.2), transparent),
+        radial-gradient(ellipse 70% 62% at 50% 50%, transparent 30%, rgba(4, 3, 3, 0.55) 78%, rgba(2, 1, 1, 0.86));
+}
+@keyframes endIn { from { opacity: 0; } }
+#goFx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+
+/* ---------- papan ---------- */
+#goSign {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    z-index: 2;
+    width: max-content;
+    max-width: 96vw;
+    padding-top: clamp(34px, 7.4vh, 84px);
+    translate: -50% 0;
+    transform-origin: 50% -140px;
+    animation: signDrop 0.9s cubic-bezier(0.5, 0, 0.8, 0.6) both, signSway 7s 1.2s ease-in-out infinite;
+}
+.goChain {
+    position: absolute;
+    bottom: calc(100% - clamp(34px, 7.4vh, 84px) - 16px);
+    width: 30px;
+    height: 640px;
+    margin: 0 -15px;
+    background: url('../assets/images/hud/chain.webp') 50% 100% / 30px 65.3px repeat-y;
+    filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.6));
+}
+.goChain.l { left: 13%; }
+.goChain.r { right: 13%; }
+.goPlate {
+    position: relative;
+    box-sizing: border-box;
+    min-width: min(620px, 96vw);
+    padding: clamp(20px, 3.2vh, 32px) clamp(44px, 6vw, 84px) clamp(20px, 3vh, 30px);
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/sign.webp') 120 fill / 76px / 17px stretch;
+    transform-origin: 87% 8px;
+    text-align: center;
+}
+#gameOverTitle {
+    margin: 0;
+    font-size: min(88px, 10.8vh, calc((94vw - 130px) / (var(--n, 16) * 0.70)));
+    line-height: 1.08;
+    letter-spacing: 0.05em;
+    white-space: pre;
+    color: #0c0f11;
+    -webkit-text-stroke: 0.03em currentColor;
+}
+#gameOverTitle span { text-shadow: 0 2px 0 rgba(255, 255, 255, 0.55), 0 -1px 0 rgba(0, 0, 0, 0.8); animation: letterOn 0.7s calc(0.82s + var(--i, 0) * 0.035s) steps(1, end) both; }
+@keyframes letterOn {
+    0%, 14%, 40% { color: #0c0f11; text-shadow: 0 2px 0 rgba(255, 255, 255, 0.55), 0 -1px 0 rgba(0, 0, 0, 0.8); }
+    7%, 26%, 56%, 100% { color: var(--hot); text-shadow: 0 -2.5px 0 #1c1005, 0 2px 0 rgba(255, 255, 255, 0.5), 0 0 6px rgba(var(--glow), 1), 0 0 22px rgba(var(--glow), 0.95), 0 0 58px rgba(var(--glow), 0.8); }
+}
+/* pelat digelapkan supaya cahaya hurufnya yang menonjol */
+.goPlate::before { content: ''; position: absolute; inset: 3px; background: linear-gradient(180deg, rgba(17, 14, 11, 0.42), rgba(14, 11, 9, 0.62)); clip-path: polygon(24px 0, calc(100% - 24px) 0, 100% 24px, 100% calc(100% - 24px), calc(100% - 24px) 100%, 24px 100%, 0 calc(100% - 24px), 0 24px); }
+.goPlate > * { position: relative; }
+/* tumpahan cahaya huruf ke baja di sekitarnya */
+.goPlate::after {
+    content: '';
+    position: absolute;
+    inset: -60px -40px -110px;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 50% 50% at 50% 48%, rgba(var(--glow), 0.42), transparent);
+    animation: endIn 1.1s 1.2s ease-out both;
+}
+@keyframes signDrop {
+    0% { transform: translateY(-420px); }
+    46% { transform: translateY(16px); animation-timing-function: ease-out; }
+    64% { transform: translateY(-9px); animation-timing-function: ease-in-out; }
+    82% { transform: translateY(4px); }
+    100% { transform: none; }
+}
+@keyframes signSway { 0%, 100% { rotate: 0deg; } 25% { rotate: 0.22deg; } 75% { rotate: -0.22deg; } }
+
+/* lampu kemajuan 12 stage */
+#goLamps { display: flex; justify-content: center; gap: 12px; margin-top: clamp(10px, 1.8vh, 18px); }
+#goLamps span {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    font-size: 17px;
+    line-height: 34px;
+    letter-spacing: 0;
+    color: #c3ccd1;
+    -webkit-text-stroke: 0.7px currentColor;
+    background: radial-gradient(circle at 40% 30%, #39434a, #14191c 62%, #0a0d0f);
+    box-shadow: 0 0 0 2.5px #0a0c0d, 0 0 0 4px rgba(255, 255, 255, 0.28), inset 0 2px 3px rgba(255, 255, 255, 0.16);
+}
+#goLamps .done, #goLamps .now { color: #2a1602; background: radial-gradient(circle at 40% 30%, #ffe9bd, #ffb547 48%, #b96a12); animation: lampOff 0.01s calc(1.3s + var(--i) * 0.05s) backwards; }
+#goLamps .now { box-shadow: 0 0 0 2.5px #0a0c0d, 0 0 0 5px #ffd894, 0 0 22px 7px rgba(255, 170, 60, 0.85); animation: lampOff 0.01s calc(1.5s + var(--i) * 0.05s) backwards, lampPop 0.5s calc(1.5s + var(--i) * 0.05s) cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes lampOff { from { color: #c3ccd1; background: radial-gradient(circle at 40% 30%, #39434a, #14191c 62%, #0a0d0f); box-shadow: 0 0 0 2.5px #0a0c0d, 0 0 0 4px rgba(255, 255, 255, 0.28); } }
+@keyframes lampPop { from { scale: 1.7; } }
+
+/* kalah: rantai kiri selip, papan miring, cahaya merah tersendat */
+[data-kind="lose"] .goPlate { rotate: -4.6deg; animation: signSlip 1.5s 1.36s both; }
+[data-kind="lose"] .goPlate::before { background: linear-gradient(180deg, rgba(16, 9, 8, 0.5), rgba(14, 6, 5, 0.72)); }
+[data-kind="lose"] #gameOverTitle { font-size: min(112px, 13.4vh, calc((94vw - 130px) / (var(--n, 9) * 0.70))); }
+[data-kind="lose"] #goDeck::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 7, 7, 0.22), rgba(10, 7, 7, 0.42)); clip-path: polygon(24px 0, calc(100% - 24px) 0, 100% 24px, 100% calc(100% - 24px), calc(100% - 24px) 100%, 24px 100%, 0 calc(100% - 24px), 0 24px); }
+[data-kind="lose"] #goDeck > * { position: relative; }
+[data-kind="lose"] .goPlate::after { animation: endIn 1s 1.2s both, redPulse 5.3s 2.4s infinite; }
+[data-kind="lose"] .goChain.l { translate: 0 calc(var(--hook, 460px) * 0.0802); animation: chainSlip 1.5s 1.36s both; }
+[data-kind="lose"] #gameOverTitle .weak { animation: letterOn 0.7s calc(0.82s + var(--i, 0) * 0.035s) steps(1, end) both, letterWeak 4.7s calc(2.4s + var(--i) * 0.31s) steps(1, end) infinite; }
+[data-kind="lose"] #gameOverTitle .dead { animation: none; color: #0c0f11; }
+[data-kind="lose"] #goLamps .done { filter: saturate(0.5) brightness(0.62); }
+[data-kind="lose"] #goLamps .now { color: #2b0500; background: radial-gradient(circle at 40% 30%, #ffc4b2, #ff5a3a 48%, #8f1d0b); box-shadow: 0 0 0 2.5px #0a0c0d, 0 0 0 5px #ff9b82, 0 0 20px 6px rgba(255, 60, 26, 0.7); }
+@keyframes signSlip {
+    0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+    16% { rotate: -7.4deg; animation-timing-function: ease-out; }
+    34% { rotate: -2.9deg; animation-timing-function: ease-in-out; }
+    56% { rotate: -5.6deg; animation-timing-function: ease-in-out; }
+    78% { rotate: -4.1deg; animation-timing-function: ease-in-out; }
+    100% { rotate: -4.6deg; }
+}
+@keyframes chainSlip {
+    0% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+    16% { translate: 0 calc(var(--hook, 460px) * 0.1288); animation-timing-function: ease-out; }
+    34% { translate: 0 calc(var(--hook, 460px) * 0.0506); animation-timing-function: ease-in-out; }
+    56% { translate: 0 calc(var(--hook, 460px) * 0.0976); animation-timing-function: ease-in-out; }
+    78% { translate: 0 calc(var(--hook, 460px) * 0.0715); animation-timing-function: ease-in-out; }
+    100% { translate: 0 calc(var(--hook, 460px) * 0.0802); }
+}
+@keyframes letterWeak { 0%, 9%, 100% { opacity: 1; } 3% { opacity: 0.25; } 6% { opacity: 0.8; } 7.5% { opacity: 0.3; } }
+@keyframes redPulse { 0%, 7%, 100% { opacity: 1; } 3% { opacity: 0.35; } 5% { opacity: 0.9; } }
+
+/* ---------- dek laporan ---------- */
+#goDeck.mg {
+    position: absolute;
+    left: 50%;
+    bottom: max(20px, 2.8vh);
+    z-index: 2;
+    display: flex;
+    align-items: stretch;
+    gap: 28px;
+    width: min(1220px, 96vw);
+    margin: 0 0 0 calc(min(1220px, 96vw) / -2);
+    padding: 26px 62px 28px;
+    border-image: url('../assets/images/hud/desk.webp') 120 fill / 80px / 20px stretch;
+    animation: deckUp 0.65s 0.75s cubic-bezier(0.16, 0.9, 0.3, 1.08) both;
+}
+@keyframes deckUp { from { transform: translateY(130%); } }
+.goWells { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+[data-kind="lose"] .goWells { grid-template-columns: repeat(3, 1fr); }
+#goStageStats { display: none; grid-column: span 2; grid-template-columns: 1fr 1fr; gap: 14px; }
+.goWell { display: flex; flex-direction: column; min-width: 0; position: relative; }
+.goWell b {
+    display: flex;
+    align-items: flex-end;
+    min-height: 40px;
+    margin: 0 2px 8px;
+    font-size: 17px;
+    line-height: 20px;
+    letter-spacing: 0.03em;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.8px currentColor;
+}
+.goWell strong {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    min-height: 62px;
+    padding: 4px 14px;
+    font-size: clamp(26px, 2.7vw, 36px);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--read);
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.goWell.money strong { color: var(--amber); }
+.goWell.money em {
+    position: absolute;
+    right: 2px;
+    top: 0;
+    font-style: normal;
+    font-size: 16px;
+    line-height: 20px;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.6px currentColor;
+}
+#goButtons { flex: 0 0 292px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
+.mg #goRestart.mgBtn { flex: 1 1 auto; min-height: 64px; font-size: 25px; }
+.mg #goExit.mgBtn { min-height: 44px; padding: 6px 14px; font-size: 17px; }
+
+/* ---------- layar sempit ---------- */
+@media (max-width: 1100px) {
+    #goDeck.mg { gap: 20px; padding: 24px 56px 26px; border-image-width: 70px; }
+    #goButtons { flex-basis: 236px; }
+    .mg #goRestart.mgBtn { font-size: 21px; padding: 8px 12px; }
+    .goWells, #goStageStats { gap: 10px; }
+    .goWell strong { padding: 4px 10px; font-size: 25px; }
+    .goWell b { font-size: 16px; line-height: 18px; min-height: 36px; letter-spacing: 0; }
+}
+@media (max-width: 820px) {
+    #gameOverTitle, [data-kind="lose"] #gameOverTitle { font-size: min(72px, calc((94vw - 86px) / (var(--n, 16) * 0.70))); }
+    #goDeck.mg { flex-direction: column; gap: 16px; padding: 42px 32px 40px; border-image: url('../assets/images/hud/panel.webp') 150 fill / 70px / 14px stretch; }
+    #goButtons { flex: 0 0 auto; }
+    .goWells { grid-template-columns: 1fr 1fr; }
+    [data-kind="lose"] .goWells { grid-template-columns: 1fr 1fr; }
+    .goWell.money { grid-column: span 2; }
+    .goWell b { min-height: 20px; margin-bottom: 5px; }
+    #goStageStats .goWell b { min-height: 36px; }
+    .goWell strong { min-height: 44px; }
+    #goLamps { gap: 7px; }
+    #goLamps span { width: 21px; height: 21px; font-size: 0; box-shadow: 0 0 0 2px #0a0c0d, 0 0 0 3px rgba(255, 255, 255, 0.28); }
+    .goPlate { padding-left: 34px; padding-right: 34px; border-image-width: 56px; }
+}
+@media (max-height: 520px) {
+    #goSign { padding-top: 20px; }
+    .goChain { bottom: calc(100% - 34px); }
+    .goPlate { min-width: 0; padding: 14px 54px 14px; border-image-width: 48px; }
+    #goLamps { margin-top: 8px; gap: 8px; }
+    #goLamps span { width: 16px; height: 16px; font-size: 0; box-shadow: 0 0 0 2px #0a0c0d, 0 0 0 3px rgba(255, 255, 255, 0.28); }
+    #goDeck.mg { flex-direction: row; bottom: 8px; gap: 16px; padding: 14px 30px 16px; border-image: url('../assets/images/hud/desk.webp') 120 fill / 52px / 13px stretch; }
+    #goButtons { flex: 0 0 210px; gap: 9px; }
+    .goWells { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+    [data-kind="lose"] .goWells { grid-template-columns: repeat(3, 1fr); }
+    .goWell.money { grid-column: auto; }
+    .goWell b { min-height: 32px; font-size: 14px; line-height: 16px; }
+    .goWell.money em { font-size: 13px; line-height: 16px; }
+    .goWell strong { min-height: 40px; font-size: 20px; padding: 2px 8px; }
+    .mg #goRestart.mgBtn { min-height: 44px; font-size: 19px; }
+    .mg #goExit.mgBtn { min-height: 34px; font-size: 14px; padding: 4px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #gameOver, #gameOver *, #gameOver *::after, #deathGlass i { animation: none !important; }
+    #gameOverTitle span:not(.dead) { color: var(--hot); text-shadow: 0 -2.5px 0 #1c1005, 0 2px 0 rgba(255, 255, 255, 0.5), 0 0 6px rgba(var(--glow), 1), 0 0 22px rgba(var(--glow), 0.95), 0 0 58px rgba(var(--glow), 0.8); }
+}

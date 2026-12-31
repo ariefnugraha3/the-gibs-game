@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="css/hud.css">
     <link rel="stylesheet" href="css/minigame.css">
     <link rel="stylesheet" href="css/shop.css">
+    <link rel="stylesheet" href="css/end.css">
     <!-- Library Three.js CDN (global THREE — dipakai semua module di src/).
          SEMUANYA `defer` (2026-08-10): sebagai script klasik biasa mereka
          MEMBLOKIR render, jadi layar tetap kosong sampai ~1 MB CDN selesai
@@ -169,9 +170,11 @@
         <div id="prologueArt"></div>
     </div>
     <div id="damage"></div>
-    <!-- SEKUENS KEMATIAN (2026-07-26): pandangan MENUTUP berdarah — opasitas
+    <!-- SEKUENS KEMATIAN: pandangan MENUTUP, kaca retak berdarah, garis jantung — opasitas
          dikemudikan per frame oleh core/deathCine.js lewat dom.setDeathFx -->
     <div id="deathFx"></div>
+    <div id="deathGlass"><i class="blood"></i><i class="crack"></i></div>
+    <canvas id="deathPulse"></canvas>
     <div id="hitDir"></div>
     <div id="shopOverlay"></div>
     <!-- Overlay hack bersama: ICE BREACH untuk Stage 1/3 dan SIGNAL TRACE
@@ -450,18 +453,31 @@
         <div id="loadingText">Preparing…</div>
     </div>
 
+    <!-- LAYAR AKHIR (css/end.css + core/endScreen.js): papan baja bergantung rantai
+         (menyala = stage beres, miring dan sekarat = kalah) dan dek laporan. -->
     <div id="gameOver">
-        <h1 id="gameOverTitle" style="font-size: 70px; margin-bottom: 0;">GAME OVER</h1>
-        <p id="finalScore" style="font-size: 30px; margin: 6px 0;">Money: 0</p>
-        <p id="bestScore" style="font-size: 24px; color: #f1c40f; margin: 0 0 10px;">Best: 0</p>
-        <p id="goStats" style="font-size: 18px; color: #cfd8e3; margin: 0 0 18px;"></p>
-        <div id="goStageStats">
-            <span>TOTAL TIME <strong id="goTotalTime">00:00</strong></span>
-            <span>LOOT BOXES DESTROYED <strong id="goLootBoxes">0</strong></span>
+        <canvas id="goFx"></canvas>
+        <div id="goSign">
+            <i class="goChain l"></i><i class="goChain r"></i>
+            <div class="goPlate">
+                <h1 id="gameOverTitle">GAME OVER</h1>
+                <div id="goLamps"></div>
+            </div>
         </div>
-        <div id="goButtons">
-            <button id="goRestart" class="pauseBtn">RESTART STAGE</button>
-            <button id="goExit" class="pauseBtn">EXIT TO MAIN MENU</button>
+        <div id="goDeck" class="mg">
+            <div class="goWells">
+                <div id="goStageStats">
+                    <span class="goWell"><b>TOTAL TIME</b><strong id="goTotalTime">00:00</strong></span>
+                    <span class="goWell"><b>LOOT BOXES DESTROYED</b><strong id="goLootBoxes">0</strong></span>
+                </div>
+                <span class="goWell"><b>KILLS</b><strong id="goKills">0</strong></span>
+                <span class="goWell"><b>ACCURACY</b><strong id="goAccuracy">0%</strong></span>
+                <span class="goWell money"><b>MONEY</b><strong id="finalScore">0</strong><em id="bestScore">BEST 0</em></span>
+            </div>
+            <div id="goButtons">
+                <button id="goRestart" class="mgBtn hot">RESTART STAGE</button>
+                <button id="goExit" class="mgBtn">EXIT TO MAIN MENU</button>
+            </div>
         </div>
     </div>
 

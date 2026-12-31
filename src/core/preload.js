@@ -40,7 +40,7 @@ function nextPaint() {
 const panelArt = [];
 function fetchPanelArt() {
     if (panelArt.length || typeof Image === 'undefined') return;
-    for (const n of ['panel', 'wall', 'tile', 'wheel', 'flywheel', 'ring', 'plate', 'rust', 'bolt-a', 'bolt-b']) {
+    for (const n of ['panel', 'wall', 'tile', 'wheel', 'flywheel', 'ring', 'plate', 'rust', 'bolt-a', 'bolt-b', 'chain', 'sign', 'desk', 'blood', 'crack']) {
         const im = new Image();
         im.src = `assets/images/hud/${n}.webp`;
         im.decode?.().catch(() => {});

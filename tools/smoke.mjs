@@ -10354,7 +10354,7 @@ T('S7 STATIC/FIXED: flyover dan pool tidak bertambah atau bergeser saat outro',
 T('S7 COMPLETE: layar hijau tampil sebelum Field Shop dan checkpoint dipertahankan',
     stateMod.isGameOver && s7mod.stage7Debug().complete
     && dom4.gameOverTitle.innerText === 'STAGE 7 COMPLETE'
-    && dom4.gameOverScreen.style.background === 'rgba(0, 90, 30, 0.82)'
+    && dom4.gameOverScreen.dataset.kind === 'win'
     && save5Mod.loadCampaignStage() === 7);
 
 // --- 17a-quinquies. CAMPAIGN STAGE 8 — CISUMDAWU KILL ZONE (2026-08-02).
@@ -11976,7 +11976,7 @@ T('S8 BOS+BAREL: truk menetap yang masih hidup ikut dibersihkan saat kedatangan 
 T('S8 COMPLETE: arrival skip membersihkan pose/overlay/audio dan membuka finish hijau dengan checkpoint 8',
     s8ArrivalSkip === true && stateMod.isGameOver && s8mod.stage8Debug().complete
     && dom4.gameOverTitle.innerText === 'STAGE 8 COMPLETE'
-    && dom4.gameOverScreen.style.background === 'rgba(0, 90, 30, 0.82)'
+    && dom4.gameOverScreen.dataset.kind === 'win'
     && save5Mod.loadCampaignStage() === 8 && !stateMod.cinematicActive
     && !avMod.avatarVehicleDebug().active && dom4.stageRadioDialogueDebug() === null
     && dom4.cineFadeDebug()?.opacity === 0
@@ -12394,6 +12394,28 @@ stateMod.setGameOver(false);
 gameMod.gameOver(false);
 T('GAME OVER merah: ringkasan finish per-stage disembunyikan',
     dom4.goStageStats.style.display === 'none');
+// layar akhir baru: papan baja + dek laporan, bukan lembaran merah/hijau
+const endMod = await import(R('src/core/endScreen.js'));
+T('LAYAR AKHIR: kalah memakai papan mati (kind lose) dan tidak lagi mewarnai seluruh layar',
+    endMod.endScreenDebug().on && dom4.gameOverScreen.dataset.kind === 'lose'
+    && !dom4.gameOverScreen.style.background && dom4.goAccuracy.innerText.endsWith('%'));
+{
+    stateMod.stageStats.lootBoxesDestroyed = 9;
+    stateMod.setGameOver(false); gameMod.gameOver(true, 'STAGE 4 COMPLETE', { preserveCampaignSave: true });
+    const zoomFull = rendererMod.deathCamDebug().zoom;
+    endMod.updateEndScreen(0.02);
+    const started = dom4.goLootBoxes.innerText;
+    for (let i = 0; i < 260; i++) endMod.updateEndScreen(1 / 60);
+    T('LAYAR AKHIR: angka dihitung naik dari 0 lalu berhenti tepat di nilai akhirnya (' + started + ' -> ' + dom4.goLootBoxes.innerText + ')',
+        started === '0' && dom4.goLootBoxes.innerText === '9');
+    T('LAYAR AKHIR: kamera menang merapat ke pemain, dan kembali normal saat layar ditutup',
+        zoomFull === 1 && rendererMod.deathCamDebug().zoom < 0.6
+        && (endMod.hideEndScreen(), rendererMod.deathCamDebug().zoom === 1 && !endMod.endScreenDebug().on));
+    const css = fs.readFileSync(ROOT + '/css/end.css', 'utf8');
+    T('LAYAR AKHIR: semua gambar ada dan ringan (< 200 KB per berkas), tanpa backdrop-filter',
+        ['blood', 'crack', 'chain', 'sign', 'desk'].every(n => css.includes(n + '.webp')
+            && fs.statSync(ROOT + '/assets/images/hud/' + n + '.webp').size < 200 * 1024) && !/backdrop-filter\s*:/.test(css));
+}
 stateMod.setGameOver(false); stateMod.resetStageStats();
 setMode('survival');
 while (robots.length) { scene.remove(robots[0].mesh); robots.splice(0, 1); }
@@ -15501,7 +15523,7 @@ if (false) {
     T('S9 SELESAI: takeoff normal membuka finish hijau STAGE 9 COMPLETE + checkpoint 9',
         s9.stage9Debug().complete && s9.stage9Debug().transitionSent
         && stateMod.isGameOver && dom4.gameOverTitle.innerText === 'STAGE 9 COMPLETE'
-        && dom4.gameOverScreen.style.background === 'rgba(0, 90, 30, 0.82)'
+        && dom4.gameOverScreen.dataset.kind === 'win'
         && save5Mod.loadCampaignStage() === 9 && !stateMod.cinematicActive
         && dom4.stageRadioDialogueDebug() === null);
 
@@ -17580,7 +17602,7 @@ if (false) {
     T('S10 SELESAI: finish hijau STAGE 10 COMPLETE + checkpoint 10 + gateway sekali',
         s10f.stage10Debug().complete && s10f.stage10Debug().transitionCommitted
         && stateMod.isGameOver && dom4.gameOverTitle.innerText === 'STAGE 10 COMPLETE'
-        && dom4.gameOverScreen.style.background === 'rgba(0, 90, 30, 0.82)'
+        && dom4.gameOverScreen.dataset.kind === 'win'
         && save5Mod.loadCampaignStage() === 10
         && dom4.stageRadioDialogueDebug() === null
         && s10f.stage10Debug().scan.pool.active === 0);
@@ -21664,7 +21686,7 @@ if (false) {
     T('S11 SELESAI: finish hijau STAGE 11 COMPLETE membuka jalur ke Stage 12',
         s11rt.complete && d12.root.completionInvoked && stateMod.isGameOver
         && dom4.gameOverTitle.innerText === 'STAGE 11 COMPLETE'
-        && dom4.gameOverScreen.style.background === 'rgba(0, 90, 30, 0.82)'
+        && dom4.gameOverScreen.dataset.kind === 'win'
         && save5Mod.loadCampaignStage() === 11);
     // Mutasi: upload Stage 11 TIDAK BOLEH gagal seperti Stage 6, dan tak boleh
     // ada jalur yang menyelesaikan siaran selagi Warden masih hidup.

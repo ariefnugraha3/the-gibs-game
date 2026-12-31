@@ -17,6 +17,7 @@ import {
 } from './core/dom.js';
 import { setScene, activeScene } from './core/sceneManager.js';
 import { updateGame } from './core/game.js';
+import { updateEndScreen } from './core/endScreen.js';
 import { globalTimeScale } from './core/timeScale.js';
 import { updateUI, drawRadar, drawObjective } from './core/hud.js';
 import { initInput, updateTopdownAim } from './core/input.js';
@@ -338,6 +339,7 @@ function animate(now) {
     updateTopdownAim();
 
     updateGame(dt, step, T, dtReal);
+    updateEndScreen(dtReal);
 
     // Kamera top-down & avatar mengikuti posisi pivot TERBARU (pasca-gerak).
     // Jalan juga saat pause (pose beku konsisten, kontrak lama updateDecor).

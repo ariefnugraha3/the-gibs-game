@@ -15,7 +15,7 @@ import {
 import { scene } from './renderer.js';
 import { activeScene, setScene } from './sceneManager.js';
 import {
-    gameOverScreen, gameOverTitle, finalScoreEl, bestScoreEl,
+    gameOverTitle, finalScoreEl, bestScoreEl, goKills, goAccuracy,
     goStageStats, goTotalTime, goLootBoxes, hideBossHud,
 } from './dom.js';
 import { updateUI } from './hud.js';
@@ -35,6 +35,7 @@ import { clearCampaignSave, loadCampaignStage } from './saveGame.js';
 import { campaignJumpToStage } from '../scenes/campaign/utility/transition.js';
 import { stopMusic } from '../utils/sfx.js';
 import { startDeathCine, updateDeathCine, endDeathCine, resetDeathCine } from './deathCine.js';
+import { showEndScreen, hideEndScreen } from './endScreen.js';
 import { updateTimeScale, resetTimeScale } from './timeScale.js';
 
 // ===== Sekuens KEMATIAN player (2026-07-12; DIDRAMATISASI 2026-07-26): HP habis
@@ -165,21 +166,24 @@ export function gameOver(won, title, opts = {}) {
     if (won && !opts.preserveCampaignSave) clearCampaignSave();
     if (score > highScore) setHighScore(score);
     // Campaign selesai = menang; selain itu (HP habis) = kalah.
-    gameOverTitle.innerText = title || (won ? 'MISSION COMPLETE' : 'GAME OVER');
-    gameOverScreen.style.background = won ? 'rgba(0, 90, 30, 0.82)' : 'rgba(150, 0, 0, 0.8)';
-    finalScoreEl.innerText = `Money: ${score}`;
-    bestScoreEl.innerText = `Best: ${highScore}`;
+    const heading = title || (won ? 'MISSION COMPLETE' : 'GAME OVER');
+    gameOverTitle.innerText = heading;
+    const money = n => Math.round(n).toLocaleString('en-US'), whole = n => String(Math.round(n));
+    finalScoreEl.innerText = money(score);
+    bestScoreEl.innerText = `BEST ${money(highScore)}`;
     // Statistik run (IMPROVEMENT-PLAN #10): akurasi dihitung per peluru
     const acc = stats.shots > 0 ? Math.round(stats.hits / stats.shots * 100) : 0;
-    document.getElementById('goStats').innerText =
-        `Kills ${stats.kills} · Accuracy ${acc}%`;
-    // Ringkasan per-stage hanya muncul pada layar FINISH hijau Campaign.
+    goKills.innerText = whole(stats.kills);
+    goAccuracy.innerText = `${acc}%`;
+    const counters = [[goKills, stats.kills, whole], [goAccuracy, acc, n => `${whole(n)}%`], [finalScoreEl, score, money]];
+    // Ringkasan per-stage hanya muncul pada layar STAGE COMPLETE Campaign.
     // Nilai dibekukan saat gameOver karena updateGame berhenti setelah ini.
     const showStageSummary = won && stageStats.active;
     goStageStats.style.display = showStageSummary ? 'grid' : 'none';
     if (showStageSummary) {
         goTotalTime.innerText = formatStageTime(stageStats.elapsedSec);
         goLootBoxes.innerText = String(stageStats.lootBoxesDestroyed);
+        counters.unshift([goTotalTime, stageStats.elapsedSec, formatStageTime], [goLootBoxes, stageStats.lootBoxesDestroyed, whole]);
     }
     // Prompt game-over: RESTART (campaign = ulang dari AWAL stage yang sedang
     // dimainkan; survival = ulang run) / EXIT TO MAIN MENU (reload → #mainMenu).
@@ -188,7 +192,8 @@ export function gameOver(won, title, opts = {}) {
     document.getElementById('goRestart').textContent = goPrimaryAction
         ? (opts.continueLabel || 'CONTINUE')
         : (mode === 'campaign' ? 'RESTART STAGE' : 'RESTART');
-    gameOverScreen.style.display = 'flex';
+    const stage = mode === 'campaign' && /^campaign-(\d+)$/.exec(stageStats.stageId || '');
+    showEndScreen({ won, title: heading, stage: stage ? +stage[1] : 0, counters });
 }
 
 // Rangkai tombol prompt game-over sekali (lazy). Restart = ulang stage sekarang
@@ -211,7 +216,7 @@ export function activateGameOverPrimary() {
         const action = goPrimaryAction;
         goPrimaryAction = null;
         setGameOver(false);
-        gameOverScreen.style.display = 'none';
+        hideEndScreen();
         goStageStats.style.display = 'none';
         action();
         return true;
@@ -243,7 +248,7 @@ export function resetGame(atCurrentStage = false) {
     resetPlayerState();    // vy/onGround/stamina + bar stamina
 
     setGameOver(false);
-    gameOverScreen.style.display = 'none';
+    hideEndScreen();
 
     // Bersihkan seluruh entitas (material per-instance di-dispose)
     robots.forEach(z => { disposeRobot(z); scene.remove(z.mesh); });

@@ -54,6 +54,8 @@ export const sfxHeal = ui('heal'), sfxPickup = ui('coin', { gap: 0.05 }), sfxAmm
 // ----- antarmuka & puzzle -----
 export const sfxPurchase = ui('purchase'), sfxHover = ui('uiHover', { gap: 0.05 }), sfxClick = ui('uiClick'), sfxBack = ui('uiBack');
 export const sfxSwitch = ui('tile', { jit: 0.02 }), sfxLink = ui('link'), sfxReject = ui('reject'), sfxSuccess = ui('success'), sfxAlarm = ui('alarm'), sfxRadio = ui('radioOn', { gap: 0.4 });
+// ----- layar akhir: jantung, papan baja, lampu, angka laporan -----
+export const sfxHeart = ui('heart'), sfxFlatline = ui('flatline'), sfxSignDrop = ui('signDrop'), sfxSignOn = ui('signOn'), sfxSignDead = ui('signDead'), sfxLampOn = ui('lampOn'), sfxTally = ui('tally', { gap: 0.05, jit: 0.05 });
 // ----- mesin sekali putar -----
 export const sfxGenStart = body('genStart', { reach: 200, jit: 0 }), sfxTurbineStart = body('turbineStart', { reach: 260, jit: 0 });
 export const sfxAirBrake = body('airBrake', { reach: 200 }), sfxRamp = body('ramp', { reach: 240 }), sfxHorn = body('horn', { reach: 600, jit: 0 });

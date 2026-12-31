@@ -17,7 +17,7 @@ float sB(vec2 p){float x=abs(p.x-520.);return max(max(4.-p.y,x-166.),dot(vec2(x-
 float hexd(vec2 p,float a){float c=cos(a),s=sin(a);p=mat2(c,-s,s,c)*p;p=abs(p);return max(p.x*.866025+p.y*.5,p.y);}
 float ctr(){return uM==3?92.:uM==7?60.:140.;}
 bool rnd(){return uM==3||uM==7||uM==8;}
-float sC(vec2 p){vec2 q=abs(p-vec2(500.,350.));return max(max(q.x-480.,q.y-330.),dot(q-vec2(450.,330.),vec2(.70711)));}
+float sC(vec2 p){vec2 h=uD*.5-20.,q=abs(p-uD*.5);return max(max(q.x-h.x,q.y-h.y),dot(q-h+vec2(uD.y<400.?22.:30.,0.),vec2(.70711)));}
 float sT(vec2 p){vec2 q=abs(mod(p,96.)-48.)-vec2(40.5);return length(max(q,0.))+min(max(q.x,q.y),0.)-6.;}
 float seam(vec2 p){float row=floor(p.y/240.);float x=mod(p.x+row*160.+160.,320.)-160.,y=mod(p.y+120.,240.)-120.;return min(abs(x),abs(y));}
 vec3 rivet(vec2 p){float row=floor(p.y/240.);vec2 q=vec2(mod(p.x+row*160.,320.),mod(p.y,240.));float dx=min(q.x,320.-q.x),dy=min(q.y,240.-q.y);
@@ -33,7 +33,7 @@ vec2 brush(vec2 p){float c=ctr();return rnd()?normalize(vec2(-(p.y-c),p.x-c)+1e-
 float edge(vec2 p){if(uM==0){float b=-sB(p);return b>0.?b:-sA(p);}if(uM==3){float r=length(p-92.);return min(91.-r,r-75.);}if(uM==5)return -sC(p);if(uM==6)return -sT(p);return 99.;}
 float rustM(vec2 p){float e=edge(p),n=fb(p,46.,6),g=fb(p+91.,9.,4);float k=0.;
  if(uM==0||uM==3||uM==5||uM==6)k+=(uM==3?.10:uM==6?.07:.17)*exp(-max(e,0.)/2.4)+(uM==3?.02:.07)*exp(-max(e,0.)/12.);
- if(uM==1)k-=.088;if(uM==0||uM==5)k-=(uM==5?.075:.05)*smoothstep(3.,16.,e);if(uM==5)k+=.05*smoothstep(600.,690.,p.y)*exp(-max(e,0.)/14.);if(uM==6)k-=.045;if(uM==8)k-=.03;if(uM==7)k-=.02;
+ if(uM==1)k-=.088;if(uM==0||uM==5)k-=(uM==5?.075:.05)*smoothstep(3.,16.,e);if(uM==5)k+=.05*smoothstep(uD.y-100.,uD.y-10.,p.y)*exp(-max(e,0.)/14.);if(uM==6)k-=.045;if(uM==8)k-=.03;if(uM==7)k-=.02;
  if(uM==9){vec3 v=rivet(p);k+=.17*exp(-seam(p)/3.)+.12*exp(-max(v.z-5.,0.)/3.)+(v.y>0.?.12*exp(-v.x*v.x/14.)*exp(-v.y/26.):0.);}
  for(int i=0;i<uN;i++){vec4 b=uB[i];vec2 d=p-b.xy;float r=length(d),R=b.z*1.42;k+=r<R*1.3?-.05:.17*exp(-(r-R*1.3)/2.2);
   float w=vn(vec2(d.x*1.+float(i)*37.,float(i)*11.+d.y*.06),uD/3.);float y=d.y-R*.6;if(y>0.)k+=.19*w*exp(-d.x*d.x/(b.z*b.z*.7))*exp(-y/(12.+10.*w));}
@@ -75,7 +75,7 @@ vec4 shade(vec2 p,vec2 fc){float rv=rustM(p),lo=uM==1?.655:.635;float rust=smoot
  if(uM==0&&sB(p)>0.){float s=sB(p);sh*=1.-.62*exp(-s/5.);}
  if(uM==0||uM==5){float g=E-8.;sh*=1.-.35*exp(-g*g/1.6);}
  float e=.22;float h=H(p,rust);vec2 g=vec2(H(p+vec2(e,0),rust)-h,H(p+vec2(0,e),rust)-h)/e;vec3 n=normalize(vec3(-g*(rust>.5?.8:on?1.0:.62),1.));
- vec2 cp=uM==0?vec2(520.,58.):uM==3?vec2(92.):uM==2?uRes*.5/uS:p;if(uM==5)cp=vec2(500.,330.);if(uM==6)cp=floor(p/96.)*96.+48.;vec2 q=(p-cp)*(uM==5?vec2(.0013,.0026):uM==6?vec2(.004,.0085):uM==0?vec2(.0016,.0105):uM==3?vec2(.0065):vec2(0.));
+ vec2 cp=uM==0?vec2(520.,58.):uM==3?vec2(92.):uM==2?uRes*.5/uS:p;if(uM==5)cp=uD*.5-vec2(0.,20.);if(uM==6)cp=floor(p/96.)*96.+48.;vec2 q=(p-cp)*(uM==5?vec2(.0013,.0026):uM==6?vec2(.004,.0085):uM==0?vec2(.0016,.0105):uM==3?vec2(.0065):vec2(0.));
  vec3 V=normalize(vec3(-q+vec2(0.,uM==0?-.10:uM==7||uM==8?0.:uM==5?-.13:-.18),1.));
  vec2 b=brush(p);vec3 T=normalize(vec3(b,0.)-n*dot(n,vec3(b,0.))),B=cross(n,T);
  float ox=fb(p+200.,30.,4);float ro=mix(.13,.24,ox);vec2 al=on?vec2(.15):vec2(ro*.7,ro*1.9);al=mix(al,vec2(.62),max(rust,stain*.45));
@@ -130,6 +130,8 @@ panel:()=>({f:'panel.webp',m:5,w:1000,h:700,s:1.5,D:[1000,700],seed:12,q:.8,b:[[
 tile:()=>({f:'tile.webp',m:6,w:384,h:96,s:2,D:[384,96],seed:15,q:.82,b:[0,1,2,3].flatMap(i=>[[12,12],[84,12],[12,84],[84,84]].map(([x,y],j)=>[x+i*96,y,3.1,i*.7+j*.9]))}),
 wheel:()=>({f:'wheel.webp',m:7,w:120,h:120,s:2.5,D:[300,240],seed:21,q:.86,b:[]}),
 fly:()=>({f:'flywheel.webp',m:8,w:280,h:280,s:2,D:[880,280],seed:23,q:.82,b:[0,1,2,3,4,5].map(i=>{const a=(i+.5)*Math.PI/3;return[140+29*Math.cos(a),140+29*Math.sin(a),4.2,a]})}),
+sign:()=>({f:'sign.webp',m:5,w:880,h:220,s:1.5,D:[880,220],seed:33,q:.82,b:[[52,52,10,.3],[828,52,10,1.02],[52,168,10,.71],[828,168,10,.12]]}),
+desk:()=>({f:'desk.webp',m:5,w:1240,h:220,s:1.5,D:[1240,220],seed:38,q:.8,b:[[52,52,10,.9],[1188,52,10,.2],[52,168,10,.41],[1188,168,10,.62]]}),
 wall:()=>({f:'wall.webp',m:9,w:640,h:480,s:1,D:[640,480],seed:27,q:.72,b:[]})};
 for(const n of (k?k.split(','):Object.keys(A)))r.push(await HUD.plate(A[n]()));return r.join(' | ')};
 HUD.all().then(() => HUD.mini());

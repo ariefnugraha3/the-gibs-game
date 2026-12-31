@@ -52,6 +52,24 @@ export const FOLEY = {
         t.noise({ amp: 0.5, a: 0.01, d: 0.12, type: 'bp', f: 2600, q: 1, am: x => (Math.sin(x * 560) > 0 ? 1 : 0.3) }); click(t, 0.16, 1700, 0.7, 0.03); t.noise({ at: 0.2, amp: 0.6, a: 0.01, h: 0.1, d: 0.3, type: 'hp', f: 4200 }); click(t, 0.46, 1200, 0.5, 0.03);
         for (const [i, f] of [523.25, 659.25, 783.99].entries()) t.tone({ at: 0.36 + i * 0.09, amp: 0.3, a: 0.03, d: 0.6, f, fm: 2, fmi: 0.12 }); t.noise({ at: 0.5, amp: 0.13, a: 0.12, d: 0.4, type: 'bp', f: 900, q: 0.8 });
     } },
+    // ===== layar akhir =====
+    heart: { sec: 0.6, n: 1, lufs: -16, make(t) { for (const [at, g, f] of [[0, 1, 78], [0.21, 0.72, 92]]) { t.tone({ at, amp: 1.2 * g, a: 0.006, d: 0.15, f, f1: f * 0.6, ft: 0.05, wave: 'tri' }); t.tone({ at, amp: 0.4 * g, a: 0.005, d: 0.08, f: f * 2.4, f1: f * 1.3, ft: 0.03 }); t.noise({ at, amp: 0.5 * g, a: 0.003, d: 0.05, f: 320 }); } } },
+    flatline: { sec: 2.1, n: 1, lufs: -27, make(t) { t.tone({ amp: 0.6, a: 0.015, h: 1.1, d: 0.7, f: 932 }); t.tone({ amp: 0.14, a: 0.015, h: 1.1, d: 0.6, f: 1864 }); t.noise({ amp: 0.03, a: 0.02, h: 1, d: 0.6, type: 'bp', f: 3200, q: 0.8 }); t.eq('lp', 2600); } },
+    // papan baja jatuh lalu tertahan rantainya
+    signDrop: { sec: 1.7, n: 2, lufs: -14, make(t, R) {
+        t.grains({ dur: 0.16, count: 16, f: [1300, 3800], d: [0.01, 0.03], amp: 0.35, tonal: 1 }); const at = 0.05; t.tone({ at, amp: 1.1, d: 0.2, f: 128, f1: 48 }); t.noise({ at, amp: 0.8, a: 0.0004, d: 0.05, f: 4200, f1: 700 });
+        t.modes([[97, 0.8, 0.55], [186 * R.j(0.03), 0.9, 0.6], [291, 0.7, 0.5], [463 * R.j(0.03), 0.6, 0.42], [748, 0.4, 0.32], [1220, 0.3, 0.22], [2060, 0.18, 0.13]], { at, amp: 0.9 });
+        t.modes([[205, 0.6, 0.3], [512, 0.5, 0.24], [930, 0.3, 0.16]], { at: at + 0.24, amp: 0.45 }); t.grains({ at: 0.12, dur: 1.1, count: 34, f: [1500, 4600], d: [0.012, 0.045], amp: 0.3, tonal: 1 }); t.drive(1.4);
+    } },
+    // sakelar besar, lampu tersendat, lalu menyala penuh
+    signOn: { sec: 2.2, n: 1, lufs: -18, make(t, R) {
+        click(t, 0, 620, 1.1, 0.06); t.tone({ amp: 0.8, d: 0.08, f: 150, f1: 70 }); for (const [at, d] of [[0.05, 0.05], [0.17, 0.04], [0.3, 0.08]]) { t.noise({ at, amp: 0.7, a: 0.002, d, type: 'bp', f: 2700, q: 1.2, am: x => (Math.sin(x * 628) > 0 ? 1 : 0.15) }); click(t, at, 1900 * R.j(0.1), 0.5, 0.02); }
+        t.tone({ at: 0.42, amp: 0.3, a: 0.08, h: 0.5, d: 0.9, f: 100, wave: 'saw' }); for (const [i, f] of [196, 293.66, 392, 587.33].entries()) t.tone({ at: 0.42 + i * 0.05, amp: 0.26, a: 0.12, h: 0.3, d: 1, f, fm: 2, fmi: 0.2 }); t.noise({ at: 0.42, amp: 0.12, a: 0.2, d: 0.9, type: 'bp', f: 1500, q: 0.6 });
+    } },
+    // lampu sekarat: arus tersendat dan tak pernah menyala penuh
+    signDead: { sec: 1.9, n: 1, lufs: -20, make(t, R) { let at = 0; while (at < 1.35) { const d = R.r(0.02, 0.11); t.noise({ at, amp: R.r(0.4, 1), a: 0.002, d, type: 'bp', f: R.r(1700, 3300), q: 1.3, am: x => (Math.sin(x * 628) > 0 ? 1 : 0.1) }); t.tone({ at, amp: 0.45, a: 0.004, d: d * 1.2, f: 100, wave: 'saw' }); at += d + R.r(0.03, 0.2); } t.tone({ at: 1.3, amp: 0.5, a: 0.02, d: 0.5, f: 104, f1: 38, ft: 0.2, wave: 'saw' }); t.eq('lp', 5200); } },
+    lampOn: { sec: 0.7, n: 1, lufs: -20, make(t) { click(t, 0, 1500, 0.9, 0.03); t.tone({ at: 0.02, amp: 0.5, a: 0.01, d: 0.45, f: 587.33, fm: 2, fmi: 0.25 }); t.tone({ at: 0.09, amp: 0.5, a: 0.01, d: 0.5, f: 880, fm: 2, fmi: 0.25 }); } },
+    tally: { sec: 0.09, n: 2, lufs: -27, make(t, R) { click(t, 0, 1250 * R.j(0.05), 1, 0.012); t.noise({ amp: 0.35, a: 0.0003, d: 0.01, type: 'bp', f: 3400, q: 1 }); } },
     // ===== barang =====
     ammo: { sec: 0.4, n: 3, lufs: -20, make(t, R) { t.modes([[540 * R.j(0.05), 0.7, 0.05], [1270, 0.6, 0.045], [2460, 0.4, 0.03]], { amp: 0.8 }); t.noise({ amp: 0.4, d: 0.02, type: 'bp', f: 2300, q: 0.8 }); t.grains({ at: 0.02, dur: 0.16, count: 9, f: [2600, 5400], d: [0.01, 0.03], amp: 0.35, tonal: 1 }); click(t, 0.15, 1900, 0.9, 0.03); click(t, 0.165, 2900, 0.5, 0.02); } },
     // keping uang digital: dua nada naik, bernada acak per keping supaya tak monoton
