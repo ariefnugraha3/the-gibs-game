@@ -15159,6 +15159,17 @@ for (const [name, build] of Object.entries(propBuilders)) {
             && /#bootBarShell,\s*#loadingBarShell\s*\{/.test(cssM)
             && /#bootBarFill,\s*#loadingBarFill\s*\{/.test(cssM)
             && /#bootNote,\s*#loadingText\s*\{/.test(cssM));
+        // Continue memulai stage checkpoint DI DALAM startGame: Stage 10 menyembunyikan
+        // avatar saat enter(), jadi avatar wajib sudah ada di kedua jalur pemuatan.
+        {
+            const start = mainSrc.slice(mainSrc.indexOf('export async function startGame'), mainSrc.indexOf('function animate('));
+            const direct = start.slice(start.indexOf('await prelinkDone()'));
+            const before = (src, x, y) => src.includes(x) && src.includes(y) && src.indexOf(x) < src.indexOf(y);
+            T('CONTINUE: avatar player dibuat sebelum stage mana pun dimulai (dulu Continue Stage 10 berhenti dengan error)',
+                before(start, 'initPlayerAvatar(scene)', 'introScene.enter(')
+                && ['setScene(', 'campaignJumpToStage(', 'initWeapons()'].every(x => before(direct, 'initPlayerAvatar(scene)', x))
+                && start.split('initPlayerAvatar(scene)').length === 3);
+        }
         // Script klasik tanpa `defer` MEMBLOKIR render: layar boot pun tak
         // sempat terlukis sampai ~1 MB CDN selesai diunduh.
         const cdnTags = htmlM.match(/<script[^>]*src="https:[^"]*"[^>]*>/g) || [];

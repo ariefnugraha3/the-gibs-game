@@ -234,6 +234,8 @@ export async function startGame(mode, opts = {}) {
         // jadi selalu diputar; restart setelah mati TIDAK memutarnya lagi
         // (resetGame memakai activeScene = survivalScene).
         await prelinkDone();
+        initPlayerAvatar(scene);   // avatar top-down player: SEBELUM scene (Stage 10 menyembunyikannya
+                                   // di enter) dan SEBELUM initWeapons (muzzle flash di ujung senapannya)
         if (mode !== 'campaign') setScene(survivalIntroScene);
         else if (playIntro) setScene(introScene);
         else {
@@ -245,8 +247,6 @@ export async function startGame(mode, opts = {}) {
         }
         await loadingStep(60, 'Preparing weapons…');
 
-        initPlayerAvatar(scene);   // avatar top-down player (SEBELUM initWeapons:
-                                   // muzzle flash di-parent ke ujung senapannya)
         createEmbers(scene);       // partikel bara/abu ambien (kedua mode)
         initWeapons();             // logika senjata + rig FPS tersembunyi + muzzle avatar
         initInput();               // pointer lock, kursor bidik, keyboard, jaring pengaman
