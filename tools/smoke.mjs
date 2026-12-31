@@ -24281,8 +24281,8 @@ for (const achievement of achievementsMod.achievementCatalog().filter(a => a.gro
         keys.every(k => looks.LOOKS[k]) && keys.every(k => { const l = looks.lookFor(k); return l.exposure > 0.8 && l.exposure < 1.5 && l.hero >= 0 && l.hero <= 0.7; }));
 
     const vercel = JSON.parse(src('vercel.json')), skip = src('.vercelignore').split('\n').map(l => l.trim()).filter(Boolean);
-    T('VERCEL: yang dipasang adalah game Three.js di root, bukan ekspor Godot',
-        vercel.outputDirectory === '.' && !vercel.buildCommand && skip.includes('/godot-project')
+    T('VERCEL: yang dipasang adalah game Three.js, bukan ekspor Godot',
+        vercel.outputDirectory === 'dist' && / index\.html src css config assets dist\/$/.test(vercel.buildCommand) && skip.includes('/godot-project')
         && !skip.some(l => /^\/?(src|css|config|assets|index\.html)/.test(l)));
 }
 
