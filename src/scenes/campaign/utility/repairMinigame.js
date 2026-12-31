@@ -126,6 +126,7 @@ let wireLinesEl = null;   // kotak SVG kabel (dilukis ulang tiap gerak seret)
 // semuanya no-op saat `drag` null), ghost = chip bayangan yang mengikuti kursor.
 let drag = null, dragEl = null, ghostEl = null, docWired = false;
 let rotorDrag = null;
+let valveShown = [];       // posisi katup yang terakhir digambar
 // Referensi elemen papan ROTOR: tick peluruhan mengecat ulang jarum/roda saja,
 // bukan membangun ulang seluruh papan 20x per detik.
 let rotorTimer = 0, rotorWrapEl = null, rotorFaceEl = null, rotorNeedleEl = null;
@@ -477,16 +478,16 @@ function shell() {
     const root = overlayEl();
     if (!root) return;
     root.innerHTML =
-        '<section class="repPanel" role="dialog" aria-modal="true" aria-labelledby="repHeading" aria-describedby="repSub">'
-        + '<header class="repHead"><h1 id="repHeading">FIELD REPAIR</h1>'
-        + '<span class="repTitle" id="repTitle"></span></header>'
+        '<section class="mg repPanel" role="dialog" aria-modal="true" aria-labelledby="repHeading" aria-describedby="repSub">'
+        + '<header class="mgHead"><h1 id="repHeading">FIELD REPAIR</h1>'
+        + '<span class="mgName" id="repTitle"></span></header>'
         + '<ol class="repSteps" id="repStep" aria-label="Repair sequence"></ol>'
-        + '<div class="repStatus"><div class="repSub" id="repSub"></div>'
+        + '<div class="mgRead repStatus"><div class="repSub" id="repSub"></div>'
         + '<div class="repBanner" id="repBanner" role="status" aria-live="polite"></div></div>'
-        + '<div class="repBoard" id="repBoard"></div>'
-        + '<footer class="repFoot">'
-        + '<label class="repCb" id="repColorLabel"><input type="checkbox" id="repCb">Accessible colors</label>'
-        + '<button type="button" class="repAbort" id="repAbort" title="Abort repair (Escape)">ABORT</button>'
+        + '<div class="mgWell repBoard" id="repBoard"></div>'
+        + '<footer class="mgFoot repFoot">'
+        + '<label class="repCb mgEtch" id="repColorLabel"><input type="checkbox" id="repCb">Accessible colors</label>'
+        + '<button type="button" class="mgBtn repAbort" id="repAbort" title="Abort repair (Escape)">ABORT</button>'
         + '</footer></section>';
     document.getElementById('repTitle').textContent = headText;
     if (parts.every(p => p.type === 'sync' || p.type === 'kickstart')) {
@@ -616,7 +617,7 @@ function renderWires() {
         const e = mkButton('repPin' + (linked ? ' linked' : '') + (selp ? ' sel' : '')
             + (badp ? ' bad' : '') + (dragp ? ' dragging' : ''),
             parent,
-            `<span class="repPinLbl">${label}</span><span class="repJack">${wireGlyph(colIdx)}</span>`,
+            `<span class="repPinLbl mgEtch">${label}</span><span class="repJack">${wireGlyph(colIdx)}</span>`,
             `${label}, circuit ${colIdx + 1}${linked ? ', connected' : ''}`, `wire-${side}-${i}`);
         e.style.setProperty('--wire', c);
         e.dataset.dropKind = 'wire'; e.dataset.side = side; e.dataset.index = i;
@@ -642,7 +643,9 @@ function paintWireLines() {
     for (let i = 0; i < n; i++) {
         if (G.links[i] < 0) continue;
         const y1 = ((i + 0.5) / n) * 100, y2 = ((G.links[i] + 0.5) / n) * 100;
-        d += `<path class="repWire" d="M0 ${y1} C 34 ${y1}, 66 ${y2}, 100 ${y2}" stroke="${wireCol(i)}"/>`;
+        const at = `d="M0 ${y1} C 34 ${y1}, 66 ${y2}, 100 ${y2}"`;
+        d += `<path class="shade" ${at} transform="translate(0 2.2)"/><path class="sheath" ${at}/>`
+            + `<path class="repWire" ${at} stroke="${wireCol(i)}"/><path class="gloss" ${at} transform="translate(0 -0.7)"/>`;
     }
     if (drag && drag.moved && drag.kind === 'wire' && wireLinesEl.getBoundingClientRect) {
         const r = wireLinesEl.getBoundingClientRect();
@@ -840,23 +843,25 @@ function renderValves() {
         let ticks = '';
         for (let k = 0; k < G.steps; k++) {
             const ang = (k / G.steps) * 360;
-            ticks += `<line class="repTick" x1="50" y1="9" x2="50" y2="17"`
+            ticks += `<line class="repTick" x1="50" y1="10" x2="50" y2="16"`
                 + ` transform="rotate(${ang} 50 50)"/>`;
         }
         const dial = mkButton('repDial', card,
-            '<svg viewBox="0 0 100 100" aria-hidden="true">'
-            + '<circle class="repDialBg" cx="50" cy="50" r="43"/>'
-            + ticks
-            + `<path class="repTarget" d="M50 4 L45 16 L55 16 Z" transform="rotate(${t} 50 50)"/>`
-            + `<g transform="rotate(${a} 50 50)"><line class="repNeedle" x1="50" y1="50" x2="50" y2="20"/></g>`
-            + '<circle class="repHub" cx="50" cy="50" r="7"/>'
-            + '</svg>', `Valve ${i + 1}: notch ${G.pos[i] + 1}, target ${G.target[i] + 1}. Rotate clockwise`, `valve-${i}`);
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' + ticks
+            + `<path class="repTarget" d="M50 16.6 L44.6 8.6 L55.4 8.6 Z" transform="rotate(${t} 50 50)"/>`
+            + `<path class="repNeedle" d="M50 15 L46 22.5 L54 22.5 Z" transform="rotate(${a} 50 50)"/>`
+            + '</svg>' + `<span class="repWheel"><span style="transform:rotate(${a}deg)"></span></span>`, `Valve ${i + 1}: notch ${G.pos[i] + 1}, target ${G.target[i] + 1}. Rotate clockwise`, `valve-${i}`);
+        // Papan dibangun ulang tiap aksi, jadi putaran rodanya dianimasikan dari sudut lama.
+        const was = valveShown[i], turn = was == null ? 0 : ((G.pos[i] - was + G.steps * 1.5) % G.steps) - G.steps / 2;
+        const rim = turn ? dial.querySelector?.('.repWheel span') : null;
+        if (rim?.animate) rim.animate([{ transform: `rotate(${a - turn * 360 / G.steps}deg)` }, { transform: `rotate(${a}deg)` }], { duration: 190, easing: 'ease-out' });
+        valveShown[i] = G.pos[i];
         dial.addEventListener('click', () => repairValveTurn(i, 1));
         bindTouchGesture(dial);
         dial.addEventListener('contextmenu', (e) => { e.preventDefault(); repairValveTurn(i, -1); });
         const row = mkEl('repValveBtns', card);
         const btn = (txt, dir) => {
-            const b = mkButton('repValveBtn', row, txt,
+            const b = mkButton('mgBtn repValveBtn', row, txt,
                 `Valve ${i + 1}: rotate ${dir > 0 ? 'clockwise' : 'counterclockwise'}`, `valve-${i}-${dir > 0 ? 'plus' : 'minus'}`);
             b.addEventListener('click', () => repairValveTurn(i, dir));
             bindTouchGesture(b);
@@ -916,7 +921,7 @@ function renderSync() {
     for (let i = 0; i < G.n; i++) {
         const row = mkEl('repSyncRow' + (syncLocked(G, i) ? ' lock' : ''), rows);
         mkEl('repSyncPip', row);
-        mkEl('repSyncName', row, G.names[i]);
+        mkEl('repSyncName mgEtch', row, G.names[i]);
         const read = mkEl('repSyncRead', row);
         const hz = mkEl('repSyncHz', read), amp = mkEl('repSyncAmp', read);
         const track = document.createElement('input');
@@ -983,15 +988,13 @@ function renderKickstart() {
     rotorWrapEl = wrap;
     const machine = mkEl('repRotorMachine', wrap);
     const wheel = mkEl('repRotor', machine);
-    let spokes = '';
-    for (let i = 0; i < G.n; i++) spokes += `<i style="transform:rotate(${(i / G.n) * 360}deg)"></i>`;
-    wheel.innerHTML = `<div class="repRotorFace" style="transform:rotate(${G.angle}rad)">${spokes}<b></b></div>`;
+    wheel.innerHTML = `<div class="repRotorFace" style="transform:rotate(${G.angle}rad)"></div>`;
     rotorFaceEl = wheel.children && wheel.children[0] ? wheel.children[0] : null;
     wheel.addEventListener('mousedown', (ev) => beginRotorDrag(ev, wheel));
     bindTouchGesture(wheel, ev => beginRotorDrag(ev, wheel));
     const crank = document.createElement('button');
     crank.type = 'button'; crank.dataset.repControl = 'crank';
-    crank.className = 'repCrank'; crank.innerText = 'CRANK';
+    crank.className = 'mgBtn repCrank'; crank.innerText = 'CRANK';
     crank.title = 'Crank clockwise';
     crank.disabled = G.phase !== 'spin';
     crank.addEventListener('click', () => repairRotorTurn(A.rotorCrankStepRad));
@@ -1008,7 +1011,7 @@ function renderKickstart() {
     green.style.width = `${(A.rotorGreenMax - A.rotorGreenMin) * 100}%`;
     rotorNeedleEl = mkEl('repRpmNeedle', meter);
     const ignition = document.createElement('button');
-    ignition.className = 'repIgnition' + (G.ignited ? ' on' : '');
+    ignition.className = 'mgBtn repIgnition' + (G.ignited ? ' on' : '');
     ignition.type = 'button'; ignition.dataset.repControl = 'ignition';
     ignition.innerText = G.ignited ? 'IGNITION LIT' : 'IGNITION';
     ignition.disabled = G.phase !== 'spin';
@@ -1017,7 +1020,7 @@ function renderKickstart() {
     controls.appendChild(ignition);
     rotorIgnEl = ignition;
     const breaker = document.createElement('button');
-    breaker.className = 'repMaster' + (G.breaker ? ' on' : '');
+    breaker.className = 'mgBtn repMaster' + (G.breaker ? ' on' : '');
     breaker.type = 'button'; breaker.dataset.repControl = 'breaker';
     breaker.innerText = G.breaker ? 'BREAKER CLOSED' : 'CLOSE BREAKER';
     breaker.disabled = G.phase !== 'ignited';
@@ -1232,7 +1235,7 @@ function stepSolved() {
 function loadGame(k) {
     gi = k;
     drag = null; dragEl = null; killGhost();   // papan baru: seret yang tertinggal dibuang
-    rotorDrag = null; stopRotorTick();
+    rotorDrag = null; valveShown = []; stopRotorTick();
     stopSyncTick(); syncScopeEl = null; syncNoteEl = null; syncRowEls = []; syncTraceEls = [];
     touchPointer = null;
     wireLinesEl = null;

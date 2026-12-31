@@ -35,7 +35,21 @@ function nextPaint() {
     return new Promise(res => requestAnimationFrame(() => setTimeout(res, 0)));
 }
 
+// Gambar panel baja minigame & shop: ditahan di sini supaya sudah terurai saat
+// panelnya pertama kali dibuka (tanpa ini plat bajanya muncul terlambat).
+const panelArt = [];
+function fetchPanelArt() {
+    if (panelArt.length || typeof Image === 'undefined') return;
+    for (const n of ['panel', 'wall', 'tile', 'wheel', 'flywheel', 'ring', 'plate', 'rust', 'bolt-a', 'bolt-b']) {
+        const im = new Image();
+        im.src = `assets/images/hud/${n}.webp`;
+        im.decode?.().catch(() => {});
+        panelArt.push(im);
+    }
+}
+
 export function showLoading() {
+    fetchPanelArt();
     loadEl = document.getElementById('loadingScreen');
     barEl = document.getElementById('loadingBarFill');
     textEl = document.getElementById('loadingText');

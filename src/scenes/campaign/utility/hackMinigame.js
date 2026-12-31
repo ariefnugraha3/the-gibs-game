@@ -180,42 +180,46 @@ export function hackGridSize(_step = 0) {
 
 // ===================== TAMPILAN =====================
 
-// Trace satu chip di viewBox 100×100: garis dari pusat ke tiap mulut + simpul.
+// Satu keping di viewBox 100×100: alur berlapis yang dipahat ke plat bajanya
+// (bibir, dasar gelap, pendar, penghantar, inti terang) dari pusat ke tiap mulut.
 function tileSVG(mask) {
-    if (!mask) return '<svg viewBox="0 0 100 100" aria-hidden="true"><rect class="dead" x="46" y="46" width="8" height="8"/></svg>';
+    if (!mask) return '<svg viewBox="0 0 100 100" aria-hidden="true">'
+        + [31, 43, 55, 67].map(y => `<rect class="slot" x="26" y="${y}" width="48" height="5.5" rx="2.7"/>`).join('') + '</svg>';
     let d = '';
     if (mask & 1) d += 'M50 50 L50 0 ';
     if (mask & 2) d += 'M50 50 L100 50 ';
     if (mask & 4) d += 'M50 50 L50 100 ';
     if (mask & 8) d += 'M50 50 L0 50 ';
     return '<svg viewBox="0 0 100 100" aria-hidden="true">'
-        + `<path class="core" d="${d}"/>`
-        + '<circle class="node" cx="50" cy="50" r="7"/></svg>';
+        + `<path class="lip" d="${d}"/><circle class="lip" cx="50" cy="50" r="18"/>`
+        + `<path class="groove" d="${d}"/><circle class="groove" cx="50" cy="50" r="16"/>`
+        + `<path class="glow" d="${d}"/><path class="core" d="${d}"/><path class="hot" d="${d}"/>`
+        + '<circle class="node" cx="50" cy="50" r="8.5"/></svg>';
 }
 
 function render() {
     const root = overlayEl();
     if (!root) return;
     root.innerHTML =
-        '<section class="hackPanel" role="dialog" aria-modal="true" aria-labelledby="hackHeading" aria-describedby="hackBanner">'
-        + '<header class="hackHead"><h1 id="hackHeading">ICE BREACH</h1>'
-        + '<span class="hackTitle" id="hackTitle"></span></header>'
-        + '<div class="hackBanner" id="hackBanner" role="status" aria-live="polite">Connect the ingress to the data core.</div>'
-        + '<div class="hackCircuit">'
+        '<section class="mg hackPanel" role="dialog" aria-modal="true" aria-labelledby="hackHeading" aria-describedby="hackBanner">'
+        + '<header class="mgHead"><h1 id="hackHeading">ICE BREACH</h1>'
+        + '<span class="mgName" id="hackTitle"></span></header>'
+        + '<div class="mgRead" id="hackBanner" role="status" aria-live="polite">Connect the ingress to the data core.</div>'
+        + '<div class="mgWell hackCircuit">'
         + '<div class="hackEndpoints"><span>INGRESS</span><span>DATA CORE</span></div>'
         + '<div class="hackBody">'
-        + '<div class="hackPort on" aria-hidden="true"><div class="hackJack"></div>'
-        + '<div class="hackLead hackLeadIn" id="hackIngressLead"></div></div>'
+        + '<div class="hackPort on" aria-hidden="true">'
+        + '<div class="hackLead hackLeadIn" id="hackIngressLead"></div><div class="hackJack"></div></div>'
         + '<div class="hackGrid" id="hackGrid" role="group" aria-label="Circuit board"></div>'
-        + '<div class="hackCore" id="hackCore" aria-hidden="true"><div class="hackJack"></div>'
-        + '<div class="hackLead hackLeadOut" id="hackCoreLead"></div></div>'
+        + '<div class="hackCore" id="hackCore" aria-hidden="true">'
+        + '<div class="hackLead hackLeadOut" id="hackCoreLead"></div><div class="hackJack"></div></div>'
         + '</div></div>'
-        + '<footer class="hackFoot">'
-        + '<div class="hackTrace"><div class="hackTraceHead"><span>ICE TRACE</span>'
+        + '<footer class="mgFoot hackFoot">'
+        + '<div class="mgGauge"><div class="mgGaugeHead mgEtch"><span>ICE TRACE</span>'
         + '<span id="hackTraceState">ACTIVE</span></div>'
-        + '<div class="hackTraceShell" id="hackTraceMeter" role="meter" aria-label="Trace protection remaining" aria-valuemin="0" aria-valuemax="100">'
-        + '<span class="hackTraceFill" id="hackTraceFill"></span></div></div>'
-        + '<button type="button" class="hackAbort" id="hackAbort" title="Abort breach (Escape)">ABORT</button>'
+        + '<div class="mgBar" id="hackTraceMeter" role="meter" aria-label="Trace protection remaining" aria-valuemin="0" aria-valuemax="100">'
+        + '<span class="mgFill" id="hackTraceFill"></span></div></div>'
+        + '<button type="button" class="mgBtn" id="hackAbort" title="Abort breach (Escape)">ABORT</button>'
         + '</footer></section>';
     root.classList.add('iceBreach');
     document.getElementById('hackTitle').textContent = headText;

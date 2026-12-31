@@ -1,0 +1,772 @@
+/* ============ MINIGAME: PANEL ALAT DARI BAJA BERKARAT.
+   ICE BREACH, SIGNAL TRACE, FIELD REPAIR dan Field Shop (css/shop.css) memakai satu kerangka `.mg`: plat baja
+   fotorealistis yang dibaut ke dinding mesin, papan permainan di ceruk kaca gelap,
+   tulisan terukir di logam dan lampu kecil untuk status. Resep logam (--plate,
+   --rust, --glass, --sunk, --etch) milik css/hud.css; gambar komponennya
+   (panel, tile, wheel, flywheel, wall) dibuat tools/hudSteel.js.
+   Arti warna: amber = aktif/teraliri, teal = beres, merah bata = gagal. ============ */
+
+#hackOverlay, #repairOverlay, #shopOverlay {
+    --amber: #ffb547;
+    --teal: #45d3bf;
+    --bad: #ff6a4a;
+    --dim: #8d979d;
+    position: fixed;
+    inset: 0;
+    z-index: 13;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 22px;
+    box-sizing: border-box;
+    overflow: auto;
+    scrollbar-color: #6d777d #0c0f11;
+    color: var(--read);
+    font-family: 'Gasalt', sans-serif;
+    font-weight: 700;
+    cursor: default;
+    background:
+        radial-gradient(ellipse at 50% 44%, rgba(9, 11, 13, 0.6), rgba(5, 6, 7, 0.94) 80%),
+        url('../assets/images/hud/wall.webp') 50% 50% / 640px 480px #14171a;
+}
+
+/* ---------- kerangka bersama ---------- */
+.mg {
+    position: relative;
+    width: min(980px, 100%);
+    max-width: 100%;
+    margin: auto;
+    flex: 0 0 auto;
+    padding: 26px 40px 30px;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-image: url('../assets/images/hud/panel.webp') 150 fill / 100px / 20px stretch;
+}
+.mg *, .mg *::before, .mg *::after { box-sizing: border-box; }
+.mg button, .mg input { font: inherit; }
+.mg button { appearance: none; border: 0; padding: 0; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.mg button:disabled { cursor: default; }
+.mg button:focus-visible, .mg input:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+
+.mgHead { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 44px; padding: 0 32px; }
+.mgHead h1 { margin: 0; flex-shrink: 0; font-size: 34px; line-height: 1; letter-spacing: 0.05em; }
+.mgHead h1, .mgEtch {
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.9px currentColor;
+}
+.mgName {
+    min-width: 0;
+    padding: 9px 16px;
+    font-size: 17px;
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    text-align: right;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+    color: var(--amber);
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+
+/* jendela status dengan lampu di kiri */
+.mgRead {
+    position: relative;
+    min-height: 48px;
+    margin-top: 16px;
+    padding: 12px 18px 12px 46px;
+    font-size: 19px;
+    line-height: 24px;
+    letter-spacing: 0.02em;
+    overflow-wrap: anywhere;
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.mgRead::before, .mgLed {
+    content: '';
+    display: block;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #fff 0 12%, currentColor 46%);
+    box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.16), 0 0 11px 1px currentColor;
+}
+.mgRead::before { position: absolute; left: 17px; top: 18px; color: var(--amber); }
+.mgRead.ok { color: var(--teal); }
+.mgRead.bad { color: var(--bad); }
+.mgRead.ok::before, .mgRead.bad::before { color: inherit; }
+
+/* ceruk gelap tempat papan permainan */
+.mgWell {
+    margin-top: 16px;
+    padding: 16px;
+    background: linear-gradient(180deg, #060809, #12171a 60%, #161c1f);
+    border-radius: 5px;
+    box-shadow: inset 0 5px 14px rgba(0, 0, 0, 0.95), inset 0 0 0 2px #030404, 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+.mgFoot { display: flex; align-items: center; gap: 20px; min-height: 58px; margin-top: 18px; padding: 0 32px; }
+
+/* tombol baja; varian .hot = tindakan utama */
+.mg .mgBtn {
+    text-transform: uppercase;
+    min-width: 128px;
+    min-height: 52px;
+    padding: 10px 24px;
+    font-size: 21px;
+    line-height: 1.2;
+    letter-spacing: 0.05em;
+    color: var(--etch);
+    text-shadow: var(--etchLight);
+    -webkit-text-stroke: 0.9px currentColor;
+    border-radius: 4px;
+    background: var(--rust) 40px 100% / 512px 12px repeat-x, var(--plate);
+    box-shadow: 0 0 0 1.5px #0b0d0e, inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 4px 0 #2c3236, 0 5px 0 1.5px #0b0d0e, 0 9px 12px rgba(0, 0, 0, 0.45);
+}
+.mg .mgBtn.hot:not(:disabled) { color: #241603; background: linear-gradient(180deg, rgba(255, 214, 140, 0.85), rgba(255, 176, 60, 0.8) 34%, rgba(196, 112, 22, 0.84)), var(--plate); }
+.mg .mgBtn:not(:disabled):active { transform: translateY(4px); box-shadow: 0 0 0 1.5px #0b0d0e, inset 0 2px 6px rgba(0, 0, 0, 0.55); }
+.mg .mgBtn:disabled { color: rgba(11, 14, 16, 0.72); text-shadow: none; background: linear-gradient(rgba(20, 24, 27, 0.5), rgba(20, 24, 27, 0.5)), var(--plate); }
+@media (hover: hover) {
+    .mg .mgBtn:not(:disabled):hover { color: #241603; background: linear-gradient(180deg, rgba(255, 228, 170, 0.8), rgba(255, 190, 90, 0.72) 34%, rgba(210, 128, 36, 0.78)), var(--plate); }
+}
+
+/* bar sisa waktu: sel lampu yang sama dengan bar HUD */
+.mgGauge { flex: 1 1 auto; min-width: 0; font-size: 17px; line-height: 20px; letter-spacing: 0.04em; }
+.mgGaugeHead { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.mgBar { position: relative; display: block; width: 100%; height: 18px; overflow: hidden; background: var(--glass); border-radius: 2px; box-shadow: var(--sunk); }
+.mgBar::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.28), transparent 40%, rgba(0, 0, 0, 0.3)),
+        repeating-linear-gradient(112deg, transparent 0 9px, #090b0c 9px 11.5px);
+}
+.mgFill { display: block; width: 100%; height: 100%; transform-origin: left; background: linear-gradient(180deg, #8fe6d8, #2fb8a6); }
+.mgFill.warn { background: linear-gradient(180deg, #ff8a6c, #d42a18); }
+
+/* ---------- ICE BREACH: keping sirkuit di plat baja ---------- */
+.hackPanel {
+    --rail: 58px;
+    --board: min(600px, calc(100dvh - 240px), calc(100vw - 546px));
+    width: auto;
+    padding-bottom: 58px;
+    display: grid;
+    grid-template-columns: auto 270px;
+    grid-template-rows: auto auto 1fr auto;
+    column-gap: 22px;
+}
+.hackPanel .mgHead { grid-column: 1 / -1; }
+.hackPanel .mgRead { grid-area: 2 / 2; min-height: 96px; }
+.hackCircuit { grid-area: 2 / 1 / 5 / 2; width: calc(var(--board) + 2 * var(--rail) + 24px); padding: 10px 12px 14px; }
+/* kisi ventilasi mengisi kolom instrumen */
+.hackPanel::after {
+    content: '';
+    grid-area: 3 / 2;
+    min-height: 0;
+    margin: 20px 0 8px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='250' height='30'%3E%3Crect x='4' y='9' width='242' height='13' rx='6.5' fill='%23fff' opacity='.6'/%3E%3Crect x='4' y='6' width='242' height='13' rx='6.5' fill='%23000' opacity='.35'/%3E%3Crect x='4' y='7.5' width='242' height='13' rx='6.5' fill='%23060708'/%3E%3Cpath d='M12 18.6h226' stroke='%23555e63' stroke-width='1.6'/%3E%3C/svg%3E") 50% 0 / 250px 30px repeat-y;
+}
+.hackFoot { grid-area: 4 / 2; flex-direction: column; align-items: stretch; gap: 18px; padding: 0 0 12px; }
+.hackEndpoints { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 6px; font-size: 16px; line-height: 20px; letter-spacing: 0.06em; color: var(--dim); }
+.hackEndpoints span:first-child { color: var(--amber); }
+.hackBody { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail); align-items: center; }
+/* konektor di kedua ujung: soket bulat + kabel tebal ke keping baris tengah */
+.hackPort, .hackCore { position: relative; height: 40px; color: #596167; pointer-events: none; }
+.hackJack {
+    position: absolute;
+    top: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: radial-gradient(circle, currentColor 0 24%, #050607 27% 42%, #aab3b8 45%, #5b646a 60%, #20262a 68%, #0a0c0d 71%);
+    box-shadow: 0 2px 5px #000;
+}
+.hackPort .hackJack { left: 0; }
+.hackCore .hackJack { right: 0; }
+.hackLead {
+    position: absolute;
+    top: 50%;
+    width: calc(100% - 32px);
+    height: 20px;
+    transform: translateY(-50%);
+    background: linear-gradient(180deg, #040506 0 5px, currentColor 5px 9px, rgba(255, 255, 255, 0.75) 9px 11px, currentColor 11px 15px, #040506 15px);
+}
+.hackLead::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 5px;
+    width: 10px;
+    height: 10px;
+    border-top: 3px solid #040506;
+    border-right: 3px solid #040506;
+    transform: translateX(-70%) rotate(45deg);
+}
+.hackLeadIn { right: 0; }
+.hackLeadOut { left: 0; }
+.hackPort.on, .hackCore.on { color: #ffab2e; }
+.hackPort.on .hackJack, .hackCore.on .hackJack { box-shadow: 0 0 16px 1px rgba(255, 171, 46, 0.65), 0 2px 5px #000; }
+.hackCore:not(.on) .hackLead { background: linear-gradient(180deg, #040506 0 5px, currentColor 5px 15px, #040506 15px); }
+.hackGrid { display: grid; width: 100%; aspect-ratio: 1; }
+.mg .hackTile {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1;
+    background: url('../assets/images/hud/tile.webp') 0 0 / 400% 100%;
+}
+.mg .hackTile:nth-child(3n + 2) { background-position-x: 33.333%; }
+.mg .hackTile:nth-child(4n + 3) { background-position-x: 66.667%; }
+.mg .hackTile:nth-child(7n + 4) { background-position-x: 100%; }
+.mg .hackTile.dead { background-image: linear-gradient(rgba(10, 13, 15, 0.62), rgba(10, 13, 15, 0.62)), url('../assets/images/hud/tile.webp'); background-size: 100%, 400% 100%; background-position: 0 0, 66.667% 0; }
+.mg .hackTile:focus-visible { outline: 0; z-index: 1; box-shadow: inset 0 0 0 4px var(--amber); border-radius: 9%; }
+.mg .hackTile:not(:disabled):active { filter: brightness(0.8); }
+@media (hover: hover) {
+    .mg .hackTile:not(:disabled):hover { box-shadow: inset 0 0 0 3px rgba(255, 181, 71, 0.85); border-radius: 9%; }
+}
+/* keping = pembungkus yang DIPUTAR (transisi halus tiap klik) */
+.hackChip { display: block; width: 100%; height: 100%; pointer-events: none; transition: transform 0.14s ease-out; }
+.hackChip svg { width: 100%; height: 100%; display: block; }
+.hackChip path { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
+.hackChip .lip { stroke: rgba(255, 255, 255, 0.42); stroke-width: 24; }
+.hackChip circle.lip { fill: rgba(255, 255, 255, 0.42); stroke: none; }
+.hackChip .groove { stroke: #07090a; stroke-width: 20.5; }
+.hackChip circle.groove { fill: #07090a; stroke: none; }
+.hackChip .glow { stroke: #ff9d1c; stroke-width: 20; opacity: 0; }
+.hackChip .core { stroke: #626b71; stroke-width: 9; }
+.hackChip .hot { stroke: #a4adb2; stroke-width: 2.4; }
+.hackChip .node { fill: #7d868c; stroke: #2a3034; stroke-width: 2.5; }
+.hackChip .slot { fill: #050607; stroke: rgba(255, 255, 255, 0.16); stroke-width: 1.4; }
+.hackTile.on .hackChip .glow { opacity: 0.36; }
+.hackTile.on .hackChip .core { stroke: #ffab2e; }
+.hackTile.on .hackChip .hot { stroke: #fff3d2; }
+.hackTile.on .hackChip .node { fill: #ffd890; stroke: #ff9d1c; }
+
+/* ---------- SIGNAL TRACE: rak penerima, satu modul per kanal ---------- */
+.sigBoard { padding: 12px; }
+.sigColumns, .sigRow { display: grid; grid-template-columns: 118px minmax(0, 1fr) 128px; align-items: center; gap: 18px; }
+.sigColumns { padding: 0 42px 8px; font-size: 16px; line-height: 20px; letter-spacing: 0.05em; color: var(--dim); }
+.sigColumns span:last-child { text-align: right; }
+.mg .sigRow {
+    width: 100%;
+    min-height: 78px;
+    margin-top: 5px;
+    padding: 12px 42px;
+    text-align: left;
+    color: var(--etch);
+    border-radius: 3px;
+    background: linear-gradient(rgba(12, 15, 17, 0.56), rgba(12, 15, 17, 0.56)), var(--plate);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 4px #000;
+}
+.mg .sigRow:nth-child(odd) { background-position: 0 0, 0 0, -210px -128px; }
+.mg .sigRow.active, .mg .sigRow.locked { background: var(--boltA) 9px 50% / 24px no-repeat, var(--boltB) calc(100% - 9px) 50% / 24px no-repeat, var(--rust) 60px 100% / 512px 14px repeat-x, var(--plate); }
+.mg .sigRow.locked { background: linear-gradient(rgba(12, 15, 17, 0.24), rgba(12, 15, 17, 0.24)), var(--boltA) 9px 50% / 24px no-repeat, var(--boltB) calc(100% - 9px) 50% / 24px no-repeat, var(--plate); }
+.sigLabel, .sigState { display: flex; align-items: center; gap: 12px; letter-spacing: 0.04em; }
+.sigLabel { font-size: 23px; line-height: 28px; }
+.sigState { justify-content: flex-end; font-size: 18px; line-height: 22px; }
+.sigLabel .mgLed { flex: 0 0 auto; color: #2b3135; box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.3); }
+.sigRow.active .mgLed { color: var(--amber); box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.3), 0 0 12px 2px var(--amber); }
+.sigRow.locked .mgLed { color: var(--teal); box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.3), 0 0 12px 2px var(--teal); }
+.sigTrack {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 50px;
+    overflow: hidden;
+    isolation: isolate;
+    background:
+        repeating-linear-gradient(90deg, rgba(200, 214, 220, 0.3) 0 1px, transparent 1px 2.5%) 0 100% / 100% 7px no-repeat,
+        repeating-linear-gradient(90deg, rgba(200, 214, 220, 0.55) 0 1.5px, transparent 1.5px 12.5%) 0 100% / 100% 13px no-repeat,
+        linear-gradient(180deg, transparent 49%, rgba(200, 214, 220, 0.2) 49% 51%, transparent 51%),
+        var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.sigTarget { position: absolute; inset-block: 0; border-inline: 3px solid #59646a; background: rgba(120, 134, 142, 0.18); }
+.sigRow.active .sigTarget { border-color: var(--amber); background: linear-gradient(180deg, rgba(255, 181, 71, 0.44), rgba(255, 181, 71, 0.2)); }
+.sigRow.locked .sigTarget { border-color: var(--teal); background: rgba(69, 211, 191, 0.24); }
+.sigCursorRail { position: absolute; inset: 0; will-change: transform; }
+.sigCursor { position: absolute; top: 0; bottom: 0; left: 0; width: 5px; transform: translateX(-50%); background: #66727a; }
+.sigCursor::before { content: ''; position: absolute; left: 50%; top: 0; border: 8px solid transparent; border-top: 9px solid currentColor; color: #66727a; transform: translateX(-50%); }
+.sigRow.active .sigCursor { background: #fff; box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.55); }
+.sigRow.active .sigCursor::before { color: #fff; }
+.sigRow.locked .sigCursor { background: var(--teal); }
+.sigRow.locked .sigCursor::before { color: var(--teal); }
+.sigRow.locked .sigCursorRail, .sigRow.offline .sigCursorRail { will-change: auto; }
+.mg .sigLock { min-width: 214px; }
+
+/* ---------- FIELD REPAIR ---------- */
+.repSteps { display: flex; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.repSteps li {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    padding: 11px 14px 11px 42px;
+    font-size: 18px;
+    line-height: 22px;
+    letter-spacing: 0.03em;
+    overflow-wrap: anywhere;
+    color: #7d878d;
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.repSteps li::before {
+    content: '';
+    position: absolute;
+    left: 16px;
+    top: 16px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.14);
+    opacity: 0.45;
+}
+.repSteps .current { color: var(--amber); }
+.repSteps .done { color: var(--teal); }
+.repSteps .current::before, .repSteps .done::before { opacity: 1; box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.14), 0 0 11px 1px currentColor; }
+.repStatus { display: grid; margin-top: 10px; }
+.repStatus:has(.repBanner.on)::before { color: var(--teal); }
+.repSub, .repBanner { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.repBanner { visibility: hidden; color: var(--teal); }
+.repBanner.on { visibility: visible; }
+.repBoard { display: flex; justify-content: center; align-items: center; min-width: 0; min-height: 316px; }
+.repFoot { justify-content: space-between; }
+.mg .repAbort { margin-left: auto; }
+.repCb { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 18px; line-height: 1.3; text-transform: uppercase; cursor: pointer; touch-action: manipulation; }
+.repCb input {
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    margin: 0;
+    cursor: pointer;
+    background: var(--glass);
+    border-radius: 3px;
+    box-shadow: var(--sunk);
+}
+.repCb input:checked { background: linear-gradient(135deg, #8fe6d8, #2fb8a6) 50% 50% / 14px 14px no-repeat, var(--glass); }
+
+/* kabel: dua blok terminal baja dengan kabel karet tebal di antaranya */
+.repWires { display: flex; align-items: stretch; width: 100%; height: min(380px, max(270px, calc(100dvh - 400px))); }
+.repCol { display: grid; flex: 0 0 188px; gap: 0; padding: 4px 0; border-radius: 4px; background: var(--plate); box-shadow: 0 0 0 1px #050607, inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 4px 9px #000; z-index: 1; }
+.repColR { background: linear-gradient(rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0.03)), var(--plate); background-position: 0 0, 0 0, -300px -90px; }
+.repLines { flex: 1 1 auto; min-width: 48px; pointer-events: none; }
+.repLines svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.repLines path { fill: none; stroke-linecap: butt; vector-effect: non-scaling-stroke; }
+.repLines .shade { stroke: rgba(0, 0, 0, 0.55); stroke-width: 15; }
+.repLines .sheath { stroke: #040506; stroke-width: 14; }
+.repWire { stroke-width: 10.5; }
+.repLines .gloss { stroke: rgba(255, 255, 255, 0.42); stroke-width: 2.4; }
+.repWire.live { stroke-dasharray: 14 7; }
+.mg .repPin {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 26px 0 16px;
+    color: var(--etch);
+    background: transparent;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.5);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+    touch-action: none;
+    cursor: grab;
+}
+.mg .repPin:last-child { border-bottom: 0; box-shadow: none; }
+.mg .repColR .repPin { flex-direction: row-reverse; padding: 0 16px 0 26px; }
+.repPin::after { content: ''; position: absolute; right: 0; top: calc(50% - 7px); width: 30px; height: 14px; background: linear-gradient(180deg, #040506 0 1.8px, var(--wire) 1.8px 3.4px, rgba(255, 255, 255, 0.55) 3.4px 5.4px, var(--wire) 5.4px 12.2px, #040506 12.2px); opacity: 0; }
+.repPin.linked::after { opacity: 1; }
+.repColR .repPin::after { right: auto; left: 0; }
+.mg .repPin.sel { background: linear-gradient(180deg, rgba(255, 206, 122, 0.75), rgba(232, 150, 40, 0.65)); }
+.mg .repPin.bad { background: rgba(206, 46, 22, 0.62); }
+.repPin.dragging { opacity: 0.65; }
+.repJack {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 6px solid var(--wire);
+    color: var(--wire);
+    font-size: 17px;
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+    background: #0a0c0d;
+    box-shadow: 0 0 0 3px #0b0d0e, 0 0 0 4.5px rgba(255, 255, 255, 0.45), 0 3px 5px 3px rgba(0, 0, 0, 0.45), inset 0 2px 5px #000;
+}
+.repPin.linked .repJack { background: radial-gradient(circle at 40% 30%, rgba(255, 255, 255, 0.5), transparent 55%), var(--wire); color: #0a0c0d; box-shadow: 0 0 0 3px #0b0d0e, 0 0 0 4.5px rgba(255, 255, 255, 0.45), 0 3px 5px 3px rgba(0, 0, 0, 0.45); }
+.repPinLbl { font-size: 21px; line-height: 1.2; letter-spacing: 0.04em; }
+.repColR .repPinLbl { text-align: right; }
+
+/* papan sirkuit + baki busa. Baki menyimpan ruang tiap chip yang sudah terpasang. */
+.repChipWrap { --u: 26px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; width: 100%; }
+.repChipSect { min-width: 0; }
+.repChipLbl { margin-bottom: 8px; font-size: 17px; line-height: 20px; letter-spacing: 0.06em; color: var(--dim); }
+.repSockets, .repTray { display: flex; align-items: center; align-content: center; justify-content: center; flex-wrap: wrap; gap: 18px; min-height: calc(var(--u) * 9 + 30px); padding: 16px; border-radius: 4px; }
+.repSockets {
+    background:
+        radial-gradient(circle at 50% 50%, #0b0e0d 0 2px, #b98b4a 2.4px 3.8px, transparent 4.2px) 0 0 / 52px 52px,
+        linear-gradient(90deg, transparent 24px, rgba(185, 139, 74, 0.3) 24px 26px, transparent 26px) 0 0 / 52px 52px,
+        linear-gradient(180deg, transparent 24px, rgba(185, 139, 74, 0.22) 24px 26px, transparent 26px) 0 0 / 52px 52px,
+        linear-gradient(160deg, #23332f, #15211f);
+    box-shadow: 0 0 0 1px #050607, inset 0 0 0 3px rgba(185, 139, 74, 0.35), 0 3px 8px #000;
+}
+.repTray { background: radial-gradient(circle, #07090a 0 1.6px, transparent 2px) 0 0 / 9px 9px, #20262a; box-shadow: inset 0 4px 12px #000, 0 0 0 1px #050607, 0 1px 0 rgba(255, 255, 255, 0.2); }
+.mg .repSocket {
+    flex: 0 0 auto;
+    padding: 0;
+    border-radius: 2px;
+    background:
+        repeating-linear-gradient(180deg, transparent 0 3px, #d9aa58 3px 8px, transparent 8px 11px) 3px 4px / 5px calc(100% - 8px) no-repeat,
+        repeating-linear-gradient(180deg, transparent 0 3px, #d9aa58 3px 8px, transparent 8px 11px) calc(100% - 3px) 4px / 5px calc(100% - 8px) no-repeat,
+        #060809;
+    box-shadow: 0 0 0 3px #3a4449, 0 0 0 4px #0a0c0d, inset 0 3px 7px #000;
+}
+.mg .repSocket.filled { box-shadow: 0 0 0 3px var(--amber), 0 0 0 4px #0a0c0d, 0 0 12px 3px rgba(255, 181, 71, 0.3); }
+.mg .repSocket.bad { box-shadow: 0 0 0 3px var(--bad), 0 0 0 4px #0a0c0d; }
+.repChip, .mg .repChip {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    padding: 0;
+    color: #cfd6da;
+    background:
+        linear-gradient(155deg, rgba(255, 255, 255, 0.2), transparent 42%, rgba(0, 0, 0, 0.35)) 7px 0 / calc(100% - 14px) 100% no-repeat,
+        linear-gradient(#25292c, #25292c) 7px 0 / calc(100% - 14px) 100% no-repeat,
+        repeating-linear-gradient(180deg, transparent 0 3px, #dfe5e8 3px 5px, #8a9398 5px 8px, transparent 8px 11px) 0 4px / 100% calc(100% - 8px) no-repeat;
+    filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.7));
+    cursor: grab;
+    touch-action: none;
+}
+.repChip.seated { width: 100%; height: 100%; filter: none; }
+.mg .repChip.sel { outline: 3px solid var(--amber); outline-offset: 4px; }
+.repChip.dragging { opacity: 0.28; }
+.repGhost { position: fixed; z-index: 5; transform: translate(-50%, -50%); opacity: 0.92; pointer-events: none; }
+.repChipDot { position: absolute; left: 13px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #0d0f10; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25); }
+.repChipId { font-size: 15px; line-height: 1; letter-spacing: 0.02em; }
+
+/* katup: roda besi di dalam manometer berbaut, semua di satu pipa */
+.repValves { position: relative; display: flex; justify-content: center; flex-wrap: wrap; gap: 18px; width: 100%; padding: 4px 0; }
+.repValves::before {
+    content: '';
+    position: absolute;
+    left: -16px;
+    right: -16px;
+    top: 96px;
+    height: 60px;
+    background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.72), rgba(255, 255, 255, 0.32) 26%, rgba(0, 0, 0, 0.1) 46%, rgba(0, 0, 0, 0.82)),
+        var(--rust) 0 100% / 512px 30px repeat-x,
+        url('../assets/images/hud/plate.webp') 0 0 / 512px 256px;
+    box-shadow: 0 8px 12px #000;
+}
+.repValve { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 0 auto; }
+.repValveLbl { font-size: 20px; line-height: 22px; letter-spacing: 0.06em; color: var(--dim); }
+.mg .repDial { position: relative; width: 180px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #1a2023 0 34%, #090b0d 41%, transparent 41.5%); }
+.repDial::before { content: ''; position: absolute; inset: 0; background: url('../assets/images/hud/ring.webp') 50% 50% / 100% 100% no-repeat; }
+.repDial svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.repWheel { position: absolute; inset: 20%; filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.75)); }
+.repWheel span { position: absolute; inset: 0; background: url('../assets/images/hud/wheel.webp') 50% 50% / 100% 100% no-repeat; }
+.repTick { stroke: #aeb9bf; stroke-width: 1.6; }
+.repTarget { fill: var(--teal); stroke: #050607; stroke-width: 1; }
+.repNeedle { fill: var(--amber); stroke: #050607; stroke-width: 0.8; }
+.repValve.ok .repNeedle { fill: var(--teal); }
+.repValve.ok .repValveLbl { color: var(--teal); }
+.repValveBtns { display: flex; gap: 12px; }
+.mg .repValveBtn { min-width: 54px; min-height: 46px; padding: 0; font-size: 28px; line-height: 1; }
+
+/* osiloskop + tuas geser */
+.repSyncWrap { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px 18px; align-items: center; width: 100%; }
+.repSyncScope {
+    grid-row: 1 / 3;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    padding: 18px 14px 40px;
+    overflow: hidden;
+    border-radius: 14px;
+    background:
+        linear-gradient(90deg, transparent calc(100% - 1px), rgba(143, 230, 216, 0.16) 0) 14px 18px / calc((100% - 28px) / 8) 100%,
+        linear-gradient(180deg, transparent calc(100% - 1px), rgba(143, 230, 216, 0.16) 0) 14px 18px / 100% 34px,
+        radial-gradient(ellipse at 50% 42%, #10302d, #061110 78%);
+    box-shadow: inset 0 0 26px #000, 0 0 0 5px #2a3135, 0 0 0 6px rgba(255, 255, 255, 0.3), 0 0 0 7.5px #060708;
+    margin: 8px;
+}
+.repSyncScope::after { content: ''; position: absolute; inset: 0; background: linear-gradient(150deg, rgba(255, 255, 255, 0.13), transparent 34%); pointer-events: none; }
+.repSyncSvg { display: block; width: 100%; flex: 1 1 auto; min-height: 208px; overflow: visible; }
+.repSyncMid { stroke: rgba(143, 230, 216, 0.35); stroke-width: 1; }
+.repSyncBus { fill: none; stroke: #f2f5f3; stroke-width: 2.4; stroke-dasharray: 7 6; }
+.repSyncTrace { fill: none; stroke: #7f9896; stroke-width: 2.2; opacity: 0.85; }
+.repSyncTrace.active { stroke: var(--amber); stroke-width: 3; opacity: 1; }
+.repSyncTrace.lock { stroke: var(--teal); stroke-width: 3; opacity: 1; }
+.repSyncBusLbl { position: absolute; left: 16px; bottom: 12px; font-size: 15px; letter-spacing: 0.04em; color: #cfe3df; }
+.repSyncRows { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.repSyncRow {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 6px 14px;
+    align-items: center;
+    padding: 10px 18px 8px;
+    color: var(--etch);
+    border-radius: 3px;
+    background: var(--rust) 60px 100% / 512px 12px repeat-x, var(--plate);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 2px 4px #000;
+}
+.repSyncPip { width: 14px; height: 14px; border-radius: 50%; background: #2b3135; box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.35); }
+.repSyncRow.lock .repSyncPip { background: var(--teal); box-shadow: 0 0 0 2px #050607, 0 0 0 3px rgba(255, 255, 255, 0.35), 0 0 12px 2px var(--teal); }
+.repSyncName { font-size: 20px; line-height: 24px; letter-spacing: 0.04em; }
+.repSyncRead { display: flex; gap: 12px; padding: 5px 10px; font-size: 16px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--read); background: var(--glass); border-radius: 2px; box-shadow: var(--sunk); -webkit-text-stroke: 0; text-shadow: none; }
+.repSyncHz { min-width: 66px; text-align: right; }
+.repSyncAmp { min-width: 44px; text-align: right; color: var(--dim); }
+.repSyncRow.lock .repSyncHz, .repSyncRow.lock .repSyncAmp { color: var(--teal); }
+.repSyncTrack { grid-column: 1 / -1; appearance: none; display: block; width: 100%; min-width: 0; height: 44px; padding: 0; margin: 0; background: transparent; cursor: ew-resize; touch-action: pan-y; }
+.repSyncTrack::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: #060708; box-shadow: var(--sunk); }
+.repSyncTrack::-moz-range-track { height: 12px; border-radius: 6px; background: #060708; box-shadow: var(--sunk); }
+.repSyncTrack::-webkit-slider-thumb {
+    appearance: none;
+    width: 34px;
+    height: 40px;
+    margin-top: -14px;
+    border: 0;
+    border-radius: 4px;
+    background: linear-gradient(90deg, transparent 14.5px, var(--cap, #ffab2e) 14.5px 19.5px, transparent 19.5px), linear-gradient(180deg, rgba(255, 255, 255, 0.45), transparent 30%, rgba(0, 0, 0, 0.4)), repeating-linear-gradient(90deg, #d5dadc 0 2px, #757f85 2px 4.25px);
+    box-shadow: 0 0 0 1.5px #07090a, 0 4px 6px 1px rgba(0, 0, 0, 0.7);
+}
+.repSyncTrack::-moz-range-thumb {
+    width: 34px;
+    height: 40px;
+    border: 0;
+    border-radius: 4px;
+    background: linear-gradient(90deg, transparent 14.5px, var(--cap, #ffab2e) 14.5px 19.5px, transparent 19.5px), linear-gradient(180deg, rgba(255, 255, 255, 0.45), transparent 30%, rgba(0, 0, 0, 0.4)), repeating-linear-gradient(90deg, #d5dadc 0 2px, #757f85 2px 4.25px);
+    box-shadow: 0 0 0 1.5px #07090a, 0 4px 6px 1px rgba(0, 0, 0, 0.7);
+}
+.repSyncRow.lock .repSyncTrack { --cap: #1fbfa9; }
+.repSyncNote { font-size: 18px; line-height: 22px; letter-spacing: 0.04em; text-align: center; color: var(--dim); }
+.repSyncNote.ok { color: var(--teal); }
+
+/* roda gila di rumah berbaut + panel pengapian */
+.repRotorWrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 34px; width: min(820px, 100%); }
+.repRotorMachine { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
+.repRotor { position: relative; width: min(300px, 100%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #0c0f11 0 41%, transparent 41.5%); cursor: grab; touch-action: none; }
+.repRotor::before { content: ''; position: absolute; inset: 0; background: url('../assets/images/hud/ring.webp') 50% 50% / 100% 100% no-repeat; }
+.repRotorFace { position: absolute; inset: 11%; border-radius: 50%; background: url('../assets/images/hud/flywheel.webp') 50% 50% / 100% 100% no-repeat; will-change: transform; }
+/* kilau bubut tetap diam saat roda berputar */
+.repRotor::after {
+    content: '';
+    position: absolute;
+    inset: 14%;
+    border-radius: 50%;
+    background: conic-gradient(from 20deg, rgba(255, 255, 255, 0.42), rgba(0, 0, 0, 0.4) 12%, rgba(255, 255, 255, 0.05) 26%, rgba(0, 0, 0, 0.34) 38%, rgba(255, 255, 255, 0.34) 51%, rgba(0, 0, 0, 0.42) 64%, rgba(255, 255, 255, 0.06) 77%, rgba(0, 0, 0, 0.36) 89%, rgba(255, 255, 255, 0.42));
+    mix-blend-mode: soft-light;
+    pointer-events: none;
+}
+.mg .repCrank { min-width: 190px; }
+.repRotorControls { display: flex; flex-direction: column; gap: 17px; min-width: 0; }
+.repRpmLabel { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 19px; letter-spacing: 0.05em; color: #c3ccd0; }
+.repRpmLabel strong { min-width: 104px; padding: 8px 12px 7px; text-align: right; font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); background: #050607; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.repRpmMeter {
+    position: relative;
+    height: 36px;
+    margin: 0 0 6px;
+    background: repeating-linear-gradient(90deg, rgba(200, 214, 220, 0.45) 0 1.5px, transparent 1.5px 10%) 0 100% / 100% 10px no-repeat, #050607;
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px #2a3135, 0 0 0 3px rgba(255, 255, 255, 0.22), inset 0 3px 6px #000;
+}
+.repRpmGreen { position: absolute; top: 0; bottom: 0; background: linear-gradient(180deg, rgba(143, 230, 216, 0.95), rgba(47, 184, 166, 0.8)); }
+.repRpmNeedle { position: absolute; top: -6px; bottom: -6px; width: 5px; background: #fff; box-shadow: 0 0 0 1.5px #050607, 0 0 9px 1px rgba(255, 255, 255, 0.6); transform: translateX(-50%); }
+.mg .repIgnition.armed:not(:disabled) { color: #04211d; background: linear-gradient(180deg, rgba(176, 245, 233, 0.9), rgba(69, 211, 191, 0.85) 34%, rgba(26, 138, 122, 0.88)), var(--plate); }
+.mg .repIgnition.on, .mg .repMaster.on { color: #04211d; background: linear-gradient(180deg, rgba(143, 230, 216, 0.75), rgba(36, 150, 134, 0.75)), var(--plate); }
+.repRotorState { min-height: 24px; font-size: 18px; line-height: 24px; letter-spacing: 0.04em; color: var(--dim); }
+.repRotorWrap.live .repRotorState { color: var(--teal); }
+.repRotorWrap.bad .repRotorState { color: var(--bad); }
+
+@media (hover: hover) {
+    .mg .repPin:hover { background: rgba(255, 206, 122, 0.34); }
+    .mg .repDial:hover .repWheel { filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.75)) brightness(1.18); }
+    .mg .repChip:not(.seated):hover { outline: 2px solid rgba(255, 181, 71, 0.8); outline-offset: 3px; }
+}
+
+/* ---------- layar lebih kecil ---------- */
+@media (max-width: 899px) {
+    .hackPanel {
+        --board: min(480px, calc(100dvh - 396px), calc(100vw - 210px));
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        justify-items: stretch;
+        padding-bottom: 30px;
+    }
+    .hackPanel .mgHead, .hackPanel .mgRead, .hackCircuit, .hackFoot { grid-area: auto; }
+    .hackPanel .mgRead { min-height: 48px; }
+    .hackPanel::after { display: none; }
+    .hackCircuit { justify-self: center; }
+    .hackFoot { flex-direction: row; align-items: center; padding: 0 32px; }
+}
+@media (max-width: 760px) {
+    #hackOverlay, #repairOverlay, #shopOverlay { padding: 10px; }
+    .mg { padding: 14px 16px 18px; border-image-width: 58px; border-image-outset: 11px; }
+    .mgHead { flex-direction: column; align-items: stretch; gap: 8px; padding: 6px 28px 0; }
+    .mgHead h1 { font-size: 27px; text-align: center; }
+    .mgName { padding: 7px 10px; font-size: 16px; text-align: center; }
+    .mgRead { min-height: 42px; margin-top: 10px; padding: 9px 12px 9px 38px; font-size: 17px; }
+    .mgRead::before { left: 13px; top: 15px; }
+    .mgWell { margin-top: 10px; padding: 10px; }
+    .mgFoot { gap: 14px; min-height: 52px; margin-top: 14px; padding: 0 22px; }
+    .mg .mgBtn { min-width: 104px; min-height: 48px; padding: 8px 14px; font-size: 19px; }
+    .mgGauge { font-size: 16px; }
+    .hackPanel { --rail: 34px; --board: min(480px, calc(100dvh - 336px), calc(100vw - 144px)); }
+    .hackCircuit { width: calc(var(--board) + 2 * var(--rail) + 16px); padding: 8px; }
+    .hackPort, .hackCore { height: 28px; }
+    .hackJack { width: 28px; height: 28px; }
+    .hackLead { width: calc(100% - 22px); height: 16px; background: linear-gradient(180deg, #040506 0 4px, currentColor 4px 12px, #040506 12px); }
+    .hackLead::after { display: none; }
+    .sigBoard { padding: 8px; }
+    .sigColumns { display: none; }
+    .mg .sigRow { grid-template-columns: 1fr 1fr; gap: 6px 12px; min-height: 86px; padding: 9px 36px; }
+    .sigLabel { font-size: 19px; }
+    .sigState { font-size: 16px; }
+    .sigTrack { grid-row: 2; grid-column: 1 / -1; height: 40px; }
+    .sigFoot { flex-wrap: wrap; justify-content: center; }
+    .sigFoot .mgGauge { flex-basis: 100%; }
+    .mg .sigLock { flex: 1 1 auto; min-width: 0; }
+    .repSteps { gap: 6px; margin-top: 10px; }
+    .repSteps li { padding: 26px 6px 8px; font-size: 14px; line-height: 17px; text-align: center; }
+    .repSteps li::before { left: calc(50% - 6px); top: 9px; }
+    .repBoard { min-height: 0; }
+    .repWires { height: 280px; }
+    .repCol { flex-basis: 112px; }
+    .mg .repPin { padding: 0 14px 0 8px; gap: 4px; }
+    .mg .repColR .repPin { padding: 0 8px 0 14px; }
+    .repPin::after { width: 18px; }
+    .repJack { width: 34px; height: 34px; border-width: 5px; font-size: 14px; }
+    .repPinLbl { font-size: 16px; }
+    .repChipWrap { --u: 20px; grid-template-columns: 1fr; gap: 12px; }
+    .repSockets, .repTray { min-height: 116px; padding: 9px; gap: 14px; }
+    .repValves { gap: 14px 24px; }
+    .mg .repValveBtn { min-width: 56px; padding: 0; }
+    .repValves::before { display: none; }
+    .mg .repDial { width: 116px; }
+    .repValve { gap: 7px; }
+    .repSyncWrap { grid-template-columns: 1fr; gap: 10px; }
+    .repSyncScope { grid-row: auto; padding: 12px 10px 34px; }
+    .repSyncSvg { min-height: 0; height: 78px; flex: none; }
+    .repSyncRow { padding: 6px 12px 1px; gap: 3px 14px; }
+    .repSyncTrack { height: 42px; }
+    .repSyncNote { display: none; }
+    .repRotorWrap { grid-template-columns: 1fr; gap: 14px; }
+    .repRotorMachine { flex-direction: row; justify-content: center; gap: 18px; }
+    .repRotor { width: 162px; flex-shrink: 0; }
+    .mg .repCrank { min-width: 104px; min-height: 76px; }
+    .repRotorControls { gap: 13px; }
+    .repCb { font-size: 16px; }
+}
+@media (max-height: 760px) and (min-width: 900px) {
+    #hackOverlay, #repairOverlay, #shopOverlay { padding: 14px; }
+    .mg { padding: 16px 36px 20px; border-image-width: 78px; border-image-outset: 15.6px; }
+    .mgHead h1 { font-size: 29px; }
+    .mgName { padding: 6px 14px; }
+    .mgRead { min-height: 42px; margin-top: 10px; padding-block: 9px; font-size: 18px; }
+    .mgRead::before { top: 15px; }
+    .mgWell { margin-top: 10px; padding: 11px; }
+    .mgFoot { min-height: 52px; margin-top: 12px; }
+    .hackPanel { --board: min(600px, calc(100dvh - 190px), calc(100vw - 546px)); padding-bottom: 46px; }
+    .hackCircuit { padding: 6px 12px 10px; }
+    .mg .sigRow { min-height: 64px; padding-block: 7px; }
+    .repSteps { margin-top: 8px; }
+    .repSteps li { padding-block: 8px; }
+    .repSteps li::before { top: 13px; }
+    .repStatus { margin-top: 8px; }
+    .repBoard { min-height: 0; }
+    .repWires { height: max(230px, calc(100dvh - 346px)); }
+    .repChipWrap { --u: 22px; }
+    .mg .repDial { width: 156px; }
+    .repValves::before { top: 84px; }
+    .repSyncSvg { min-height: 150px; }
+    .repSyncRow { padding-block: 5px 2px; }
+    .repRotor { width: 236px; }
+    .repRotorControls { gap: 12px; }
+}
+@media (max-height: 520px) and (min-width: 740px) {
+    #hackOverlay, #repairOverlay, #shopOverlay { padding: 6px; }
+    .mg { padding: 10px 20px 12px; border-image-width: 48px; border-image-outset: 9.6px; }
+    .mgHead { flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 4px 20px 0; }
+    .mgHead h1 { font-size: 23px; }
+    .mgName { padding: 5px 10px; font-size: 15px; text-align: left; }
+    .mgRead { font-size: 16px; line-height: 20px; }
+    .mgFoot { padding: 0 12px; }
+    .mg .mgBtn { min-width: 0; min-height: 44px; font-size: 18px; padding: 6px 14px; }
+    .hackPanel { --rail: 30px; --board: calc(100dvh - 76px); grid-template-columns: auto minmax(180px, 250px); grid-template-rows: auto auto 1fr auto; column-gap: 16px; }
+    .hackPanel .mgHead { grid-area: 1 / 2; }
+    .hackPanel .mgRead { grid-area: 2 / 2; }
+    .hackCircuit { grid-area: 1 / 1 / 5 / 2; width: calc(var(--board) + 2 * var(--rail) + 16px); margin: 0; padding: 4px 8px 8px; }
+    .hackPanel::after { display: none; }
+    .hackFoot { grid-area: 4 / 2; flex-direction: column; align-items: stretch; gap: 12px; padding: 0 12px 8px; }
+    .hackPort, .hackCore { height: 26px; }
+    .hackJack { width: 26px; height: 26px; }
+    .hackLead { width: calc(100% - 20px); height: 14px; background: linear-gradient(180deg, #040506 0 3px, currentColor 3px 11px, #040506 11px); }
+    .hackLead::after { display: none; }
+    .sigPanel, .repPanel { width: 100%; display: grid; grid-template-columns: minmax(200px, 0.6fr) minmax(0, 1.4fr); grid-template-rows: auto auto 1fr auto; gap: 0 16px; }
+    .sigPanel .mgWell, .repPanel .mgWell { grid-column: 2; grid-row: 1 / 6; align-self: center; margin: 0; }
+    .sigPanel .mgHead, .sigPanel .mgRead, .sigPanel .mgFoot, .repPanel .mgHead, .repSteps, .repPanel .mgRead, .repPanel .mgFoot { grid-column: 1; }
+    .sigColumns { display: none; }
+    .sigFoot, .repFoot { flex-wrap: wrap; align-self: end; margin-top: 10px; }
+    .mgWell.repBoard { min-height: 0; padding: 10px; }
+    .mg .repValveBtn { min-width: 46px; padding: 0; }
+    .sigFoot { gap: 10px; }
+    .sigFoot .mgGauge { flex-basis: 100%; }
+    .mg .sigLock { flex: 1 1 auto; }
+    .sigColumns, .sigRow { grid-template-columns: 84px minmax(0, 1fr) 82px; gap: 10px; }
+    .sigLabel { font-size: 18px; gap: 8px; }
+    .sigState { font-size: 15px; }
+    .mg .sigRow { min-height: 58px; padding: 6px 36px; }
+    .sigTrack { height: 40px; }
+    .sigFoot .mgGauge { font-size: 14px; }
+    .sigFoot .mgGaugeHead { margin-bottom: 5px; }
+    .repSteps { flex-direction: column; gap: 5px; }
+    .repSteps li { flex: none; padding: 5px 8px 5px 32px; font-size: 15px; line-height: 18px; }
+    .repSteps li::before { left: 11px; top: 8px; }
+    .repPanel { grid-template-rows: auto auto auto 1fr; }
+    .repCb { font-size: 15px; min-height: 30px; }
+    .repFoot { gap: 4px; }
+    .repWires { height: max(220px, calc(100dvh - 82px)); }
+    .repCol { flex-basis: 116px; }
+    .mg .repPin { padding: 0 14px 0 8px; }
+    .mg .repColR .repPin { padding: 0 8px 0 14px; }
+    .repPinLbl { font-size: 16px; }
+    .repJack { width: 32px; height: 32px; border-width: 5px; font-size: 13px; }
+    .repChipWrap { --u: 20px; gap: 10px; }
+    .repSockets, .repTray { min-height: 210px; padding: 8px; gap: 13px; }
+    .repValves { gap: 10px; }
+    .repValves::before { display: none; }
+    .mg .repDial { width: 104px; }
+    .repSyncWrap { grid-template-columns: 1fr; gap: 6px; }
+    .repSyncScope { grid-row: auto; padding: 8px 10px 26px; margin: 4px 8px; }
+    .repSyncSvg { min-height: 0; height: 96px; flex: none; }
+    .repSyncBusLbl { bottom: 6px; }
+    .repSyncRow { grid-template-columns: 14px 78px minmax(0, 1fr) auto; padding: 3px 12px; gap: 10px; }
+    .repSyncName { font-size: 17px; }
+    .repSyncTrack { grid-area: 1 / 3; height: 44px; }
+    .repSyncRead { grid-area: 1 / 4; }
+    .repSyncNote { display: none; }
+    .repRotorWrap { grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
+    .repRotor { width: 176px; }
+    .mg .repCrank { min-width: 130px; }
+    .repRotorControls { gap: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .hackChip { transition: none; }
+}

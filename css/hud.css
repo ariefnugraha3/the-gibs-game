@@ -591,6 +591,7 @@
     outline: none;
 }
 .pauseBtn:active, #cutsceneSkip:active { transform: translateY(3px); box-shadow: 0 0 0 1px #0b0d0e, inset 0 2px 5px rgba(0, 0, 0, 0.5); }
+.pauseConfirmBtns .pauseBtn { min-width: 170px; }
 #cutsceneSkip {
     display: none;
     position: fixed;

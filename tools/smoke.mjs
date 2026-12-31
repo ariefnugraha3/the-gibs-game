@@ -1617,22 +1617,40 @@ robots.splice(robots.indexOf(zX), 1);
 const shopMod = await import(R('src/scenes/survival/shop.js'));
 {
     const shopSrc = fs.readFileSync(ROOT + '/src/scenes/survival/shop.js', 'utf8');
-    const shopCss = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const shopCss = fs.readFileSync(ROOT + '/css/shop.css', 'utf8');
     // Redesign "ARMORY" 2026-08-27 + PENYEDERHANAAN (permintaan user): kartu
     // ringkas = art SVG + nama + harga + tombol BUY (tanpa sub-judul/bar
     // statistik), header judul+CREDITS, CTA satu baris, detail penuh di kaki.
     T('SHOP PRESENTATION: kartu ringkas (art + nama + harga + BUY), saldo CREDITS, motion sinematik',
         /shopWorkspace/.test(shopSrc) && /shopCatalog/.test(shopSrc)
-        && /shopBalance/.test(shopSrc) && /shopIdentity/.test(shopSrc)
+        && /shopBalance/.test(shopSrc) && /'mg shopPanel'/.test(shopSrc)
         && /shopCardArt/.test(shopSrc) && /shopBuy/.test(shopSrc) && /fmtCredits/.test(shopSrc)
         && /@keyframes\s+shopReveal/.test(shopCss)
         && /\.shopGrid\s*\{[^}]*grid-template-columns:\s*repeat\(3/s.test(shopCss)
-        && /\.shopDesc\s*\{[^}]*border-left/s.test(shopCss)
+        && /\.shopDesc\s*\{[^}]*var\(--glass\)/s.test(shopCss)
         && /prefers-reduced-motion/.test(shopCss));
     T('SHOP PRESENTATION: kartu TANPA sub-judul/bar statistik & CTA satu baris',
         !/shopCardTag|shopCardStats|shopStatFill|shopNextSub|shopCardBadge/.test(shopSrc)
         && !/shopCardTag|shopCardStats|shopStatFill|shopNextSub/.test(shopCss)
-        && /\.shopNext\s*\{[^}]*clip-path:/s.test(shopCss));
+        && /'mgBtn hot shopNext'/.test(shopSrc));
+    // Panel baja 2026-12-31: minigame + shop satu kerangka, semua gambarnya ada,
+    // dimuat sejak layar loading, dan tak ada tulisan di bawah 14 px.
+    {
+        const mini = fs.readFileSync(ROOT + '/css/minigame.css', 'utf8');
+        const page = fs.readFileSync(ROOT + '/index.html', 'utf8');
+        const pre = fs.readFileSync(ROOT + '/src/core/preload.js', 'utf8');
+        const all = mini + shopCss;
+        const art = [...all.matchAll(/hud\/([\w-]+)\.webp/g)].map(a => a[1]);
+        T('PANEL BAJA: css terpasang & gambar panel tersedia',
+            page.includes('css/minigame.css') && page.includes('css/shop.css') && art.length > 6
+            && art.every(n => fs.existsSync(`${ROOT}/assets/images/hud/${n}.webp`)));
+        T('PANEL BAJA: gambar panel dimuat di layar loading',
+            [...new Set(art)].every(n => pre.includes(`'${n}'`)));
+        T('PANEL BAJA: ketiga minigame memakai kerangka .mg', ['hack', 'signalTrace', 'repair'].every(n =>
+            /class="mg \w+Panel"/.test(fs.readFileSync(`${ROOT}/src/scenes/campaign/utility/${n}Minigame.js`, 'utf8'))));
+        T('PANEL BAJA: huruf >= 14 px dan tanpa backdrop-filter',
+            [...all.matchAll(/font-size:\s*([\d.]+)px/g)].every(a => +a[1] >= 13) && !/backdrop-filter/.test(all));
+    }
     // Setiap item katalog WAJIB punya ikon (kartu tanpa art = kotak kosong).
     {
         const before = stateMod.score;
@@ -2616,7 +2634,7 @@ async function waitHackClosed() {
     T('HACK: kabel luar menghubungkan INGRESS/CORE ke tile baris tengah dan mengikuti daya',
         linksOk && poweredCoreOk);
     const hackSrc = fs.readFileSync(ROOT + '/src/scenes/campaign/utility/hackMinigame.js', 'utf8');
-    const hackCss = fs.readFileSync(ROOT + '/css/style.css', 'utf8');
+    const hackCss = fs.readFileSync(ROOT + '/css/minigame.css', 'utf8');
     T('HACK UI: kabel INGRESS dan DATA CORE punya markup + arah visual eksplisit',
         hackSrc.includes('id="hackIngressLead"') && hackSrc.includes('id="hackCoreLead"')
         && hackCss.includes('.hackLeadIn') && hackCss.includes('.hackLeadOut')

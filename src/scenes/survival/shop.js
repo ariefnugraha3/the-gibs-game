@@ -213,9 +213,23 @@ export function openShop(ctx) {
 // --- IKON KARTU (kartu RINGKAS 2026-08-27) ---------------------------------
 // Kartu shop = ART (SVG line-art) + nama + harga + tombol BUY. Tidak ada
 // sub-judul/bar statistik: detail lengkap muncul di strip kaki panel saat kartu
-// di-hover, jadi grid tetap bersih. Semua SVG memakai `currentColor` sehingga
-// kartu terpilih (latar oranye) otomatis membalik warna ikonnya. viewBox
-// seragam 64x34 agar semua art punya kotak yang sama besar.
+// di-hover, jadi grid tetap bersih. Semua SVG memakai `currentColor`, yang saat
+// kartu dibuat diganti gradasi baja STEEL_INK. viewBox seragam 64x34 agar semua art
+// punya kotak yang sama besar.
+const STEEL_INK = '<svg width="0" height="0" aria-hidden="true"><linearGradient id="shopSteel" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="5" y2="31">' +
+    '<stop offset="0" stop-color="#ffffff"/><stop offset="0.28" stop-color="#b9c2c7"/><stop offset="0.46" stop-color="#6d777d"/>' +
+    '<stop offset="0.55" stop-color="#d3dade"/><stop offset="0.8" stop-color="#899399"/><stop offset="1" stop-color="#434b50"/></linearGradient>' +
+    // relief: tepi siluet dibevel dan permukaannya diberi serat sikat
+    '<filter id="shopRelief" x="-4%" y="-8%" width="108%" height="116%" color-interpolation-filters="sRGB">' +
+    '<feGaussianBlur in="SourceAlpha" stdDeviation="1.3" result="b"/>' +
+    '<feTurbulence type="fractalNoise" baseFrequency="0.014 0.5" numOctaves="2" seed="4"/>' +
+    '<feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.5 0 0 0 -0.52" result="grain"/>' +
+    '<feDiffuseLighting in="b" surfaceScale="4" diffuseConstant="1.22" lighting-color="#fff" result="d"><feDistantLight azimuth="236" elevation="52"/></feDiffuseLighting>' +
+    '<feSpecularLighting in="b" surfaceScale="4" specularConstant="0.75" specularExponent="20" lighting-color="#fff" result="s"><feDistantLight azimuth="236" elevation="46"/></feSpecularLighting>' +
+    '<feBlend in="SourceGraphic" in2="d" mode="multiply" result="m"/>' +
+    '<feMerge result="g"><feMergeNode in="m"/><feMergeNode in="grain"/></feMerge>' +
+    '<feComposite in="g" in2="s" operator="arithmetic" k2="1" k3="0.9"/>' +
+    '<feComposite in2="SourceAlpha" operator="in"/></filter></svg>';
 const ICONS = {
     rifle:
         '<svg viewBox="0 0 64 34"><g fill="currentColor">' +
@@ -759,11 +773,11 @@ function renderReplace(panel) {
     const btns = el('div', 'shopReplaceBtns');
     for (const w of player.weapons.slice()) {
         const name = WEAPON_DEF[w] ? WEAPON_DEF[w].name : w;
-        const b = el('button', 'shopReplaceBtn', `Replace ${name}`);
+        const b = el('button', 'mgBtn hot shopReplaceBtn', `Replace ${name}`);
         b.addEventListener('click', () => doReplace(w));
         btns.appendChild(b);
     }
-    const cancel = el('button', 'shopReplaceCancel', 'Cancel');
+    const cancel = el('button', 'mgBtn shopReplaceCancel', 'Cancel');
     cancel.addEventListener('click', () => { shopCancelReplace(); notice = ''; render(); });
     btns.appendChild(cancel);
     body.appendChild(btns);
@@ -775,9 +789,9 @@ function renderConfirm(panel) {
     const body = el('div', 'shopPromptBody');
     body.appendChild(el('div', 'shopReplaceMsg', (shopCtx && shopCtx.confirmMsg) || 'Are you ready to start the next wave?'));
     const btns = el('div', 'shopConfirmBtns');
-    const yes = el('button', 'shopConfirmYes', 'Yes ▶');
+    const yes = el('button', 'mgBtn hot shopConfirmYes', 'Yes ▶');
     yes.addEventListener('click', () => { confirmNext = false; (shopCtx && shopCtx.onNext || startNextWave)(); });
-    const no = el('button', 'shopConfirmNo', 'No');
+    const no = el('button', 'mgBtn shopConfirmNo', 'No');
     no.addEventListener('click', () => { confirmNext = false; render(); });
     btns.appendChild(yes);
     btns.appendChild(no);
@@ -796,23 +810,30 @@ function makeCard(it, desc) {
     const note = ownedNote(it);
 
     const art = el('div', 'shopCardArt');
-    art.innerHTML = ICONS[it.icon] || '';
+    art.innerHTML = (ICONS[it.icon] || '').replace(/currentColor/g, 'url(#shopSteel)')
+        .replace('<svg ', '<svg style="filter:url(#shopRelief) drop-shadow(0 4px 3px rgba(0,0,0,0.85))" ');
     card.appendChild(art);
-    card.appendChild(el('div', 'shopCardName', it.name));
+    card.appendChild(el('div', 'shopCardName mgEtch', it.name));
 
     const foot = el('div', 'shopCardFoot');
     const price = el('div', 'shopCardPrice', it.equip ? 'OWNED' : (note ? note.toUpperCase() : fmtCredits(it.cost)));
     foot.appendChild(price);
-    const buy = el('button', 'shopBuy', it.equip ? 'EQUIP' : 'BUY');
+    const buy = el('button', 'mgBtn shopBuy', it.equip ? 'EQUIP' : 'BUY');
     buy.addEventListener('click', e => { e.stopPropagation(); doPurchase(it.id); });
     foot.appendChild(buy);
     card.appendChild(foot);
 
     if (note) { price.classList.add('note'); card.classList.add('owned'); buy.classList.add('off'); }
     else if (score < it.cost) { price.classList.add('poor'); card.classList.add('poor'); buy.classList.add('off'); }
+    else buy.classList.add('hot');
     if (it.id === selectedId) card.classList.add('sel');
 
-    card.addEventListener('mouseenter', () => { selectedId = it.id; showDesc(desc, it); });
+    card.addEventListener('mouseenter', () => {
+        selectedId = it.id;
+        card.parentNode?.querySelector('.sel')?.classList.remove('sel');
+        card.classList.add('sel');
+        showDesc(desc, it);
+    });
     card.addEventListener('click', () => doPurchase(it.id));          // klik-kiri = beli
     card.addEventListener('keydown', e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doPurchase(it.id); }
@@ -821,17 +842,14 @@ function makeCard(it, desc) {
     return card;
 }
 
-// Header: judul TENGAH + slab saldo CREDITS di kanan (tanpa kicker/teks lain).
-function renderShopHeader(panel, title) {
+// Header: judul terukir | pesan pembelian | saldo CREDITS di kaca.
+function renderShopHeader(panel, title, msg = '') {
     const header = el('div', 'shopHeader');
-    header.appendChild(el('div', 'shopIdentity'));   // penyeimbang grid kiri
-    header.appendChild(el('div', 'shopHead', title));
+    header.appendChild(el('div', 'shopHead mgEtch', title));
+    header.appendChild(el('div', 'shopMsg' + (noticeErr ? ' err' : ''), msg));
     const balance = el('div', 'shopBalance');
-    const inner = el('div', 'shopBalanceInner');
-    inner.appendChild(el('span', 'shopBalanceLabel', 'CREDITS:'));
-    inner.appendChild(el('span', 'shopScore', fmtCredits(score)));
-    inner.appendChild(el('span', 'shopCoin', '◎'));
-    balance.appendChild(inner);
+    balance.appendChild(el('span', 'shopBalanceLabel', 'CREDITS'));
+    balance.appendChild(el('span', 'shopScore', fmtCredits(score)));
     header.appendChild(balance);
     panel.appendChild(header);
 }
@@ -857,7 +875,7 @@ function renderTabs(panel) {
 // Tombol CTA satu baris (label + panah).
 function renderNext(foot) {
     const label = ((shopCtx && shopCtx.nextLabel) || 'Start Next Wave ▶').replace(/\s*▶\s*$/, '');
-    const next = el('button', 'shopNext');
+    const next = el('button', 'mgBtn hot shopNext');
     next.appendChild(el('span', 'shopNextMain', label.toUpperCase()));
     next.appendChild(el('span', 'shopNextArrow', '»'));
     next.addEventListener('click', () => requestNextWave());   // -> prompt "Are you ready?"
@@ -867,7 +885,7 @@ function renderNext(foot) {
 function render() {
     const root = overlay();
     root.innerHTML = '';
-    const panel = el('div', 'shopPanel'
+    const panel = el('div', 'mg shopPanel'
         + (confirmNext || pendingWeapon ? ' shopPanelPrompt' : '')
         + (revealNext ? ' shopPanelEnter' : ''));
     revealNext = false;
@@ -879,8 +897,7 @@ function render() {
         return;
     }
     renderShopHeader(panel,
-        pendingWeapon ? 'REPLACE A WEAPON' : ((shopCtx && shopCtx.head) || 'FIELD SHOP'));
-    panel.appendChild(el('div', 'shopMsg' + (noticeErr ? ' err' : ''), notice || ' '));
+        pendingWeapon ? 'REPLACE A WEAPON' : ((shopCtx && shopCtx.head) || 'FIELD SHOP'), notice);
 
     let desc = null;
     if (pendingWeapon) {
@@ -888,6 +905,9 @@ function render() {
     } else {
         // Etalase: tab + GRID kartu besar (3 kolom). Tinggi grid tetap & isi
         // men-scroll di dalamnya, jadi pindah tab tidak mengubah ukuran panel.
+        const defs = el('div', 'shopDefs');
+        defs.innerHTML = STEEL_INK;
+        panel.appendChild(defs);
         const workspace = el('div', 'shopWorkspace');
         const catalogPanel = el('div', 'shopCatalog');
         renderTabs(catalogPanel);
@@ -895,7 +915,7 @@ function render() {
         if (!tabItems(activeTab).length) activeTab = firstTabId();
         desc = el('div', 'shopDesc');
         const items = tabItems(activeTab);
-        const grid = el('div', 'shopGrid');
+        const grid = el('div', 'mgWell shopGrid');
         for (let i = 0; i < items.length; i++)
             grid.appendChild(makeCard(items[i], desc));
         catalogPanel.appendChild(grid);
@@ -908,7 +928,7 @@ function render() {
     const foot = el('div', 'shopFoot');
     const footMeta = el('div', 'shopFootMeta');
     if (desc) footMeta.appendChild(desc);
-    footMeta.appendChild(el('div', 'shopHint', 'RIGHT CLICK  UNDO LAST PURCHASE'));
+    footMeta.appendChild(el('div', 'shopHint mgEtch', 'RIGHT CLICK  UNDO LAST PURCHASE'));
     foot.appendChild(footMeta);
     renderNext(foot);
     panel.appendChild(foot);

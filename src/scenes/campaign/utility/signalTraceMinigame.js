@@ -103,18 +103,18 @@ function render() {
     if (!root || !game) return;
     root.classList.add('signalTrace');
     root.innerHTML =
-        '<section class="sigPanel" role="dialog" aria-modal="true" aria-labelledby="sigHeading" aria-describedby="sigBanner">'
-        + '<header class="sigHead"><h1 id="sigHeading">SIGNAL TRACE</h1>'
-        + '<span class="sigTitle" id="sigTitle"></span></header>'
-        + '<div class="sigBanner" id="sigBanner" role="status" aria-live="polite"></div>'
-        + '<div class="sigBoard" id="sigBoard" role="group" aria-label="Signal carriers">'
+        '<section class="mg sigPanel" role="dialog" aria-modal="true" aria-labelledby="sigHeading" aria-describedby="sigBanner">'
+        + '<header class="mgHead"><h1 id="sigHeading">SIGNAL TRACE</h1>'
+        + '<span class="mgName" id="sigTitle"></span></header>'
+        + '<div class="mgRead" id="sigBanner" role="status" aria-live="polite"></div>'
+        + '<div class="mgWell sigBoard" id="sigBoard" role="group" aria-label="Signal carriers">'
         + '<div class="sigColumns" aria-hidden="true"><span>CARRIER</span><span>CAPTURE WINDOW</span><span>STATE</span></div></div>'
-        + '<footer class="sigFoot">'
-        + '<div class="sigTimer"><span class="sigTimerLabel">TRACE INTEGRITY</span>'
-        + '<span class="sigTimerState" id="sigTimerState"></span>'
-        + '<span class="sigTimerShell" aria-hidden="true"><span class="sigTimerFill" id="sigTimerFill"></span></span></div>'
-        + '<button type="button" class="sigLock" id="sigLock" title="Lock active carrier (Space or Enter)">LOCK SIGNAL</button>'
-        + '<button type="button" class="sigAbort" id="sigAbort" title="Abort trace (Escape)">ABORT</button>'
+        + '<footer class="mgFoot sigFoot">'
+        + '<div class="mgGauge"><div class="mgGaugeHead mgEtch"><span>TRACE INTEGRITY</span>'
+        + '<span id="sigTimerState"></span></div>'
+        + '<span class="mgBar" aria-hidden="true"><span class="mgFill" id="sigTimerFill"></span></span></div>'
+        + '<button type="button" class="mgBtn hot sigLock" id="sigLock" title="Lock active carrier (Space or Enter)">LOCK SIGNAL</button>'
+        + '<button type="button" class="mgBtn" id="sigAbort" title="Abort trace (Escape)">ABORT</button>'
         + '</footer></section>';
     document.getElementById('sigTitle').textContent = headText;
     const board = document.getElementById('sigBoard');
@@ -130,11 +130,11 @@ function render() {
         row.dataset.channel = i;
         row.title = 'Lock carrier ' + (i + 1);
         const windows = signalCaptureWindows(game.channels[i].target, game.tolerance);
-        row.innerHTML = `<span class="sigLabel">CH ${String(i + 1).padStart(2, '0')}</span>`
+        row.innerHTML = `<span class="sigLabel mgEtch"><i class="mgLed"></i>CH ${String(i + 1).padStart(2, '0')}</span>`
             + '<span class="sigTrack" aria-hidden="true">'
             + windows.map(w => `<span class="sigTarget" style="left:${w.left * 100}%;width:${w.width * 100}%"></span>`).join('')
             + '<span class="sigCursorRail"><span class="sigCursor"></span></span></span>'
-            + '<span class="sigState"></span>';
+            + '<span class="sigState mgEtch"></span>';
         if (board) board.appendChild(row);
         row.addEventListener('click', () => { if (game?.active === i) signalLock(); });
         rowEls.push({
@@ -200,7 +200,7 @@ function paint() {
 function showBanner(text, cls) {
     if (!bannerEl) return;
     bannerEl.textContent = text;
-    bannerEl.className = 'sigBanner' + (cls ? ' ' + cls : '');
+    bannerEl.className = 'mgRead' + (cls ? ' ' + cls : '');
 }
 
 function win() {
